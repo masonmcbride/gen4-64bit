@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+run_cmd text eol=lf
+workspace/codex-gen4 text eol=lf

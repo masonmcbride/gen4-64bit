@@ -1,0 +1,53 @@
+#!/bin/sh
+
+# Launch the canonical build directly; debugging is opt-in.
+set -eu
+
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ "${1:-}" = --help-env ]; then
+    cat ./docs/ENVIRONMENT.md
+    exit 0
+fi
+
+if [ ! -x "${GEN4_EXECUTABLE:-./build/game/heartgold}" ]; then
+    echo 'HeartGold is not built. Run ./build.sh first.' >&2
+    exit 1
+fi
+
+# Select one complete broadcast; the game's original Mystery Gift flow receives it.
+if [ "${1:-}" = --gift ]; then
+    case "${2:-}" in
+        arceus) station=beacons ;;
+        raikou-shinsegae) station=beacons-raikou-shinsegae ;;
+        raikou-cgv) station=beacons-raikou-cgv ;;
+        *) echo 'Usage: ./run_cmd --gift {arceus|raikou-shinsegae|raikou-cgv} [--debug]' >&2; exit 2 ;;
+    esac
+    export HEARTGOLD_RADIO_STATION="${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/distributions/$station"
+    shift 2
+fi
+
+export HEARTGOLD_LOCAL_AUTH_CONFIG="${HEARTGOLD_LOCAL_AUTH_CONFIG:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/casesignal-plaza-auth.json}"
+export HEARTGOLD_SAVE="${HEARTGOLD_SAVE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/source-cartridge.nds.sav}"
+export HEARTGOLD_CARTRIDGE="${HEARTGOLD_CARTRIDGE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/source-cartridge.nds}"
+export HEARTGOLD_FIRMWARE="${HEARTGOLD_FIRMWARE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/firmware.bin}"
+export HEARTGOLD_RADIO_STATION="${HEARTGOLD_RADIO_STATION-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/distributions/beacons}"
+export HEARTGOLD_AUDIO_RENDERER="${HEARTGOLD_AUDIO_RENDERER-enhanced}"
+export HEARTGOLD_FAST_TRANSITIONS="${HEARTGOLD_FAST_TRANSITIONS:-1}"
+
+for input in "$HEARTGOLD_SAVE" "$HEARTGOLD_CARTRIDGE" "$HEARTGOLD_FIRMWARE"; do
+    if [ "$input" != "$HEARTGOLD_CARTRIDGE" ] && [ ! -e "$input" ] && [ -d "$(dirname -- "$input")" ]; then
+        continue
+    fi
+    if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
+        printf 'Missing, unreadable, or empty runtime input: %s\n' "$input" >&2
+        exit 1
+    fi
+done
+
+case "${1:-}" in
+    --plaza) shift; exec uv run --script ./tools/run_local_plaza.py "$@" ;;
+    '') exec "${GEN4_EXECUTABLE:-./build/game/heartgold}" ;;
+    -d|--debug) exec lldb -o run "${GEN4_EXECUTABLE:-./build/game/heartgold}" ;;
+    *) echo 'Usage: ./run_cmd [--help-env] [--gift {arceus|raikou-shinsegae|raikou-cgv}] [--plaza] [-d|--debug]' >&2; exit 2 ;;
+esac

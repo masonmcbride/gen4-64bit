@@ -1,0 +1,65 @@
+# Local instructions
+AGENTS.md
+
+# Compatibility links to the root checkouts
+/upstream/*
+!/upstream/libntr
+!/upstream/pokeheartgold
+/upstream/libntr/
+/upstream/pokeheartgold/
+
+# Build outputs
+/build/
+/local-runtime/
+/build-*/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Personal video exports
+/reports/videos/
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# Editor-local files
+.vscode/*.local.json
+.vscode/
+
+# Local compiler, test and diagnostic outputs
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dSYM/
+*.exe
+*.profraw
+*.profdata
+*.gcda
+*.gcno
+*.log
+/CMakeUserPresets.json
+/heartgold
+/test_*
+/hg_*
+
+# Editor recovery files
+*.swp
+*.swo
+*~
+
+# Retired source remains portable; large local build evidence stays off Git.
+/data silo/*
+!/data silo/README.md
+!/data silo/source-history.tar.xz

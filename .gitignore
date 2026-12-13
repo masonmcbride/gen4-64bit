@@ -1,0 +1,11 @@
+/upstream/
+/build/
+/games/
+/.agents/
+/.aws/
+/.codex/
+/.gen4/*/build/
+__pycache__/
+*.py[cod]
+AGENTS.md
+.DS_Store

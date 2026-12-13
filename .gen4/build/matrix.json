@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "updated": "2026-12-13",
+  "games": {
+    "heartgold": {
+      "windows-x86_64": {
+        "status": "game-built",
+        "game_build": "passed",
+        "runtime": "startup-check-passed-on-windows",
+        "evidence": [
+          "build/windows-x86_64/heartgold/release/logs/game-build.log"
+        ],
+        "host_build": "passed",
+        "blocker": null,
+        "host_tests": "passed-on-windows",
+        "compiler_build": "host-tool-built",
+        "original_source_build": "component-linked",
+        "source_artifact": "test_original_string.exe",
+        "guest32_build": "component-linked",
+        "sdk_build": "static-libraries-built",
+        "original_source_test": "passed-on-windows",
+        "guest32_test": "passed-on-windows",
+        "sdk_tests": "passed-on-windows",
+        "unresolved_provider_count": 0,
+        "failed_stage": null,
+        "host_build_log": "build/windows-x86_64/heartgold/release/logs/host-build.log",
+        "graphics_tests": "passed-on-windows-at-scales-1-and-4",
+        "socket_transport_tests": "passed-on-windows",
+        "resident_source_build": "coff-archive-built",
+        "overlay_source_build": "silicon-supported-pe-images-linked",
+        "startup_log": "build/windows-x86_64/heartgold/release/logs/native-startup.log",
+        "overlay_dlls": 118,
+        "audited_overlay_imports": 19100,
+        "gameplay": "existing-save-copy-continued-to-overworld",
+        "gameplay_blocker": null,
+        "gameplay_evidence": [
+          "build/windows-x86_64/heartgold/release/gameplay-smoke/timing-continue-to-field/before-input-26s.png",
+          "build/windows-x86_64/heartgold/release/gameplay-smoke/timing-continue-to-field/frame-40s.png",
+          "build/windows-x86_64/heartgold/release/gameplay-smoke/timing-continue-to-field/stderr.log"
+        ],
+        "source_cartridge": "build/windows-x86_64/heartgold/release/generated/cartridge/heartgold-source-cartridge.nds",
+        "runtime_timing_evidence": [
+          "build/windows-x86_64/heartgold/release/gameplay-smoke/timing-measured-cold/launch-times-ms.json",
+          "build/windows-x86_64/heartgold/release/gameplay-smoke/timing-measured-warm/launch-times-ms.json"
+        ]
+      },
+      "windows-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "macos-arm64": {
+        "status": "reference-only",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": [
+          "Preserved Silicon reference previously verified on Apple Silicon; migrated layout not yet built."
+        ]
+      },
+      "macos-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      }
+    },
+    "platinum": {
+      "windows-x86_64": {
+        "status": "game-built",
+        "game_build": "passed",
+        "runtime": "startup-check-passed-on-windows",
+        "evidence": [
+          "build/windows-x86_64/platinum/release/logs/game-build.log"
+        ],
+        "host_build": "passed",
+        "host_tests": "passed-on-windows",
+        "blocker": null,
+        "original_source_build": "component-linked",
+        "source_artifact": "test_original_charcode.exe",
+        "compiler_build": "host-tool-built",
+        "guest32_build": "component-linked",
+        "original_source_test": "passed-on-windows",
+        "guest32_test": "passed-on-windows",
+        "sdk_build": "static-libraries-built",
+        "sdk_tests": "passed-on-windows",
+        "unresolved_provider_count": 0,
+        "failed_stage": null,
+        "host_build_log": "build/windows-x86_64/platinum/release/logs/host-build.log",
+        "graphics_tests": "passed-on-windows-at-scales-1-and-4",
+        "socket_transport_tests": "passed-on-windows",
+        "arm9_source_build": "coff-archives-built",
+        "archive_link_check_unresolved": 34,
+        "matching_ds_rom_sha1": "0862ec35b24de5c7e2dcb88c9eea0873110d755c",
+        "startup_log": "build/windows-x86_64/platinum/release/logs/native-startup.log",
+        "overlay_source_build": "silicon-supported-pe-images-linked",
+        "overlay_dlls": 122,
+        "audited_overlay_imports": 17577,
+        "gameplay": "title-and-keyboard-input-reverified",
+        "gameplay_blocker": null,
+        "gameplay_evidence": [
+          "build/windows-x86_64/platinum/release/gameplay-smoke/pret-pinned/after-input.png",
+          "build/windows-x86_64/platinum/release/gameplay-smoke/pret-pinned/trace.log"
+        ],
+        "runtime_timing_evidence": [
+          "build/windows-x86_64/platinum/release/gameplay-smoke/timing-measured-cold/launch-times-ms.json",
+          "build/windows-x86_64/platinum/release/gameplay-smoke/timing-measured-warm/launch-times-ms.json"
+        ]
+      },
+      "windows-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "macos-arm64": {
+        "status": "reference-only",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": [
+          "Preserved Silicon reference previously verified on Apple Silicon; migrated layout not yet built."
+        ]
+      },
+      "macos-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      }
+    },
+    "soulsilver": {
+      "windows-x86_64": {
+        "status": "blocked",
+        "game_build": "link-failed",
+        "runtime": "game-not-run",
+        "evidence": [
+          "build/windows-x86_64/soulsilver/release/logs/game-build.log",
+          "build/windows-x86_64/soulsilver/release/logs/unresolved-providers.json"
+        ],
+        "host_build": "passed",
+        "host_tests": "passed-on-windows",
+        "blocker": "880 unresolved launcher symbols remain in the engine, middleware or overlay providers.",
+        "original_source_build": "component-linked",
+        "source_artifact": "test_original_string.exe",
+        "compiler_build": "host-tool-built",
+        "original_source_test": "passed-on-windows",
+        "guest32_build": "component-linked",
+        "guest32_test": "passed-on-windows",
+        "sdk_build": "static-libraries-built",
+        "sdk_tests": "passed-on-windows",
+        "host_build_log": "build/windows-x86_64/soulsilver/release/logs/host-build.log",
+        "unresolved_provider_count": 880,
+        "failed_stage": "game"
+      },
+      "windows-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "macos-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "macos-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-x86_64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      },
+      "linux-arm64": {
+        "status": "not-tested",
+        "game_build": "not-built",
+        "runtime": "not-run",
+        "evidence": []
+      }
+    }
+  }
+}

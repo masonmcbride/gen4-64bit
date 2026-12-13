@@ -1,0 +1,6 @@
+{
+  "implementation": "heartgold",
+  "upstream": "pokeheartgold",
+  "defines": ["HEARTGOLD", "ENGLISH"],
+  "runtime_prefix": "HEARTGOLD"
+}

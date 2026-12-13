@@ -1,0 +1,62 @@
+{
+  "sha256": "232d1850ab8e956a77926dd4ebe4214ad1e236766156ba8712431b8c2d096ff5",
+  "output_sha256": "f3ea9d98b965f146d4682467bcc99d82b36a9b528b05598032366aa4d6bdd782",
+  "edits": [
+    [
+      0,
+      0,
+      "#include <stdint.h>\n#include <dwc/auth_internal.h>\n#include <stdio.h>\n#include <string.h>\n"
+    ],
+    [
+      61,
+      2,
+      "    void *(*alloc)(uintptr_t, u32);\n    void (*free)(uintptr_t, void *, u32);\n"
+    ],
+    [
+      90,
+      2,
+      "    void *(*alloc)(uintptr_t, u32);\n    void (*free)(uintptr_t, void *, u32);\n"
+    ],
+    [
+      121,
+      2,
+      "extern void DWC_Free(uintptr_t, void *, u32);\nextern void *DWC_Alloc(uintptr_t, u32);\n"
+    ],
+    [
+      134,
+      1,
+      "\n"
+    ],
+    [
+      577,
+      1,
+      "    NetCheckCallbacks *p8;\n"
+    ],
+    [
+      590,
+      1,
+      "    DWCi_AC_Globals.p8 = DWCi_AC_Alloc(8, sizeof(NetCheckCallbacks));\n"
+    ],
+    [
+      594,
+      1,
+      "    MIi_CpuClear32(0, (u32 *)DWCi_AC_Globals.p8, sizeof(NetCheckCallbacks));\n"
+    ],
+    [
+      599,
+      3,
+      "    p8->alloc = param->alloc;\n    p8->free = param->free;\n    p8->param = 0;\n"
+    ],
+    [
+      788,
+      1,
+      "        ctx->free(8, p, sizeof(NetCheckCallbacks));\n"
+    ],
+    [
+      889,
+      1,
+      "    DWCi_AC_Free(8, DWCi_AC_Globals.p8, sizeof(NetCheckCallbacks));\n"
+    ]
+  ],
+  "purpose": "Original AC allocation-layout unit fixture before host lifecycle replacement; not a production source variant."
+}

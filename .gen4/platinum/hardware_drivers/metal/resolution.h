@@ -1,0 +1,1 @@
+../../../../upstream/libntr/graphics/metal/resolution.h

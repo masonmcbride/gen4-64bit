@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ "$#" -gt 1 ]; then
+    echo 'Usage: ./run_cmd [--help-env | --debug]' >&2
+    exit 2
+fi
+case "${1:-}" in
+    --help-env) cat ./docs/ENVIRONMENT.md; exit 0 ;;
+    ''|-d|--debug) ;;
+    *) echo 'Usage: ./run_cmd [--help-env | --debug]' >&2; exit 2 ;;
+esac
+
+if [ ! -x "${GEN4_EXECUTABLE:-./build/game/platinum}" ]; then
+    echo 'Platinum is not built. Run ./build.sh --compile-game first.' >&2
+    exit 1
+fi
+
+export PLATINUM_CARTRIDGE="${PLATINUM_CARTRIDGE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/source-cartridge.nds}"
+export PLATINUM_SAVE="${PLATINUM_SAVE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/source-cartridge.nds.sav}"
+export PLATINUM_FIRMWARE="${PLATINUM_FIRMWARE:-${GEN4_RUNTIME_DIR:-$PWD/local-runtime}/firmware.bin}"
+
+for input in "$PLATINUM_CARTRIDGE" "$PLATINUM_SAVE" "$PLATINUM_FIRMWARE"; do
+    if [ "$input" != "$PLATINUM_CARTRIDGE" ] && [ ! -e "$input" ] && [ -d "$(dirname -- "$input")" ]; then
+        continue
+    fi
+    if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
+        printf 'Missing, unreadable, or empty runtime input: %s\n' "$input" >&2
+        exit 1
+    fi
+done
+
+case "${1:-}" in
+    '') exec "${GEN4_EXECUTABLE:-./build/game/platinum}" ;;
+    *) exec lldb -o run "${GEN4_EXECUTABLE:-./build/game/platinum}" ;;
+esac
