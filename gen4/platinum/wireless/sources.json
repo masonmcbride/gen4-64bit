@@ -1,0 +1,3034 @@
+{
+  "dwc-wifi-id": {
+    "sha256": "59a2fe514ca0599829f0153310fbb1ff5c30cf12c780760967e90f1f40109d57",
+    "output_sha256": "8a8e709295b96a806e9d3e60f919ce64d6934c37c8d2be66bac28dc5b1e679ba",
+    "edits": [
+      [
+        89,
+        1,
+        "        sec += 0x020C3880u; // The tick symbol address in Platinum US Revision 1.\n"
+      ],
+      [
+        174,
+        1,
+        "        sec += 0x020C3880u; // The tick symbol address in Platinum US Revision 1.\n"
+      ]
+    ]
+  },
+  "dwc-auth-codec": {
+    "sha256": "631147aedf6251e31f534556d38d916b8e2c04bf11a2f7caefe65aedd6823942",
+    "output_sha256": "1c179cefedca7155118973b76ae502c63b2382d87be76815bb05f353696dd94c",
+    "edits": [
+      [
+        0,
+        64,
+        "#include <nitro.h>\n#include <auth/util_base64.h>\n\n/* Original DWC util_base64 alphabet at 0x0221662C in the matching WFC overlay. */\nstatic const char gDwcBase64Alphabet[] =\n    \"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-\";\n\n"
+      ],
+      [
+        66,
+        1,
+        "int DWC_Auth_Base64Encode(const char *input, unsigned long srclen, char *dest, unsigned long dstlen) {\n    const u8 *src = (const u8 *)input;\n    const u32 len = (u32)srclen, destSize = (u32)dstlen;\n"
+      ],
+      [
+        121,
+        2,
+        "// Decodes the DWC alphabet.\nint DWC_Auth_Base64Decode(const char *src, unsigned long srclen, char *dest, unsigned long dstlen) {\n    const u32 len = (u32)srclen, destSize = (u32)dstlen;\n"
+      ],
+      [
+        185,
+        787,
+        ""
+      ]
+    ],
+    "inputs": {}
+  },
+  "wfc-ssl-priority": {
+    "sha256": "3b451b62aafe3235829a3bca94ffc4ba1b56acbafb01b9a84270cc192b42ff54",
+    "output_sha256": "d2f3a1cab001fe628d4721c76eef78e5d748549f852b2b49f87d84c2736f4274",
+    "edits": [
+      [
+        0,
+        16,
+        "#include <nitro.h>\n#include <nitroWiFi/cps.h>\n#include <stddef.h>\n\n/* The matching Platinum ssl.o getters use word +4 of this 8-byte record. */\nstatic struct {\n    u16 cipherSuites[2];\n    u32 handshakePriority;\n} gCpsSslConfig = {{4, 5}, UINT32_MAX};\n_Static_assert(sizeof(gCpsSslConfig) == 8, \"CPS SSL configuration ABI\");\n\n"
+      ],
+      [
+        24,
+        27,
+        ""
+      ]
+    ]
+  },
+  "wfc-nas-time": {
+    "sha256": "1cb0b02ea36b80f63575da615b33d548582edffbcb3ad36c6128128ebd8559c6",
+    "output_sha256": "45dec607d21a7ecc9169ec9491c831cfafc82b808f26d10f074ada12b2a86c7a",
+    "edits": [
+      [
+        0,
+        627,
+        "#include <nitro.h>\n#include <errno.h>\n#include <stdlib.h>\n#include <string.h>\n\n/* Original libdwcauth NAS clock state has two signed 64-bit fields. */\nBOOL DWCnastimediffvalid;\ns64 DWCnastimediffbase;\ns64 DWCnastimediff;\n\nstatic const char *const gDwcMonthNames[] = {\n    \"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\",\n    \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\",\n};\nstatic const char sStr_Fri03_Mar2006_01_28_13_GMT[] = \"Fri, 03 Mar 2006 01:28:13 GMT\";\n\n"
+      ],
+      [
+        627,
+        1,
+        "BOOL DWC_Auth_SetNasTimeDiff(const char *s) {\n"
+      ],
+      [
+        652,
+        1,
+        "    long serverYear = atol(buf + 12);\n    date.year = (u32)serverYear;\n"
+      ],
+      [
+        653,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        669,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        674,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        679,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        684,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        691,
+        3,
+        "    DWCnastimediff = now - then;\n    DWCnastimediffbase = now;\n    DWCnastimediffvalid = TRUE;\n"
+      ],
+      [
+        699,
+        155,
+        ""
+      ]
+    ]
+  },
+  "wfc-auth-client": {
+    "sha256": "6df9f9462a722c78cbbec82b313e55292b8d5d8424b7a8bb6437f98db5d0a772",
+    "output_sha256": "1633afd5952d17e8075bfaede24840788794f375e18f57c09e368d4d6bfc761b",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        5,
+        1,
+        "#include <base/dwc_error.h>\n"
+      ],
+      [
+        12,
+        2,
+        ""
+      ],
+      [
+        19,
+        1,
+        "AuthState gDwcAuthState;\nAuthWiFiInfo gDwcAuthWiFiInfo;\nDWCAuthIngamesnCheckResult DWCauthingamesncheckresult;\n"
+      ],
+      [
+        25,
+        1,
+        "int DWCi_Auth_Start(AuthParams *params, const atomic_bool *cancelled) {\n"
+      ],
+      [
+        31,
+        1,
+        "    gDwcAuthState.work = alloc((uintptr_t)sStr_ALLOC_DWCauth, sizeof(AuthWork));\n"
+      ],
+      [
+        35,
+        3,
+        "    MI_CpuFill8(gDwcAuthState.work, 0, sizeof(*gDwcAuthState.work));\n    gDwcAuthState.work->request = &gDwcAuthState.work->http;\n    OS_InitMutex(&gDwcAuthState.work->mutex);\n    atomic_init(&gDwcAuthState.work->cancelled, FALSE);\n    gDwcAuthState.work->cancelledByCaller = cancelled;\n    DWCauthingamesncheckresult = DWC_AUTH_INGAMESN_NOT_CHECKED;\n"
+      ],
+      [
+        39,
+        1,
+        "    gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        55,
+        2,
+        ""
+      ],
+      [
+        62,
+        1,
+        "    OS_CreateThread(&work->thread, DWCi_Auth_Thread, NULL, work->threadStack + 0x1000, 0x1000, 16);\n"
+      ],
+      [
+        71,
+        6,
+        "    atomic_store(&gDwcAuthState.work->cancelled, TRUE);\n"
+      ],
+      [
+        90,
+        4,
+        "    DWCi_Auth_Join();\n    DWCi_Http_Destroy(work->request);\n    free((uintptr_t)sStr_FREE_DWCauth, gDwcAuthState.work, 0);\n"
+      ],
+      [
+        99,
+        1,
+        "    if (work && work->thread.id) {\n"
+      ],
+      [
+        121,
+        1,
+        "        MI_CpuFill8(out, 0, sizeof(*out));\n        return;\n"
+      ],
+      [
+        124,
+        1,
+        "    code = out->returncode;\n"
+      ],
+      [
+        126,
+        1,
+        "        out->returncode = 20998;\n"
+      ],
+      [
+        128,
+        1,
+        "    code = out->returncode;\n"
+      ],
+      [
+        130,
+        1,
+        "        out->returncode = -code;\n"
+      ],
+      [
+        137,
+        3,
+        "    ov00_02216420.testServer = strcmp(ov00_02216420.url, sStr_HttpsNasNintendowifiNetAc) != 0;\n"
+      ],
+      [
+        146,
+        1,
+        "        DWCi_BM_GetWiFiInfo(&gDwcAuthWiFiInfo);\n"
+      ],
+      [
+        155,
+        0,
+        "    gDwcAuthState.work->request->cancelled = &gDwcAuthState.work->cancelled;\n    gDwcAuthState.work->request->cancelledByCaller = gDwcAuthState.work->cancelledByCaller;\n"
+      ]
+    ]
+  },
+  "wfc-auth-http": {
+    "sha256": "3538ce8a29467af7c13ddea6542805b2396bc2907173244e0f84e07e38a3100a",
+    "output_sha256": "a98368013dbaf7a2cbbbf9f5a2e0f9af2345c98fc8e7a388efb2e4ba70dc8fd4",
+    "edits": [
+      [
+        0,
+        0,
+        "#include \"wireless/native_http.h\"\nstatic int HG_NasHttpContinue(void *context);\nstatic void DwcHttpThread(void *context);\n#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n"
+      ],
+      [
+        6,
+        1,
+        "#include <base/dwc_error.h>\n"
+      ],
+      [
+        11,
+        3,
+        ""
+      ],
+      [
+        48,
+        18,
+        ""
+      ],
+      [
+        67,
+        1,
+        ""
+      ],
+      [
+        89,
+        5,
+        ""
+      ],
+      [
+        97,
+        1,
+        "    OS_CreateThread(&http->thread, DwcHttpThread, http, http->threadStack + 0x1000, 4096, priority);\n"
+      ],
+      [
+        116,
+        4,
+        ""
+      ],
+      [
+        121,
+        1,
+        "    if (http->stop == 1 || (http->cancelled && atomic_load(http->cancelled)) ||\n        (http->cancelledByCaller && atomic_load(http->cancelledByCaller))) {\n"
+      ],
+      [
+        128,
+        13,
+        ""
+      ],
+      [
+        162,
+        0,
+        "    if (!tail) {\n        return 0;\n    }\n"
+      ],
+      [
+        173,
+        10,
+        "    \n    HG_HttpResponse received = {0};\n    unsigned timeout = http->params.timeout > 0 ? (unsigned)http->params.timeout : 60000;\n    int result = HG_HttpFetch(http->params.url, http->request.buffer, timeout,\n                             HG_NasHttpContinue, http, &received);\n    if (result) { http->result = result; return; }\n    NasHttpBuffer *buffer = &http->response;\n    if (!buffer->buffer || received.size >= (size_t)buffer->size) {\n        HG_HttpResponseFree(&received); http->result = 4; return;\n"
+      ],
+      [
+        184,
+        92,
+        "    MI_CpuCopy8(received.bytes, buffer->buffer, (u32)received.size);\n    buffer->pos = buffer->buffer + received.size;\n    *buffer->pos = 0;\n    HG_HttpResponseFree(&received);\n    DWCi_Http_CheckContentLength(http);\n"
+      ],
+      [
+        277,
+        6,
+        "    \n"
+      ],
+      [
+        287,
+        1,
+        ""
+      ],
+      [
+        291,
+        0,
+        "    NasFreeFunc free = http->params.free;\n"
+      ],
+      [
+        295,
+        1,
+        "        free((uintptr_t)sStr_FREE_HttpLowrecvbuf, http->lowRecvBuf, 0);\n"
+      ],
+      [
+        299,
+        1,
+        "        free((uintptr_t)sStr_FREE_HttpLowsendbuf, http->lowSendBuf, 0);\n"
+      ],
+      [
+        302,
+        1,
+        "    MI_CpuFill8(http, 0, sizeof(*http));\n"
+      ],
+      [
+        387,
+        7,
+        ""
+      ],
+      [
+        399,
+        1,
+        "    buf->buffer = alloc((uintptr_t)sStr_ALLOC_BufBuffer, size);\n"
+      ],
+      [
+        412,
+        1,
+        "        f((uintptr_t)sStr_FREE_BufBuffer, buf->buffer, 0);\n"
+      ],
+      [
+        414,
+        1,
+        "    MI_CpuFill8(buf, 0, sizeof(*buf));\n"
+      ],
+      [
+        425,
+        1,
+        "    s = a((uintptr_t)sStr_ALLOC_Newptr, buf->size + grow);\n"
+      ],
+      [
+        429,
+        0,
+        "    size_t used = buf->pos - buf->buffer;\n"
+      ],
+      [
+        430,
+        1,
+        "    f((uintptr_t)sStr_FREE_BufBuffer, buf->buffer, 0);\n"
+      ],
+      [
+        434,
+        1,
+        "    buf->pos = s + used;\n"
+      ],
+      [
+        471,
+        1,
+        "        http->path = http->host + strlen(http->host);\n"
+      ],
+      [
+        485,
+        1,
+        "    if (list->count >= list->max) {\n"
+      ],
+      [
+        488,
+        1,
+        "    list->entry[list->count].label = alloc((uintptr_t)sStr_ALLOC_ResultEntryI_Label, strlen(label) + 1);\n"
+      ],
+      [
+        490,
+        1,
+        "        list->entry[list->count].value = alloc((uintptr_t)sStr_ALLOC_ResultEntryI_Value, strlen(value) + 1);\n"
+      ],
+      [
+        499,
+        1,
+        "        free((uintptr_t)sStr_FREE_ResultEntryI_Label, list->entry[list->count].label, 0);\n"
+      ],
+      [
+        503,
+        1,
+        "        free((uintptr_t)sStr_FREE_ResultEntryI_Value, list->entry[list->count].value, 0);\n"
+      ],
+      [
+        528,
+        1,
+        "    MI_CpuFill8(http->entry, 0, sizeof(http->entry));\n"
+      ],
+      [
+        537,
+        0,
+        "        return 0;\n    }\n    if (vp7 - vp5 < 4) {\n"
+      ],
+      [
+        555,
+        1,
+        "    while (vp2 < vp7) {\n"
+      ],
+      [
+        615,
+        0,
+        "\nstatic int HG_NasHttpContinue(void *context) { return DWCi_Http_CheckAbort(context); }\n\nstatic void DwcHttpThread(void *context) { DWCi_Http_Thread(context); }\n"
+      ]
+    ]
+  },
+  "wfc-auth-request": {
+    "sha256": "00a20e3990132843be102148db9a8d3e69fbc958038e37437f0408ec5fb41b9a",
+    "output_sha256": "17d568a22c47731e5ac7c30e8e40ba411c887e7c33a9934656b30b005dd607fa",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n#include \"wireless/native_network.h\"\n#include <stdint.h>\n"
+      ],
+      [
+        6,
+        1,
+        "#include <base/dwc_error.h>\n"
+      ],
+      [
+        7,
+        0,
+        "#include <base/dwc_common.h>\n"
+      ],
+      [
+        10,
+        22,
+        ""
+      ],
+      [
+        37,
+        3,
+        ""
+      ],
+      [
+        84,
+        14,
+        ""
+      ],
+      [
+        108,
+        1,
+        "            gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        158,
+        2,
+        "            if (atomic_load(&gDwcAuthState.work->cancelled) ||\n                (gDwcAuthState.work->cancelledByCaller && atomic_load(gDwcAuthState.work->cancelledByCaller))) {\n                gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        165,
+        1,
+        "            OS_Sleep(100);\n"
+      ],
+      [
+        171,
+        1,
+        "            gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        186,
+        1,
+        "        gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        192,
+        1,
+        "    error = gDwcAuthState.work->response.returncode;\n"
+      ],
+      [
+        195,
+        1,
+        "            block = alloc((uintptr_t)sStr_ALLOC_Bmwork, 0x71f);\n"
+      ],
+      [
+        197,
+        1,
+        "                gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        200,
+        3,
+        "            if (DWCi_AUTH_UpDateWiFiID(&gDwcAuthWiFiInfo, (void *)(((uintptr_t)block + 31) & ~(uintptr_t)31)) != 1) {\n                free((uintptr_t)sStr_FREE_Bmwork, block, 0);\n                gDwcAuthState.work->response.returncode = 20100;\n"
+      ],
+      [
+        205,
+        1,
+        "            free((uintptr_t)sStr_FREE_Bmwork, block, 0);\n"
+      ],
+      [
+        211,
+        2,
+        "        DWCi_AUTH_RemakeWiFiID(&gDwcAuthWiFiInfo);\n        gDwcAuthState.work->response.returncode = 20104;\n"
+      ],
+      [
+        216,
+        1,
+        "        block = alloc((uintptr_t)sStr_ALLOC_Bmwork, 0x700);\n"
+      ],
+      [
+        218,
+        1,
+        "            gDwcAuthState.work->response.returncode = 20108;\n"
+      ],
+      [
+        221,
+        3,
+        "        DWCi_AUTH_MakeWiFiID((void *)(((uintptr_t)block + 31) & ~(uintptr_t)31));\n        free((uintptr_t)sStr_FREE_Bmwork, block, 0);\n        gDwcAuthState.work->response.returncode = 20108;\n"
+      ],
+      [
+        239,
+        1,
+        "        DWC_Auth_SetNasTimeDiff(end);\n    }\n    char *status = DWCi_Http_GetEntry(gDwcAuthState.work->request, sStr_httpresult);\n    if (!status) {\n        gDwcAuthState.work->response.returncode = 20101;\n        return 12;\n"
+      ],
+      [
+        243,
+        3,
+        "    code = atol(status);\n    if (errno == ERANGE) {\n        gDwcAuthState.work->response.returncode = 20101;\n"
+      ],
+      [
+        249,
+        1,
+        "        gDwcAuthState.work->response.returncode = code + 23000;\n"
+      ],
+      [
+        252,
+        2,
+        "    if ((int)DWCi_Http_GetBase64Entry(gDwcAuthState.work->request, sStr_returncd, gDwcAuthState.work->response.retcode, 4) <= 0) {\n        gDwcAuthState.work->response.returncode = 20101;\n"
+      ],
+      [
+        256,
+        1,
+        "    value = strtol(gDwcAuthState.work->response.retcode, &end, 10);\n"
+      ],
+      [
+        258,
+        2,
+        "    if (end != work->response.retcode + strlen(work->response.retcode)) {\n        work->response.returncode = 20101;\n"
+      ],
+      [
+        262,
+        1,
+        "    work->response.returncode = value + 20000;\n"
+      ],
+      [
+        276,
+        1,
+        "            DWCauthingamesncheckresult = 1;\n"
+      ],
+      [
+        278,
+        1,
+        "            DWCauthingamesncheckresult = 2;\n"
+      ],
+      [
+        287,
+        1,
+        "    if (gDwcAuthWiFiInfo.userId == 0) {\n"
+      ],
+      [
+        299,
+        1,
+        "    if (!DWCi_Auth_FormatFields(&fields, (AuthWiFiInfo *)&gDwcAuthWiFiInfo)) {\n"
+      ],
+      [
+        302,
+        1,
+        "    if (!DWCi_Auth_AddCommonPostFields(http, &fields, FALSE)) {\n"
+      ],
+      [
+        310,
+        2,
+        "    if (DWCi_WStrLen(ingamesn) != 0) {\n        if (DWCi_Http_AddPostItem(http, sStr_ingamesn, ingamesn, DWCi_WStrLen(ingamesn) * 2) != 0) {\n"
+      ],
+      [
+        325,
+        11,
+        "    AuthWiFiInfo info = {0};\n    DWCi_BM_GetWiFiInfo(&info);\n    return DWCi_Auth_FormatFields(fields, &info);\n"
+      ],
+      [
+        340,
+        3,
+        "    OSOwnerInfo owner;\n    RTCDate date;\n    RTCTime time;\n"
+      ],
+      [
+        344,
+        1,
+        ""
+      ],
+      [
+        346,
+        1,
+        "    uintptr_t source;\n"
+      ],
+      [
+        348,
+        3,
+        "    char *cursor;\n"
+      ],
+      [
+        352,
+        13,
+        "    MI_CpuFill8(out, 0, sizeof(*fields));\n    u64 userId = wifiInfo->userId ? wifiInfo->userId : wifiInfo->pseudoUserId;\n    OS_SNPrintf(out, 14, sFmt_Uint64, userId);\n    OS_SNPrintf(out + 14, 7, sFmt_Uint, (unsigned)wifiInfo->random);\n    if (!*((volatile u8 *)HW_ROM_HEADER_BUF + 0xC)) {\n"
+      ],
+      [
+        367,
+        2,
+        "    MI_CpuCopy8(((const u8 *)HW_ROM_HEADER_BUF + 0xC), out + 21, 4);\n    if (!*((volatile u8 *)HW_ROM_HEADER_BUF + 0x10)) {\n"
+      ],
+      [
+        371,
+        1,
+        "    MI_CpuCopy8(((const u8 *)HW_ROM_HEADER_BUF + 0x10), out + 26, 2);\n"
+      ],
+      [
+        374,
+        1,
+        "    source = (uintptr_t)mac;\n"
+      ],
+      [
+        379,
+        8,
+        "    OS_GetOwnerInfo(&owner);\n    OS_SNPrintf(out + 44, 3, sFmt_Hex, (unsigned)(owner.language < 8 ? owner.language : 1));\n    MI_CpuCopy8(owner.nickName, out + 126, 20);\n    OS_SNPrintf(out + 47, 5, sFmt_HexHex, (unsigned)owner.birthday.month, (unsigned)owner.birthday.day);\n    if (RTC_GetDateTime(&date, &time) != 0) {\n"
+      ],
+      [
+        391,
+        3,
+        "    /* Host attachment has no DS radio association. Leave the optional BSSID\n     * empty rather than inventing an access point; NAS decides acceptance. */\n    if (!HG_NetIsStarted() || !HG_NetHostAddress()) {\n"
+      ],
+      [
+        396,
+        3,
+        ""
+      ],
+      [
+        407,
+        8,
+        "    /* No DS ESSID is available on the host socket transport. */\n    DWC_AC_GetApSpotInfo((u8 *)out + 114);\n"
+      ],
+      [
+        458,
+        1,
+        "    if (DWCi_Http_AddPostItem(http, sStr_devname, fields->devname, DWCi_WStrLen(fields->devname) * 2)) {\n"
+      ],
+      [
+        476,
+        1,
+        "    MI_CpuFill8(http, 0, sizeof(*http));\n"
+      ],
+      [
+        480,
+        1,
+        "    http->lowRecvBuf = alloc((uintptr_t)sStr_ALLOC_HttpLowrecvbuf, 0xB68);\n"
+      ],
+      [
+        485,
+        1,
+        "    http->lowSendBuf = alloc((uintptr_t)sStr_ALLOC_HttpLowsendbuf, 0x5EA);\n"
+      ]
+    ]
+  },
+  "wfc-auth-netcheck": {
+    "sha256": "1cb0b02ea36b80f63575da615b33d548582edffbcb3ad36c6128128ebd8559c6",
+    "output_sha256": "3aca2de3129365d15db74fc5ba2d77e0edcbe3fafde34d05b689a5b01d97a064",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        6,
+        1,
+        "#include <base/dwc_error.h>\n"
+      ],
+      [
+        11,
+        2,
+        "extern char sStr_HttpConntestNintendowifiNet[];\n"
+      ],
+      [
+        40,
+        2,
+        ""
+      ],
+      [
+        54,
+        7,
+        ""
+      ],
+      [
+        113,
+        1,
+        "            cb((uintptr_t)label, entry[i].label, 0);\n"
+      ],
+      [
+        117,
+        1,
+        "            cb((uintptr_t)value, entry[i].value, 0);\n"
+      ],
+      [
+        123,
+        0,
+        "NetCheckState gDwcNetCheckState;\n\n"
+      ],
+      [
+        126,
+        1,
+        "    if (gDwcNetCheckState.work || gDwcNetCheckState.http) {\n"
+      ],
+      [
+        129,
+        1,
+        "    gDwcNetCheckState.work = alloc((uintptr_t)sStr_ALLOC_DWCnetcheck, sizeof(NetCheckWork));\n"
+      ],
+      [
+        133,
+        1,
+        "    MI_CpuFill8(gDwcNetCheckState.work, 0, sizeof(*gDwcNetCheckState.work));\n"
+      ],
+      [
+        136,
+        1,
+        "    gDwcNetCheckState.http = alloc((uintptr_t)sStr_ALLOC_DWChttp, sizeof(NasHttp));\n    if (!gDwcNetCheckState.http) {\n        callbacks->free((uintptr_t)sStr_FREE_DWCnetcheck, gDwcNetCheckState.work, 0);\n        gDwcNetCheckState.work = NULL;\n"
+      ],
+      [
+        139,
+        4,
+        "    MI_CpuFill8(gDwcNetCheckState.http, 0, sizeof(*gDwcNetCheckState.http));\n    atomic_init(&gDwcNetCheckState.work->cancelled, FALSE);\n"
+      ],
+      [
+        150,
+        0,
+        "    if (!gDwcNetCheckState.work) {\n        return;\n    }\n    DWCi_NetCheck_Abort();\n"
+      ],
+      [
+        153,
+        1,
+        "        cb((uintptr_t)sStr_FREE_DWChttp, gDwcNetCheckState.http, 0);\n"
+      ],
+      [
+        156,
+        4,
+        ""
+      ],
+      [
+        161,
+        1,
+        "        cb((uintptr_t)sStr_FREE_DWCnetcheckBody302, gDwcNetCheckState.work->body302, 0);\n"
+      ],
+      [
+        165,
+        1,
+        "        cb((uintptr_t)sStr_FREE_DWCnetcheckBodyWayport, gDwcNetCheckState.work->bodyWayport, 0);\n"
+      ],
+      [
+        168,
+        1,
+        "    cb((uintptr_t)sStr_FREE_DWCnetcheck, gDwcNetCheckState.work, 0);\n"
+      ],
+      [
+        176,
+        4,
+        "    atomic_store(&gDwcNetCheckState.work->cancelled, TRUE);\n"
+      ],
+      [
+        206,
+        0,
+        "static void StartNetCheckHttp(void) {\n    gDwcNetCheckState.http->cancelled = &gDwcNetCheckState.work->cancelled;\n    DWCi_Http_StartThread(gDwcNetCheckState.http, OS_GetThreadPriority(OSi_ThreadInfo.current) - 1);\n}\n\n"
+      ],
+      [
+        211,
+        1,
+        "    char number[5] = {0};\n"
+      ],
+      [
+        226,
+        2,
+        "    while (!atomic_load(&gDwcNetCheckState.work->cancelled)) {\n        const char *testUrl = gDwcNetCheckState.work->callbacks.url;\n        gDwcNetCheckState.httpParams.url = testUrl ? testUrl : sStr_HttpConntestNintendowifiNet;\n"
+      ],
+      [
+        234,
+        1,
+        "        if (DWCi_Http_Create(gDwcNetCheckState.http, &gDwcNetCheckState.httpParams)) {\n"
+      ],
+      [
+        244,
+        1,
+        "        StartNetCheckHttp();\n"
+      ],
+      [
+        263,
+        0,
+        "        errno = 0;\n"
+      ],
+      [
+        264,
+        1,
+        "        if (errno == ERANGE) {\n"
+      ],
+      [
+        286,
+        1,
+        "                if (DWCi_Http_Create(gDwcNetCheckState.http, &gDwcNetCheckState.httpParams)) {\n"
+      ],
+      [
+        302,
+        1,
+        "                freeFunc((uintptr_t)sStr_FREE_DWCnetcheckBodyWayport, gDwcNetCheckState.work->bodyWayport, 0);\n"
+      ],
+      [
+        309,
+        1,
+        "                StartNetCheckHttp();\n"
+      ],
+      [
+        332,
+        1,
+        "                gDwcNetCheckState.work->body302 = allocFunc((uintptr_t)sStr_ALLOC_DWCnetcheckBody302, strlen(response) + 1);\n"
+      ],
+      [
+        355,
+        1,
+        "            int authError = DWCi_Auth_Start(&gDwcNetCheckState.authParams, &gDwcNetCheckState.work->cancelled);\n            if (authError != DWCAUTH_E_NOERR) {\n                if (authError != DWCAUTH_E_MEMERR) {\n                    DWCi_Auth_Destroy();\n                }\n"
+      ],
+      [
+        365,
+        1,
+        "                    if (gDwcNetCheckState.mode == 1 && (result.returncode == -23302 || DWCi_Auth_GetState() == 11)) {\n"
+      ],
+      [
+        371,
+        1,
+        "                    gDwcNetCheckState.work->error = result.returncode;\n"
+      ],
+      [
+        394,
+        1,
+        "        if (DWCi_Http_Create(gDwcNetCheckState.http, &gDwcNetCheckState.httpParams)) {\n"
+      ],
+      [
+        410,
+        1,
+        "        freeFunc((uintptr_t)sStr_FREE_DWCnetcheckBody302, gDwcNetCheckState.work->body302, 0);\n"
+      ],
+      [
+        417,
+        1,
+        "        StartNetCheckHttp();\n"
+      ],
+      [
+        445,
+        0,
+        "        errno = 0;\n"
+      ],
+      [
+        446,
+        1,
+        "        if (errno == ERANGE) {\n"
+      ],
+      [
+        466,
+        0,
+        "        errno = 0;\n"
+      ],
+      [
+        467,
+        1,
+        "        if (errno == ERANGE) {\n"
+      ],
+      [
+        495,
+        1,
+        "        if (url) freeFunc((uintptr_t)sStr_FREE_Url, url, 0);\n        if (post) freeFunc((uintptr_t)sStr_FREE_Data, post, 0);\n        if (wait) freeFunc((uintptr_t)sStr_FREE_Wait, wait, 0);\n        url = post = wait = NULL;\n        url = allocFunc((uintptr_t)sStr_ALLOC_Url, urlLen + 1);\n"
+      ],
+      [
+        501,
+        1,
+        "        post = allocFunc((uintptr_t)sStr_ALLOC_DataLen, postLen + 1);\n"
+      ],
+      [
+        508,
+        1,
+        "            wait = allocFunc((uintptr_t)sStr_ALLOC_WaitLen, waitLen + 1);\n"
+      ],
+      [
+        538,
+        0,
+        "            errno = 0;\n"
+      ],
+      [
+        539,
+        1,
+        "            if (errno == ERANGE) {\n"
+      ],
+      [
+        544,
+        4,
+        "            waitMs = n <= 0 ? 0 : n > 180 ? 180000 : n * 1000;\n"
+      ],
+      [
+        557,
+        1,
+        "        if (DWCi_Http_Create(gDwcNetCheckState.http, &gDwcNetCheckState.httpParams)) {\n"
+      ],
+      [
+        572,
+        1,
+        "        StartNetCheckHttp();\n"
+      ],
+      [
+        597,
+        1,
+        "        gDwcNetCheckState.work->bodyWayport = allocFunc((uintptr_t)sStr_ALLOC_DWCnetcheckBodyWayport, strlen(response) + 1);\n"
+      ],
+      [
+        606,
+        1,
+        "        while (waitMs > 0 && !atomic_load(&gDwcNetCheckState.work->cancelled)) {\n            int interval = waitMs > 100 ? 100 : waitMs;\n            OS_Sleep(interval);\n            waitMs -= interval;\n        }\n"
+      ],
+      [
+        610,
+        1,
+        "        freeFunc((uintptr_t)sStr_FREE_Url, url, 0);\n"
+      ],
+      [
+        613,
+        1,
+        "        freeFunc((uintptr_t)sStr_FREE_Data, post, 0);\n"
+      ],
+      [
+        616,
+        1,
+        "        freeFunc((uintptr_t)sStr_FREE_Wait, wait, 0);\n"
+      ],
+      [
+        626,
+        72,
+        "SvcLocWork *gDwcSvcLocWork;\n"
+      ],
+      [
+        705,
+        1,
+        "    gDwcSvcLocWork = alloc((uintptr_t)sStr_ALLOC_Intwork, sizeof(SvcLocWork));\n"
+      ],
+      [
+        710,
+        1,
+        "    MI_CpuFill8(gDwcSvcLocWork, 0, sizeof(*gDwcSvcLocWork));\n"
+      ],
+      [
+        721,
+        1,
+        "    gDwcSvcLocWork->free((uintptr_t)sStr_FREE_Intwork, gDwcSvcLocWork, 0);\n"
+      ],
+      [
+        766,
+        1,
+        "    DWCi_Http_StartThread(&gDwcSvcLocWork->http, OS_GetThreadPriority(OSi_ThreadInfo.current) - 1);\n"
+      ],
+      [
+        806,
+        1,
+        "    char b[5] = {0};\n"
+      ],
+      [
+        815,
+        1,
+        "        DWC_Auth_SetNasTimeDiff(v);\n"
+      ],
+      [
+        822,
+        0,
+        "    errno = 0;\n"
+      ],
+      [
+        823,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        835,
+        0,
+        "    errno = 0;\n"
+      ],
+      [
+        836,
+        1,
+        "    if (errno == ERANGE) {\n"
+      ],
+      [
+        844,
+        2,
+        "    DWCi_Http_GetBase64Entry(&p->http, sStr_svchost, gDwcSvcLocWork->output->svlhost, 64);\n    DWCi_Http_GetBase64Entry(&p->http, sStr_servicetoken, gDwcSvcLocWork->output->svltoken, 300);\n    b[0] = 0;\n"
+      ],
+      [
+        848,
+        1,
+        "        gDwcSvcLocWork->output->status = 1;\n"
+      ],
+      [
+        850,
+        1,
+        "        gDwcSvcLocWork->output->status = 0;\n"
+      ]
+    ]
+  },
+  "wfc-auth-internal": {
+    "sha256": "0d632f161059b2558b9902a59e60b06daf0bc8164d9acdde94fe3be88f09e1f1",
+    "output_sha256": "343a434e53a2c9d2a215f3bc5b5c77505f59d2a4d0ac1ee269ba2bca78da4c1e",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n#include <stdatomic.h>\n"
+      ],
+      [
+        6,
+        2,
+        "#include <auth/dwc_auth.h>\n#include <auth/dwc_svl.h>\n#include <dwc/dwc_bm_internal.h>\n\ntypedef DWCAuthAlloc NasAllocFunc;\ntypedef DWCAuthFree NasFreeFunc;\n"
+      ],
+      [
+        80,
+        0,
+        "    const atomic_bool *cancelled;\n    const atomic_bool *cancelledByCaller;\n"
+      ],
+      [
+        93,
+        18,
+        "typedef DWCAuthParam AuthParams;\ntypedef DWCAuthResult AuthResult;\n"
+      ],
+      [
+        120,
+        1,
+        "    NasHttp *request;\n    NasHttp http;\n    const atomic_bool *cancelledByCaller;\n"
+      ],
+      [
+        123,
+        1,
+        "    atomic_bool cancelled;\n"
+      ],
+      [
+        127,
+        1,
+        ""
+      ],
+      [
+        130,
+        1,
+        ""
+      ],
+      [
+        133,
+        5,
+        "typedef DwcWiFiInfo AuthWiFiInfo;\nextern AuthWiFiInfo gDwcAuthWiFiInfo;\n"
+      ],
+      [
+        159,
+        1,
+        "    const char *url;\n"
+      ],
+      [
+        168,
+        1,
+        "    NetCheckCallbacks callbacks;\n    atomic_bool cancelled;\n"
+      ],
+      [
+        188,
+        6,
+        "typedef DWCSvlResult SvcLocResult;\n"
+      ],
+      [
+        206,
+        2,
+        ""
+      ],
+      [
+        211,
+        1,
+        "int DWCi_Auth_Start(AuthParams *params, const atomic_bool *cancelled);\n"
+      ],
+      [
+        263,
+        1,
+        ""
+      ],
+      [
+        271,
+        0,
+        "\nBOOL DWC_Auth_SetNasTimeDiff(const char *date);\n"
+      ]
+    ]
+  },
+  "nd-http-engine-init": {
+    "sha256": "dbf6debbd13df90419d33a3c878a362c120cfee47a2da2593d64e102d74f8eb6",
+    "output_sha256": "3599eb572985a244e9215944fc4808e1aa6861df264d0e31ee0576fd23fd967f",
+    "edits": [
+      [
+        2,
+        0,
+        "#include \"nd_internal.h\"\n#include <ac/dwc_ac.h>\n"
+      ],
+      [
+        5,
+        25,
+        ""
+      ],
+      [
+        36,
+        7,
+        ""
+      ],
+      [
+        45,
+        1,
+        ""
+      ],
+      [
+        64,
+        1,
+        ""
+      ],
+      [
+        67,
+        1,
+        ""
+      ],
+      [
+        80,
+        1,
+        "int NdEngine_Init(DWCNdAlloc allocFunc, DWCNdFree freeFunc, const char *a, const char *b, const char *small, const char *big, DWCNdCallback callback);\n"
+      ],
+      [
+        89,
+        3,
+        "        if (gNdWork.strings[i]) {\n            gNdWork.freeFunc(gNdWork.strings[i]);\n            gNdWork.strings[i] = NULL;\n"
+      ],
+      [
+        101,
+        1,
+        "            gNdWork.error = 7;\n"
+      ],
+      [
+        106,
+        1,
+        "            gNdWork.error = 7;\n"
+      ],
+      [
+        109,
+        3,
+        "        gNdWork.strings[i] = gNdWork.allocFunc(NdEngine_Base64EncodedSize(len) + 1, 4);\n        if (!gNdWork.strings[i]) {\n            gNdWork.error = 1;\n"
+      ],
+      [
+        114,
+        2,
+        "        encodedLen = NdEngine_Base64Encode(gNdWork.strings[i], str, len);\n        gNdWork.strings[i][encodedLen] = '\\0';\n"
+      ],
+      [
+        282,
+        1,
+        "int NdEngine_Init(DWCNdAlloc allocFunc, DWCNdFree freeFunc, const char *a, const char *b, const char *small, const char *big, DWCNdCallback callback) {\n"
+      ],
+      [
+        285,
+        1,
+        "    gNdWork.callback = callback;\n"
+      ],
+      [
+        311,
+        0,
+        "        NdEngine_DestroyBusyFlag();\n"
+      ],
+      [
+        314,
+        0,
+        "    gNdWork.token = NULL;\n    gNdWork.url = NULL;\n"
+      ],
+      [
+        323,
+        0,
+        "    gNdWork.token = NULL;\n    gNdWork.url = NULL;\n"
+      ],
+      [
+        333,
+        1,
+        "    DWCNdCleanupCallback callback = gNdWork.shutdownCallback;\n    gNdWork = (NdEngineWork){0};\n    if (callback) callback();\n"
+      ],
+      [
+        337,
+        1,
+        "    gNdWork.active = -1;\n"
+      ],
+      [
+        346,
+        1,
+        "        x = gNdWork.requestId;\n"
+      ],
+      [
+        356,
+        14,
+        "    u8 type = DWC_AC_GetApType();\n    if (type >= 100) return 0;\n    text.chars[0] = (char)('0' + type / 10);\n    text.chars[1] = (char)('0' + type % 10);\n    u8 spot[10];\n    if ((type == DWC_AC_AP_TYPE_SHOP || type == DWC_AC_AP_TYPE_NINTENDOSPOT) &&\n            DWC_AC_GetApSpotInfo(spot)) {\n        NdEngine_MemCopy(text.chars + 4, (const char *)spot, 9);\n"
+      ],
+      [
+        371,
+        1,
+        "    NdEngine_Base64Encode(out, text.chars, 13);\n    return 1;\n"
+      ]
+    ]
+  },
+  "nd-http-engine-request": {
+    "sha256": "c9026967b77f96d325bc832c2053321d80a6eaaeb17d1bb04170c38841c1607c",
+    "output_sha256": "4a0618d91e924d0e0129ef314198b3d50d80b63f9570412dfdedc3f5f4aa15ce",
+    "edits": [
+      [
+        2,
+        1,
+        "#include \"nd_internal.h\"\n#include <dwc/dwc_bm_internal.h>\n"
+      ],
+      [
+        18,
+        1,
+        "typedef DWCNdCallback HttpEngineCallback;\n"
+      ],
+      [
+        24,
+        1,
+        ""
+      ],
+      [
+        32,
+        16,
+        ""
+      ],
+      [
+        49,
+        14,
+        ""
+      ],
+      [
+        66,
+        1,
+        "extern const u64 gNdPowersOfTen[];  // 10^16, 10^15, ..., 10\n"
+      ],
+      [
+        71,
+        1,
+        ""
+      ],
+      [
+        101,
+        1,
+        "void NdEngine_RequestCallback(int error, HttpResponse *response, void *context);\n"
+      ],
+      [
+        106,
+        2,
+        "int NdEngine_GetFileListAsync(DWCNdFileInfo *list, int offset, int count);\nint NdEngine_GetFileAsync(DWCNdFileInfo *info, void *out, u32 capacity);\n"
+      ],
+      [
+        133,
+        1,
+        "    DwcWiFiInfo info;\n"
+      ],
+      [
+        135,
+        1,
+        "    NdEngine_MemClear(&info, sizeof(info));\n"
+      ],
+      [
+        144,
+        1,
+        "    NdEngine_Base64Encode(gameCode, (const char *)(HW_ROM_HEADER_BUF + 12), 4);\n"
+      ],
+      [
+        152,
+        1,
+        "void NdEngine_RequestCallback(int error, HttpResponse *response, void *context) {\n    HttpEngineRequest *req = context;\n"
+      ],
+      [
+        154,
+        1,
+        ""
+      ],
+      [
+        184,
+        1,
+        "                    while (i < len && *p != '=') {\n"
+      ],
+      [
+        195,
+        1,
+        "                    while (i < len && *q != '&' && *q != '\\r' && *q != '\\0') {\n"
+      ],
+      [
+        204,
+        2,
+        "                            if (m > 0 && m < sizeof(dec)) {\n                                dec[m] = '\\0';\n                                value = NdEngine_ParseDecimal(dec, m);\n                            }\n"
+      ],
+      [
+        244,
+        1,
+        "            gNdWork.freeFunc(req->numParam);\n"
+      ],
+      [
+        247,
+        1,
+        "            gNdWork.freeFunc(req->offsetParam);\n"
+      ],
+      [
+        249,
+        1,
+        "        gNdWork.freeFunc(req->buffer);\n"
+      ],
+      [
+        252,
+        1,
+        "        gNdWork.freeFunc(req->output);\n"
+      ],
+      [
+        256,
+        1,
+        "    gNdWork.requestId = -1;\n"
+      ],
+      [
+        259,
+        1,
+        "    gNdWork.freeFunc(req);\n"
+      ],
+      [
+        262,
+        1,
+        "        gNdWork.error = result;\n"
+      ],
+      [
+        267,
+        4,
+        "\n"
+      ],
+      [
+        276,
+        1,
+        "    gNdWork.freeFunc(req);\n"
+      ],
+      [
+        283,
+        1,
+        "        gNdWork.error = 8;\n"
+      ],
+      [
+        286,
+        1,
+        "    r = gNdWork.allocFunc(sizeof(*r), _Alignof(HttpEngineRequest));\n"
+      ],
+      [
+        288,
+        1,
+        "        gNdWork.error = 1;\n"
+      ],
+      [
+        291,
+        2,
+        "    r->callback = gNdWork.callback;\n"
+      ],
+      [
+        294,
+        2,
+        "        gNdWork.freeFunc(r);\n        gNdWork.error = 2;\n"
+      ],
+      [
+        298,
+        1,
+        "    d = NHTTP_CreateRequest(gNdWork.url, HTTP_SOCKET_METHOD_POST, body, bodyCapacity, NdEngine_RequestCallback, r);\n"
+      ],
+      [
+        301,
+        2,
+        "        gNdWork.freeFunc(r);\n        gNdWork.error = 3;\n"
+      ],
+      [
+        307,
+        3,
+        ""
+      ],
+      [
+        322,
+        1,
+        "    if (!NHTTP_AddPostDataAscii(d, sStr_token_2, gNdWork.token)) {\n"
+      ],
+      [
+        334,
+        1,
+        "    if (gNdWork.strings[0] && !NHTTP_AddPostDataAscii(d, sStr_attr1, gNdWork.strings[0])) {\n"
+      ],
+      [
+        337,
+        1,
+        "    if (gNdWork.strings[1] && !NHTTP_AddPostDataAscii(d, sStr_attr2, gNdWork.strings[1])) {\n"
+      ],
+      [
+        340,
+        1,
+        "    if (gNdWork.strings[2] && !NHTTP_AddPostDataAscii(d, sStr_attr3, gNdWork.strings[2])) {\n"
+      ],
+      [
+        343,
+        1,
+        "    if (gNdWork.hasApInfo && !NHTTP_AddPostDataAscii(d, sStr_apinfo_2, gNdApInfo)) {\n"
+      ],
+      [
+        349,
+        1,
+        "    gNdWork.error = 1;\n"
+      ],
+      [
+        358,
+        1,
+        "    gNdWork.requestId = id;\n"
+      ],
+      [
+        360,
+        1,
+        "    if (id >= 0) {\n"
+      ],
+      [
+        364,
+        1,
+        "    gNdWork.error = 3;\n"
+      ],
+      [
+        379,
+        1,
+        "int NdEngine_GetFileListAsync(DWCNdFileInfo *list, int offset, int count) {\n"
+      ],
+      [
+        388,
+        1,
+        "    buffer = gNdWork.allocFunc(size, 4);\n"
+      ],
+      [
+        390,
+        1,
+        "        gNdWork.error = 1;\n"
+      ],
+      [
+        394,
+        1,
+        "    first = gNdWork.allocFunc(NdEngine_Base64EncodedSize(n) + 1, 4);\n"
+      ],
+      [
+        396,
+        2,
+        "        gNdWork.freeFunc(buffer);\n        gNdWork.error = 1;\n"
+      ],
+      [
+        402,
+        1,
+        "    second = gNdWork.allocFunc(NdEngine_Base64EncodedSize(n) + 1, 4);\n"
+      ],
+      [
+        404,
+        3,
+        "        gNdWork.freeFunc(first);\n        gNdWork.freeFunc(buffer);\n        gNdWork.error = 1;\n"
+      ],
+      [
+        411,
+        3,
+        "        gNdWork.freeFunc(second);\n        gNdWork.freeFunc(first);\n        gNdWork.freeFunc(buffer);\n"
+      ],
+      [
+        426,
+        3,
+        "        gNdWork.freeFunc(second);\n        gNdWork.freeFunc(first);\n        gNdWork.freeFunc(buffer);\n"
+      ],
+      [
+        431,
+        3,
+        "    gNdWork.freeFunc(second);\n    gNdWork.freeFunc(first);\n    gNdWork.freeFunc(buffer);\n"
+      ],
+      [
+        435,
+        1,
+        "    gNdWork.error = 1;\n"
+      ],
+      [
+        439,
+        1,
+        "int NdEngine_GetFileAsync(DWCNdFileInfo *info, void *out, u32 capacity) {\n"
+      ],
+      [
+        445,
+        1,
+        "        gNdWork.error = 7;\n"
+      ],
+      [
+        450,
+        1,
+        "        gNdWork.error = 7;\n"
+      ],
+      [
+        458,
+        1,
+        "    b = gNdWork.allocFunc(encoded + 1, 4);\n"
+      ],
+      [
+        460,
+        1,
+        "        gNdWork.error = 1;\n"
+      ],
+      [
+        464,
+        1,
+        "        gNdWork.freeFunc(b);\n"
+      ],
+      [
+        479,
+        1,
+        "    gNdWork.freeFunc(b);\n"
+      ],
+      [
+        483,
+        2,
+        "    gNdWork.freeFunc(b);\n    gNdWork.error = 1;\n"
+      ],
+      [
+        512,
+        1,
+        "    NdEngine_MemClear(req->output, req->size * sizeof(DWCNdFileInfo));\n"
+      ],
+      [
+        528,
+        1,
+        "        DWCNdFileInfo *rec;\n"
+      ],
+      [
+        533,
+        1,
+        "        rec = (DWCNdFileInfo *)((u8 *)req->output + offset);\n"
+      ],
+      [
+        619,
+        1,
+        "        offset += sizeof(DWCNdFileInfo);\n"
+      ]
+    ]
+  },
+  "nd-http-socket-queue": {
+    "sha256": "338b0a3d65db63959a94e81499a0b9fbe63d8ea91b21360f05e16af995a32f2c",
+    "output_sha256": "e3b085e8b096ee1dad1894e25a6a8deb3b43face4e8e401f20b30489dd2ac479",
+    "edits": [
+      [
+        2,
+        1,
+        "#include \"nd_internal.h\"\n"
+      ],
+      [
+        9,
+        1,
+        "static OSThread cleanupThread;\nstatic _Alignas(16) u8 cleanupStack[2048];\nstatic void (*cleanupCallback)(void);\n"
+      ],
+      [
+        14,
+        1,
+        ""
+      ],
+      [
+        16,
+        1,
+        "int NHTTP_Startup(void *(*allocFunc)(u32 size, int align), void (*freeFunc)(void *ptr), int priority) {\n"
+      ],
+      [
+        23,
+        1,
+        "    atomic_init(&gNhttpWork.quit, FALSE);\n"
+      ],
+      [
+        45,
+        2,
+        "    cleanupCallback = callback;\n    OS_CreateThread(&cleanupThread, NHTTPi_CleanupThread, NULL, cleanupStack + sizeof(cleanupStack), sizeof(cleanupStack), 16);\n    OS_WakeupThreadDirect(&cleanupThread);\n"
+      ],
+      [
+        50,
+        0,
+        "    atomic_store(&gNhttpWork.quit, TRUE);\n"
+      ],
+      [
+        55,
+        1,
+        "    cleanupCallback();\n"
+      ],
+      [
+        71,
+        1,
+        "int NHTTPi_SetField(HttpField **list, const char *name, const char *value) {\n"
+      ],
+      [
+        88,
+        0,
+        "    size_t size = strlen(value) + 1;\n    if (size > UINT32_MAX) return 0;\n    char *copy = gNhttpWork.allocFunc((u32)size, 4);\n    if (!copy) {\n        gNhttpWork.error = 1;\n        return 0;\n    }\n    memcpy(copy, value, size);\n"
+      ],
+      [
+        89,
+        1,
+        "        gNhttpWork.freeFunc(field->value);\n        field->value = copy;\n"
+      ],
+      [
+        91,
+        1,
+        "        HttpField *newField = gNhttpWork.allocFunc(sizeof(*newField), _Alignof(HttpField));\n"
+      ],
+      [
+        93,
+        1,
+        "            gNhttpWork.freeFunc(copy);\n            gNhttpWork.error = 1;\n"
+      ],
+      [
+        97,
+        1,
+        "        newField->value = copy;\n"
+      ],
+      [
+        103,
+        14,
+        ""
+      ],
+      [
+        134,
+        1,
+        "int NHTTPi_UpdateBoundary(HttpRequest *request, const char *value, int length) {\n"
+      ],
+      [
+        136,
+        1,
+        "    const char *key;\n"
+      ],
+      [
+        139,
+        1,
+        "    if (NHTTPi_FindBytes(value, length, request->boundary + 2, 18) < 0) {\n"
+      ],
+      [
+        142,
+        1,
+        "    key = gNhttpDefaultBoundary + 19;\n"
+      ],
+      [
+        144,
+        2,
+        "        position = request->boundary + index;\n        ch = (signed char)*position;\n"
+      ],
+      [
+        148,
+        1,
+        "            *position = ch;\n"
+      ],
+      [
+        152,
+        1,
+        "            if (NHTTPi_FindBytes(value, length, request->boundary + 2, 18) < 0) {\n"
+      ],
+      [
+        164,
+        1,
+        "    return NHTTPi_SetField(&request->headers, name, value);\n"
+      ],
+      [
+        174,
+        2,
+        "    if (NHTTPi_UpdateBoundary(request, value, length)) {\n        ok = NHTTPi_SetField(&request->posts, name, value);\n"
+      ],
+      [
+        183,
+        9,
+        ""
+      ],
+      [
+        194,
+        1,
+        "    HttpJob *job = gNhttpWork.allocFunc(sizeof(HttpJob), _Alignof(HttpJob));\n"
+      ],
+      [
+        196,
+        5,
+        "        if (gNhttpWork.jobs) {\n            job->prev = gNhttpWork.jobs->prev;\n            job->next = gNhttpWork.jobs;\n            gNhttpWork.jobs->prev->next = job;\n            *(HttpJob *volatile *)&gNhttpWork.jobs->prev = job;\n"
+      ],
+      [
+        204,
+        1,
+        "            gNhttpWork.jobs = job;\n"
+      ],
+      [
+        207,
+        2,
+        "            int id = gNhttpWork.nextJobId;\n            gNhttpWork.nextJobId = (int)((u32)gNhttpWork.nextJobId + 1);\n"
+      ],
+      [
+        212,
+        1,
+        ""
+      ],
+      [
+        214,
+        2,
+        "        if (gNhttpWork.nextJobId < 0) {\n            gNhttpWork.nextJobId = 0;\n"
+      ],
+      [
+        223,
+        1,
+        "    HttpJob *const head = gNhttpWork.jobs;\n"
+      ],
+      [
+        245,
+        1,
+        "        if (gNhttpWork.jobs != gNhttpWork.jobs->prev) {\n"
+      ],
+      [
+        248,
+        2,
+        "            if (gNhttpWork.jobs == job) {\n                gNhttpWork.jobs = job->next;\n"
+      ],
+      [
+        252,
+        1,
+        "            gNhttpWork.jobs = NULL;\n"
+      ],
+      [
+        260,
+        1,
+        "            gNhttpWork.freeFunc(job);\n            NHTTPi_Unlock();\n"
+      ],
+      [
+        262,
+        0,
+        "            NHTTPi_Lock();\n"
+      ],
+      [
+        269,
+        2,
+        "    while (gNhttpWork.jobs) {\n        NHTTPi_CancelQueuedJob(gNhttpWork.jobs->id);\n"
+      ],
+      [
+        275,
+        1,
+        "    HttpJob *job = gNhttpWork.jobs;\n    if (!job) return NULL;\n    if (job == job->prev) {\n        gNhttpWork.jobs = NULL;\n    } else {\n        job->prev->next = job->next;\n        job->next->prev = job->prev;\n        gNhttpWork.jobs = job->next;\n    }\n    return job;\n"
+      ],
+      [
+        305,
+        1,
+        "    gNhttpWork.quit = 1;\n"
+      ],
+      [
+        486,
+        17,
+        ""
+      ]
+    ]
+  },
+  "nd-http-socket-request": {
+    "sha256": "1c9be14b2859a4bd6e11cdbe51b76492d94f177e1c17f3cc17dca48950cac28b",
+    "output_sha256": "9c8d8f6ae5de2ca856bf2ed60d317760db3508d3a9075d6c2bcc716c5579b29c",
+    "edits": [
+      [
+        2,
+        1,
+        "#include \"nd_internal.h\"\n"
+      ],
+      [
+        9,
+        33,
+        ""
+      ],
+      [
+        45,
+        6,
+        ""
+      ],
+      [
+        64,
+        1,
+        "        gNhttpWork.error = 11;\n"
+      ],
+      [
+        68,
+        1,
+        "        gNhttpWork.error = 11;\n"
+      ],
+      [
+        71,
+        1,
+        "    request = gNhttpWork.allocFunc(sizeof(HttpRequest), _Alignof(HttpRequest));\n"
+      ],
+      [
+        73,
+        1,
+        "        gNhttpWork.error = 1;\n"
+      ],
+      [
+        77,
+        1,
+        "    atomic_init(&request->cancel, FALSE);\n    request->contentLength = -1;\n    request->response = gNhttpWork.allocFunc(sizeof(HttpResponse), _Alignof(HttpResponse));\n"
+      ],
+      [
+        79,
+        1,
+        "        gNhttpWork.error = 1;\n"
+      ],
+      [
+        87,
+        1,
+        "        gNhttpWork.error = 4;\n"
+      ],
+      [
+        94,
+        1,
+        "            gNhttpWork.error = 4;\n"
+      ],
+      [
+        104,
+        1,
+        "        gNhttpWork.error = 4;\n"
+      ],
+      [
+        118,
+        1,
+        "                gNhttpWork.error = 4;\n"
+      ],
+      [
+        132,
+        1,
+        "        gNhttpWork.error = 4;\n"
+      ],
+      [
+        136,
+        1,
+        "    request->url = gNhttpWork.allocFunc(prefix + len - pct * 2 + 1, 4);\n"
+      ],
+      [
+        138,
+        1,
+        "        gNhttpWork.error = 1;\n"
+      ],
+      [
+        198,
+        1,
+        "                gNhttpWork.error = 4;\n"
+      ],
+      [
+        205,
+        16,
+        ""
+      ],
+      [
+        229,
+        6,
+        ""
+      ],
+      [
+        236,
+        1,
+        "            gNhttpWork.freeFunc(request->url);\n"
+      ],
+      [
+        239,
+        1,
+        "            gNhttpWork.freeFunc(request->response);\n"
+      ],
+      [
+        241,
+        1,
+        "        gNhttpWork.freeFunc(request);\n"
+      ],
+      [
+        247,
+        1,
+        "    gNhttpWork.freeFunc(request->response);\n"
+      ],
+      [
+        254,
+        0,
+        "        gNhttpWork.freeFunc(last->value);\n"
+      ],
+      [
+        256,
+        1,
+        "            gNhttpWork.freeFunc(last);\n"
+      ],
+      [
+        259,
+        1,
+        "            gNhttpWork.freeFunc(list);\n"
+      ],
+      [
+        268,
+        8,
+        "    gNhttpWork.freeFunc(request->url);\n    gNhttpWork.freeFunc(request);\n"
+      ],
+      [
+        282,
+        1,
+        "        gNhttpWork.error = 11;\n"
+      ],
+      [
+        286,
+        1,
+        "        gNhttpWork.error = 11;\n"
+      ],
+      [
+        290,
+        1,
+        "    id = atomic_load(&gNhttpWork.quit) ? -1 : NHTTPi_AddJob(request);\n"
+      ],
+      [
+        295,
+        1,
+        "        gNhttpWork.error = 1;\n"
+      ],
+      [
+        304,
+        4,
+        "    if (gNhttpWork.currentJob && gNhttpWork.currentJob->id == id && gNhttpWork.currentJob->request->cancel == 0) {\n        gNhttpWork.currentJob->request->cancel = 1;\n            ok = 1;\n"
+      ],
+      [
+        318,
+        4,
+        "    if (gNhttpWork.currentJob && !gNhttpWork.currentJob->request->cancel) {\n        gNhttpWork.currentJob->request->cancel = 1;\n        }\n"
+      ],
+      [
+        324,
+        27,
+        ""
+      ],
+      [
+        357,
+        1,
+        "        gNhttpWork.freeFunc(chunk);\n"
+      ],
+      [
+        362,
+        1,
+        "        gNhttpWork.freeFunc(response->unk_10);\n"
+      ],
+      [
+        365,
+        1,
+        "        gNhttpWork.freeFunc(response->headerValue);\n"
+      ],
+      [
+        367,
+        1,
+        "    gNhttpWork.freeFunc(response);\n"
+      ],
+      [
+        412,
+        1,
+        "        gNhttpWork.freeFunc(response->headerValue);\n"
+      ],
+      [
+        417,
+        1,
+        "        response->headerValue = gNhttpWork.allocFunc(length + 1, 4);\n        if (!response->headerValue) return -1;\n"
+      ],
+      [
+        426,
+        1,
+        "    response->headerValue = gNhttpWork.allocFunc(4, 4);\n    if (!response->headerValue || response->headerLength < 12) return -1;\n"
+      ],
+      [
+        439,
+        97,
+        ""
+      ],
+      [
+        585,
+        4,
+        "    if (gNhttpWork.currentJob) {\n        if (gNhttpWork.currentJob->request->contentLength) {\n            *received = gNhttpWork.currentJob->request->response->bodyLength;\n            *total = gNhttpWork.currentJob->request->contentLength == -1 ? 0 : gNhttpWork.currentJob->request->contentLength;\n"
+      ],
+      [
+        592,
+        1,
+        "        ok = gNhttpWork.jobs != NULL;\n"
+      ],
+      [
+        598,
+        79,
+        ""
+      ]
+    ]
+  },
+  "nd-http-socket-worker": {
+    "sha256": "28199b6107ce984ce25ae8564e28bd07b5546eef4181557f1b1c599518c68426",
+    "output_sha256": "621b4dd723bf2df7a09d81b59733884e08c7b867010cf79efe8dc600d515619a",
+    "edits": [
+      [
+        2,
+        1,
+        "#include \"nd_internal.h\"\n"
+      ],
+      [
+        9,
+        16,
+        "extern const u32 gNhttpDecimalDivisors[9]; // 1000000000, 100000000, ..., 10\n"
+      ],
+      [
+        43,
+        7,
+        ""
+      ],
+      [
+        70,
+        15,
+        "#define SEND(p, n) do { if (!NHTTPi_AppendWire(wire, (p), (n))) return FALSE; } while (0)\nBOOL NHTTPi_BuildWireRequest(HttpRequest *req, NhttpWireRequest *wire) {\n    int offset, n, length, multipart, urlLength;\n"
+      ],
+      [
+        86,
+        24,
+        ""
+      ],
+      [
+        111,
+        125,
+        "    urlLength = NHTTPi_StrLen(req->url);\n    switch (req->method) {\n    case 0:\n        SEND(sStr_GET_2, 4);\n        break;\n    case 1:\n        SEND(sStr_POST_2, 5);\n        break;\n    case 2:\n        SEND(sStr_HEAD_2, 5);\n        break;\n    }\n    offset = req->pathStart;\n    if (urlLength > offset) {\n        n = urlLength - offset;\n"
+      ],
+      [
+        239,
+        15,
+        "    } else {\n        SEND(sStr_Slash_3, 1);\n    }\n    SEND(sStr_HTTP_1_1_2, 11);\n    SEND(sStr_Host_3, 6);\n    offset = req->secure ? 8 : 7;\n    n = req->hostEnd - offset;\n    if (n) {\n        SEND(req->url + offset, n);\n    }\n    SEND(sStr_CrLf_4, 2);\n    entry = req->headers;\n    while (entry) {\n        n = NHTTPi_StrLen(entry->name);\n        if (n) {\n            SEND(entry->name, n);\n"
+      ],
+      [
+        255,
+        56,
+        "        SEND(sStr_ColonSpace_3, 2);\n        n = NHTTPi_StrLen(entry->value);\n        if (n) {\n            SEND(entry->value, n);\n"
+      ],
+      [
+        313,
+        25,
+        "        if (entry == req->headers->prev) break;\n        entry = entry->next;\n    }\n    if (req->method == 1) {\n        length = 0;\n        multipart = 0;\n        entry = req->posts;\n        {\n            HttpField *p = entry;\n            while (p) {\n                if (p->isFile) {\n                    multipart = 1;\n                    break;\n"
+      ],
+      [
+        339,
+        26,
+        "                if (p == req->posts->prev) {\n                    break;\n"
+      ],
+      [
+        366,
+        0,
+        "                p = p->next;\n"
+      ],
+      [
+        368,
+        4,
+        "        if (multipart) {\n            while (entry) {\n                length += 22;\n                length += NHTTPi_StrLen(entry->name) + 41;\n                if (entry->isFile) {\n                    length += 75;\n                }\n                length = length + 2;\n                length = length + entry->length;\n                length = length + 2;\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n"
+      ],
+      [
+        373,
+        2,
+        "            length += 24;\n            SEND(sStr_ContentTypeMultipartFormDataBoundary, 44);\n            SEND(req->boundary + 2, 18);\n            SEND(sStr_CrLf_4, 2);\n        } else {\n            while (entry) {\n                length += NHTTPi_UrlEncodedLength(entry->name);\n                length++;\n                length += NHTTPi_UrlEncodedLength(entry->value);\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n                length++;\n            }\n            SEND(sStr_ContentTypeApplicationX_WwwFormUrlencoded, 49);\n        }\n        SEND(sStr_ContentLength_6, 16);\n        n = NHTTPi_FormatDecimal(temp, length);\n        if (n) {\n            SEND(temp, n);\n        }\n        SEND(sStr_CrLf_4, 2);\n    }\n    SEND(sStr_CrLf_4, 2);\n    if (req->method == 1) {\n        if (multipart) {\n            entry = req->posts;\n            while (entry) {\n                SEND(req->boundary, 20);\n                SEND(sStr_CrLf_4, 2);\n                SEND(gNhttpFormDataHeader, 38);\n                n = NHTTPi_StrLen(entry->name);\n                if (n) {\n                    SEND(entry->name, n);\n                }\n                SEND(sStr_QuoteCrLf, 3);\n                if (entry->isFile) {\n                    SEND(gNhttpOctetStreamHeader, 75);\n                }\n                SEND(sStr_CrLf_4, 2);\n                n = entry->length;\n                if (n) {\n                    SEND(entry->value, n);\n                }\n                SEND(sStr_CrLf_4, 2);\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n            }\n            SEND(req->boundary, 20);\n            SEND(sStr_DashDashCrLf, 4);\n        } else {\n            int index;\n            HttpField *form = req->posts;\n            while (form) {\n                for (index = 0; form->name[index]; index++) {\n                    n = NHTTPi_UrlEncodeChar(temp, form->name[index]);\n                    if (n) {\n                        SEND(temp, n);\n                    }\n                }\n                SEND(sStr_Eq_2, 1);\n                for (index = 0; form->value[index]; index++) {\n                    n = NHTTPi_UrlEncodeChar(temp, form->value[index]);\n                    if (n) {\n                        SEND(temp, n);\n                    }\n                }\n                if (form == req->posts->prev) {\n                    break;\n                }\n                SEND(sStr_Amp_2, 1);\n                form = form->next;\n"
+      ],
+      [
+        377,
+        242,
+        ""
+      ],
+      [
+        620,
+        5,
+        "    return TRUE;\n"
+      ],
+      [
+        626,
+        1,
+        ""
+      ],
+      [
+        737,
+        1,
+        ""
+      ],
+      [
+        744,
+        1,
+        "        u32 p = gNhttpDecimalDivisors[i];\n"
+      ]
+    ]
+  },
+  "nd-http-socket-internal": {
+    "sha256": "3a441b87948f5f578f6ef389c2a5b9e70e86a045cc999530163a20ecfff65e05",
+    "output_sha256": "d285995069295d307ccbf7fe2d810915b53a92efa9550fab2d6eeb7b32741c43",
+    "edits": [
+      [
+        2,
+        0,
+        "\n#include <stdatomic.h>\n"
+      ],
+      [
+        18,
+        1,
+        "    char *value;\n"
+      ],
+      [
+        41,
+        10,
+        ""
+      ],
+      [
+        55,
+        1,
+        "    atomic_bool cancel;                  // 0x04\n"
+      ],
+      [
+        60,
+        3,
+        ""
+      ],
+      [
+        74,
+        1,
+        "// Node of the circular job queue (gNhttpWork.jobs) and the job being processed (gNhttpWork.currentJob).\n"
+      ],
+      [
+        80,
+        1,
+        ""
+      ],
+      [
+        86,
+        5,
+        "    int error;                               // 0x04, gNhttpWork.error\n    void *(*allocFunc)(u32 size, int align); // 0x08, gNhttpWork.allocFunc\n    void (*freeFunc)(void *ptr);             // 0x0C, gNhttpWork.freeFunc\n    HttpJob *currentJob;                     // 0x10, gNhttpWork.currentJob\n    atomic_bool quit;                                // 0x14, gNhttpWork.quit\n"
+      ],
+      [
+        92,
+        2,
+        "    int nextJobId;                           // 0x1C, gNhttpWork.nextJobId\n    HttpJob *jobs;                           // 0x20, gNhttpWork.jobs\n"
+      ],
+      [
+        97,
+        7,
+        ""
+      ],
+      [
+        112,
+        1,
+        "int NHTTP_Startup(void *(*allocFunc)(u32 size, int align), void (*freeFunc)(void *ptr), int priority);\n"
+      ],
+      [
+        115,
+        2,
+        "int NHTTPi_SetField(HttpField **list, const char *name, const char *value);\n"
+      ],
+      [
+        118,
+        1,
+        "int NHTTPi_UpdateBoundary(HttpRequest *request, const char *value, int length);\n"
+      ],
+      [
+        121,
+        1,
+        ""
+      ],
+      [
+        142,
+        2,
+        ""
+      ],
+      [
+        153,
+        1,
+        ""
+      ],
+      [
+        158,
+        9,
+        ""
+      ],
+      [
+        173,
+        6,
+        ""
+      ]
+    ]
+  },
+  "wifi-setup-ui-header": {
+    "sha256": "4f6e0276f7faf068e85911ee2da84a26401a6eb990239105bb62f66eafcb3d97",
+    "output_sha256": "fe818a3d5d4c59d93ba15120a3935ace4801e6e85ad712b8442753c134506510",
+    "edits": [
+      [
+        4,
+        0,
+        "#include \"archive.h\"\n"
+      ],
+      [
+        63,
+        1,
+        "    void *items[];\n"
+      ],
+      [
+        161,
+        3,
+        "    PlatinumWfcArchive archive;\n"
+      ],
+      [
+        165,
+        0,
+        "\n\n"
+      ],
+      [
+        300,
+        3,
+        ""
+      ]
+    ]
+  },
+  "wifi-setup-share": {
+    "sha256": "04a74e1d47273a1de86ccda9fd4c61d50e47cd751d12ae5c230b819ad651efa1",
+    "output_sha256": "3a0e76c48fe7fd7f7284481ada986819557810cdbf876fbd5bf2a614aebe4a58",
+    "edits": [
+      [
+        18,
+        1,
+        "extern void MB_EndToIdle(void);\n"
+      ],
+      [
+        857,
+        1,
+        "        MB_EndToIdle();\n"
+      ],
+      [
+        951,
+        1,
+        "        MB_EndToIdle();\n"
+      ],
+      [
+        1313,
+        1,
+        ""
+      ],
+      [
+        1315,
+        4,
+        "    gWifiSetupArchive = WifiSetupHeap_AllocZeroed(sizeof(WifiSetupArchiveState), _Alignof(WifiSetupArchiveState));\n    if (!PlatinumWfcArchive_Mount(&gWifiSetupArchive->archive)) {\n"
+      ],
+      [
+        1321,
+        14,
+        "    FSArchive *archive = &gWifiSetupArchive->archive.fs;\n    u32 size = FS_LoadArchiveTables(archive, NULL, 0);\n"
+      ],
+      [
+        1336,
+        1,
+        "    FS_LoadArchiveTables(archive, gWifiSetupArchive->tables, size);\n"
+      ]
+    ]
+  },
+  "wifi-setup-ui-system": {
+    "sha256": "21092dcad0a5d3a821aeaae539cde7ffadb035da29829c291dade61d22d5d568",
+    "output_sha256": "dc4443e532d6349d07d0dabad72ac2701b116428eca4bda693660ae695c33033",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n#include <string.h>\n"
+      ],
+      [
+        9,
+        1,
+        ""
+      ],
+      [
+        16,
+        1,
+        ""
+      ],
+      [
+        66,
+        5,
+        "\n\n\n\n\n"
+      ],
+      [
+        79,
+        6,
+        "    PlatinumWfcArchive_Unmount(&gWifiSetupArchive->archive);\n"
+      ],
+      [
+        86,
+        30,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupArchive);\n"
+      ],
+      [
+        189,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupOamBlockManager);\n"
+      ],
+      [
+        384,
+        1,
+        "    u32 bytes = sizeof(WifiSetupPool) + (capacity + 1) * sizeof(void *);\n    WifiSetupPool *pool = WifiSetupHeap_AllocZeroed(bytes, _Alignof(WifiSetupPool));\n"
+      ],
+      [
+        488,
+        1,
+        "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2S_DB_BLDCNT), brightness);\n"
+      ],
+      [
+        490,
+        1,
+        "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), brightness);\n"
+      ],
+      [
+        496,
+        1,
+        "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2S_DB_BLDCNT), end.values[fade->kind]);\n"
+      ],
+      [
+        498,
+        1,
+        "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), end.values[fade->kind]);\n"
+      ],
+      [
+        550,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupText);\n"
+      ],
+      [
+        563,
+        1,
+        "        uintptr_t base = screen == WIFI_SETUP_SCREEN_SUB ? HW_DB_OBJ_VRAM : HW_OBJ_VRAM;\n"
+      ],
+      [
+        883,
+        5,
+        ""
+      ],
+      [
+        892,
+        4,
+        ""
+      ],
+      [
+        933,
+        4,
+        "    WifiSetupInputState *state = gWifiSetupInput.state;\n    int wasTouching = state->touching ? 1 : 0;\n    u8 touched = 0;\n"
+      ],
+      [
+        938,
+        1,
+        "    TPData sample;\n"
+      ],
+      [
+        940,
+        16,
+        "    state->prevTouch = state->touch;\n    if (!TP_RequestRawSampling(&sample) && sample.touch == TP_TOUCH_ON\n        && sample.validity == TP_VALIDITY_VALID) {\n        TPData calibrated;\n        touched = 1;\n        TP_GetCalibratedPoint(&calibrated, &sample);\n        WifiSetup_SetPoint(calibrated.x, calibrated.y, &state->touch);\n    }\n"
+      ],
+      [
+        1192,
+        1,
+        "    MIi_CpuClearFast(0x200, buffer->oam, sizeof(buffer->oam));\n"
+      ],
+      [
+        1207,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupOamBuffer);\n"
+      ],
+      [
+        1371,
+        1,
+        "    PMLEDPattern pattern;\n"
+      ],
+      [
+        1410,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupTaskQueues);\n"
+      ]
+    ]
+  },
+  "wifi-setup-app": {
+    "sha256": "9194f4301a7b41a5e1a000fcba279ef5039e4c5c39c0f6ef4b36328d3823643a",
+    "output_sha256": "d5cf72887624c1b4492c7dccbf51a2b602e2ea3e3c86c272cc5cea56fff1fa59",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n#include <string.h>\n"
+      ],
+      [
+        55,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupClient.request);\n"
+      ],
+      [
+        171,
+        1,
+        "    G2x_SetBlendBrightness_((u64)(uintptr_t)(&reg_G2_BLDCNT), 63, 16);\n"
+      ],
+      [
+        187,
+        1,
+        "    G2x_SetBlendBrightness_((u64)(uintptr_t)(&reg_G2S_DB_BLDCNT), 63, 16);\n"
+      ]
+    ]
+  },
+  "wifi-setup-connection-menu": {
+    "sha256": "5acd047deb4917944b1deb9936fd4183bc786e28fb9b3ec14243c182131e56fa",
+    "output_sha256": "5de22d6124c56f8efe038ee75735287f20adbea1efa8f197478d91ca45e1c6d4",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        320,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupConnectionList.work);\n"
+      ],
+      [
+        830,
+        1,
+        "void *WifiSetupConnectionTest_Alloc(uintptr_t arg, u32 size) {\n"
+      ],
+      [
+        834,
+        1,
+        "void WifiSetupConnectionTest_Free(uintptr_t arg, void *ptr, u32 size) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-local-wireless": {
+    "sha256": "af61ef884d1b16bf29fafcbc3b6a1a2ec805e3172cdb375358df8f3aa37eb444",
+    "output_sha256": "a968dc6b4c64b288bb5420adc70af7a1e0cccddac399493abcf67c256a94a225",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n#include <string.h>\n"
+      ],
+      [
+        27,
+        1,
+        ""
+      ],
+      [
+        73,
+        1,
+        "#include \"archive.h\"\n"
+      ],
+      [
+        78,
+        1,
+        "void MB_EndToIdle(void);\n"
+      ],
+      [
+        2459,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupBanner.banner);\n"
+      ],
+      [
+        2503,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupUsbScan);\n"
+      ],
+      [
+        2530,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupUsbScan);\n"
+      ],
+      [
+        2736,
+        1,
+        "    G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), gWifiSetupDialog->brightness);\n"
+      ],
+      [
+        2881,
+        1,
+        "    G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), gWifiSetupDialog->brightness);\n"
+      ],
+      [
+        2900,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupDialog);\n"
+      ],
+      [
+        2954,
+        2,
+        "        if (gWifiSetupMbParent->segmentPtr != NULL && MB_ReadSegment(fp, gWifiSetupMbParent->segmentPtr, sizeof(gWifiSetupMbParent->segment))) {\n            if (PlatinumWfc_RegisterDownload(gWifiSetupMbParent->segmentPtr, params->filePath, params->title,\n                    params->description, params->iconCharPath, params->iconPalettePath, params->ggid, params->languageCode)) {\n"
+      ],
+      [
+        3047,
+        1,
+        "    MB_EndToIdle();\n"
+      ],
+      [
+        3052,
+        1,
+        "        MB_EndToIdle();\n"
+      ]
+    ]
+  },
+  "wifi-setup-address-entry": {
+    "sha256": "04c8e085bdf5794a3a044ce70d14f363c47137256d7fabd1c10abb06bbb09a76",
+    "output_sha256": "18048b6c998c9d612ab84ec21223b4fd425c0c5a586f37b60f1340dac2aefb33",
+    "edits": [
+      [
+        23,
+        1,
+        ""
+      ],
+      [
+        255,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupAddressEntry);\n"
+      ]
+    ]
+  },
+  "wifi-setup-settings": {
+    "sha256": "def14ee4ffbce2c0fd48d4d3eece7de5ffa3ba450d9bb7e05610a7d9d651c02a",
+    "output_sha256": "74a55e18323f070adf0cafe45d17fe22679e84441ca2a78bbd2cd8c3f05c2b3b",
+    "edits": [
+      [
+        504,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupSettings.work);\n"
+      ]
+    ]
+  },
+  "wifi-setup-screens": {
+    "sha256": "ebe37599f7b45fd36d0bfdd602d5ad47c8436cca55bdd68b5d5c495820711aa7",
+    "output_sha256": "a5037eb9665e4d8629edea806ebac8afe60ff41e348137c317f06a88157032c9",
+    "edits": [
+      [
+        2643,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupListScreen.work);\n"
+      ],
+      [
+        3084,
+        1,
+        "    WifiSetupHeap_FreeAndClear(&gWifiSetupTextEntry);\n"
+      ]
+    ]
+  },
+  "mb-parent": {
+    "sha256": "89ab4c56204ee482627f053c1b91b1ed4f158eb4b284054d320996ee74ede0b5",
+    "output_sha256": "3be14cc0a75731a456e29c237b109d074cf36cbe611036b4366b024cb7b460a3",
+    "edits": [
+      [
+        69,
+        1,
+        "\t\tif ((pPwork->fileinfo[i].active) && (pPwork->fileinfo[i].game_reg == game_reg)) {\n"
+      ],
+      [
+        317,
+        1,
+        "\t\tmbc = NULL;\n"
+      ],
+      [
+        663,
+        2,
+        "\t\t\t\t\tp_task->param[0] = (uintptr_t)trg;\n\t\t\t\t\tp_task->param[1] = (uintptr_t)pl;\n"
+      ]
+    ]
+  },
+  "mb-wm-base": {
+    "sha256": "87623e55ca2fcd4d79e19f1f48670ecf52ed727d5c84c65b58f395cdbdcd7ad3",
+    "output_sha256": "c49b8af1209602774ca405d535449f2f24bff247c1ae386830b3609a99af9f12",
+    "edits": [
+      [
+        691,
+        2,
+        "        MBiParam * const p_parm = (MBiParam *) ((((uintptr_t)work) + 0x1F) & ~(uintptr_t)0x1F);\n        MB_CommCommonWork * const p_com = (MB_CommCommonWork *) ((((uintptr_t)p_parm) + sizeof(*p_parm) + 0x1F) & ~(uintptr_t)0x1F);\n"
+      ],
+      [
+        717,
+        1,
+        "            static const u16 gameName[] = u\"multiboot\";\n            const u16 *game = gameName;\n"
+      ],
+      [
+        885,
+        1,
+        "    wmBuf = (u8 *)((((uintptr_t)mbc) + sizeof(MB_CommPWork) + 31) & ~(uintptr_t)31);\n"
+      ],
+      [
+        888,
+        1,
+        "    MI_CpuClear16((void *)((uintptr_t)pPwork + sizeof(MB_CommCommonWork)), sizeof(MB_CommPWork) - sizeof(MB_CommCommonWork));\n"
+      ],
+      [
+        942,
+        0,
+        "#ifndef PLATINUM_WFC_PARENT_ONLY\n"
+      ],
+      [
+        950,
+        1,
+        "    wmBuf = (u8 *)((((uintptr_t)mbc) + sizeof(MB_CommCWork) + 31) & ~(uintptr_t)31);\n"
+      ],
+      [
+        953,
+        1,
+        "    MI_CpuClear16((void *)((uintptr_t)pCwork + sizeof(MB_CommCommonWork)), sizeof(MB_CommCWork) - sizeof(MB_CommCommonWork));\n"
+      ],
+      [
+        975,
+        0,
+        "\n#endif\n"
+      ]
+    ]
+  },
+  "mb-gameinfo": {
+    "sha256": "2bd4a6e8d19d02c02e21957eb58f0ab5126103b097a87a5a8c395df69381ec8c",
+    "output_sha256": "3eb534fed59b994eff8b99c9ea75269f2680e52969938676d176674644586020",
+    "edits": [
+      [
+        261,
+        1,
+        "\t\tif ((uintptr_t)gInfop == (uintptr_t)mbss.gameInfoListTop) {\n"
+      ],
+      [
+        267,
+        1,
+        "\t\tif ((uintptr_t)gameInfop == (uintptr_t)mbss.nowGameInfop) {\n"
+      ],
+      [
+        372,
+        1,
+        "\tuintptr_t lastAddr = (uintptr_t)mbss.nowGameInfop + sizeof(MBGameInfoFixed);\n"
+      ],
+      [
+        374,
+        1,
+        "\tif ((uintptr_t)mbss.srcp + MB_BEACON_FIXED_DATA_SIZE <= lastAddr) {\n"
+      ],
+      [
+        377,
+        1,
+        "\t\tbsendBuff.data.fixed.size = (u8)(lastAddr - (uintptr_t)mbss.srcp);\n"
+      ],
+      [
+        791,
+        1,
+        "\tuintptr_t lastAddr = (uintptr_t) & grecvp->gameInfo + sizeof(MBGameInfoFixed);\n"
+      ],
+      [
+        808,
+        1,
+        "\tif ((uintptr_t)dstp + brecvBuffp->data.fixed.size > lastAddr) {\n"
+      ]
+    ]
+  },
+  "mb-task": {
+    "sha256": "116512f16870ddbde083b8a36144bc873547261d95d57a9b8ef4e15edc450589",
+    "output_sha256": "3eccf5bbaefcf02f49d2d9fabbeb1d3279c86bc62340fd61dcbb0dfe991b478d",
+    "edits": [
+      [
+        2,
+        0,
+        "\n#include <stdint.h>\n"
+      ],
+      [
+        24,
+        1,
+        "\tuintptr_t param[4];\n"
+      ]
+    ]
+  },
+  "mb-rom-header": {
+    "sha256": "7da3c2d79ff8557ff154f334f59db319f363ba85d92d5dc65208b15eab1b57b0",
+    "output_sha256": "5beef6c3e4575f4087ef5fbaa8a0efb829d24c97df7dad58a7923fd80942ab76",
+    "edits": [
+      [
+        9,
+        0,
+        "#include <stddef.h>\n"
+      ],
+      [
+        25,
+        2,
+        "\tu32 main_entry_address;\n\tu32 main_ram_address;\n"
+      ],
+      [
+        29,
+        2,
+        "\tu32 sub_entry_address;\n\tu32 sub_ram_address;\n"
+      ],
+      [
+        49,
+        0,
+        "_Static_assert(offsetof(RomHeader, main_rom_offset) == 0x20, \"Serialized DS ROM header\");\n_Static_assert(offsetof(RomHeader, sub_rom_offset) == 0x30, \"Serialized ARM7 header\");\n_Static_assert(offsetof(RomHeader, own_size) == 0x80, \"Serialized ROM size offset\");\n\n"
+      ]
+    ]
+  },
+  "mb-fileinfo": {
+    "sha256": "ce82714580911144b68131c744119fc5bdb1f32fa58840c13f9f0e1595714a4c",
+    "output_sha256": "4ac0d563d6e315b6bcdf792a1f41fde540edfaca474381b3e4cedb85e64f859f",
+    "edits": [
+      [
+        15,
+        18,
+        ""
+      ],
+      [
+        36,
+        1,
+        ""
+      ],
+      [
+        83,
+        2,
+        "\tif (file && len >= ROM_HEADER_SIZE_FULL + 4) {\n"
+      ],
+      [
+        88,
+        1,
+        ""
+      ],
+      [
+        97,
+        2,
+        "\t\tbak_pos = FS_GetPosition(file);\n\t\tif (FS_ReadFile(file, p_rom, ROM_HEADER_SIZE_FULL) < ROM_HEADER_SIZE_FULL) {\n\t\t\t(void)FS_SeekFile(file, (int)bak_pos, FS_SEEK_SET);\n\t\t\treturn FALSE;\n\t\t}\n\t\town_size = p_rom->own_size;\n\t\tif (!own_size)\n\t\t\town_size = 16 * 1024 * 1024;\n"
+      ],
+      [
+        100,
+        24,
+        ""
+      ],
+      [
+        141,
+        1,
+        "\t\t\t\tFSArchive * p_arc = file->arc;\n"
+      ],
+      [
+        158,
+        2,
+        "\t\t\tp_map[1] = file->prop.file.top + bak_pos + p_rom->main_rom_offset;\n\t\t\tp_map[2] = file->prop.file.top + bak_pos + p_rom->sub_rom_offset;\n"
+      ],
+      [
+        166,
+        1,
+        "\t\t\tconst u32 base = file->prop.file.top;\n"
+      ],
+      [
+        177,
+        1,
+        "\t\t\tconst u32 base = file->prop.file.top;\n"
+      ],
+      [
+        202,
+        26,
+        ""
+      ],
+      [
+        235,
+        24,
+        ""
+      ],
+      [
+        322,
+        2,
+        "\tpPwork->fileinfo[fileID].cache_list = (MBiCacheList *)((uintptr_t)buf + ROM_HEADER_SIZE_FULL + MB_AUTHCODE_SIZE);\n\tpPwork->fileinfo[fileID].card_mapping = (u32 *) ((uintptr_t)buf + ROM_HEADER_SIZE_FULL + MB_AUTHCODE_SIZE + sizeof(MBiCacheList));\n"
+      ],
+      [
+        397,
+        1,
+        "\tauth_code = (const u16 *)((uintptr_t)buf + ROM_HEADER_SIZE_FULL);\n"
+      ],
+      [
+        429,
+        3,
+        "\t\tif ((romRegp->offset >= MB_LOAD_AREA_LO)\n\t\t    && (romRegp->offset < MB_LOAD_AREA_HI)\n\t\t    && ((romRegp->offset + romRegp->length) <= MB_LOAD_AREA_HI)) {\n"
+      ],
+      [
+        434,
+        1,
+        "\t\t\tseg_infop->load_addr = romRegp->offset;\n"
+      ],
+      [
+        441,
+        1,
+        "\t\t\t         romRegp->offset, romRegp->length);\n"
+      ],
+      [
+        452,
+        1,
+        "\t\tload_last_addr = (u32)(romRegp->offset + romRegp->length);\n"
+      ],
+      [
+        454,
+        2,
+        "\t\tif ((romRegp->offset >= MB_LOAD_AREA_LO)\n\t\t    && (romRegp->offset < MB_BSSDESC_ADDRESS)) {\n"
+      ],
+      [
+        464,
+        2,
+        "\t\t} else if ((romRegp->offset >= HW_WRAM)\n\t\t           && (romRegp->offset < HW_WRAM + MB_ARM7_STATIC_LOAD_WRAM_MAX_SIZE)) {\n"
+      ],
+      [
+        478,
+        1,
+        "\t\t\t         romRegp->offset, romRegp->length);\n"
+      ],
+      [
+        483,
+        1,
+        "\t\t\tseg_infop->load_addr = romRegp->offset;\n"
+      ]
+    ]
+  },
+  "wifi-setup-state-header": {
+    "sha256": "fb9e777f08447acfe92b4359be70f951a30ec492e8aadc3a4698023bc1e31f53",
+    "output_sha256": "37387e41e4d141265857b8838785766e4194dff854c3a005fa780bf3f7c3fc1b",
+    "edits": [
+      [
+        308,
+        0,
+        "    u8 connectedForSettings;\n    u8 keyTag;\n"
+      ],
+      [
+        311,
+        3,
+        ""
+      ],
+      [
+        318,
+        1,
+        ""
+      ],
+      [
+        340,
+        2,
+        "void *WifiSetup_SocketAlloc(int unused, u32 size);\nvoid WifiSetup_SocketFree(int unused, void *ptr, u32 size);\n"
+      ]
+    ]
+  },
+  "wifi-setup-session-header": {
+    "sha256": "1d1eb09be0f61b118948ec85b46114c519a203c9703a41addcf386871ec328b6",
+    "output_sha256": "1b5093b325f32f8f2ef353d6cf322a609224a59f99d4323dbc09b5291cc7e5e3",
+    "edits": [
+      [
+        139,
+        2,
+        "    const char *iconCharPath;\n    const char *iconPalettePath;\n"
+      ],
+      [
+        189,
+        1,
+        "    u8 mbWork[0xC000]; // MB_SYSTEM_BUF_SIZE of the matching Platinum SDK\n"
+      ]
+    ]
+  },
+  "wifi-setup-internal-header": {
+    "sha256": "c378b911ce97ff5ddeaeb8fd020d2f08a97393036e7959d37fe3d10e13df9c9e",
+    "output_sha256": "8fb2cb97421a5d528582662f6bc213d2ec4bce5066b1ffb59ebba6977ac08c1c",
+    "edits": [
+      [
+        216,
+        2,
+        "void *WifiSetupLink_Alloc(int unused, u32 size);\nvoid WifiSetupLink_Free(int unused, void *ptr, u32 size);\n"
+      ]
+    ]
+  },
+  "wifi-setup-platform": {
+    "sha256": "714385c7c028e535e0a9c380ccb3700d704623740bac0d9d33bf1943d4e2ede7",
+    "output_sha256": "c58565b10501676e8834da47853c1c9ebb94d6d62f9d791d2c2224edd6fbf602",
+    "edits": [
+      [
+        7,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        33,
+        7,
+        "void *WifiSetup_SocketAlloc(int unused, u32 size) {\n    return size && size <= INT32_MAX ? gWifiSetupRuntime.alloc(size) : NULL;\n"
+      ],
+      [
+        42,
+        3,
+        "void WifiSetup_SocketFree(int unused, void *ptr, u32 size) {\n    gWifiSetupRuntime.free(ptr);\n"
+      ],
+      [
+        54,
+        1,
+        "    while (SOC_GetHostID() == 0) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-connect": {
+    "sha256": "38cadcb0c516776a1f9ba350b5fcad072c524e939b9cd058a1a48519aa0e299b",
+    "output_sha256": "172034d9fd3d146a4bca691744ec87841c81d4c29ba7d5c0b913093d9dad7069",
+    "edits": [
+      [
+        20,
+        0,
+        "    u8 rest[0xC0 - 0x0C];\n"
+      ],
+      [
+        22,
+        2,
+        "static ConnectSetting gWifiSetupConnectSetting;\nstatic ApInfo gWifiSetupConnectApInfo;\n"
+      ],
+      [
+        25,
+        1,
+        ""
+      ],
+      [
+        84,
+        1,
+        "                        ssidLength = gWifiSetupConnectApInfo.ssidLength;\n"
+      ]
+    ]
+  },
+  "wifi-setup-aoss": {
+    "sha256": "bb872aaf094efae8e34dbca10aede0c010489f025f9a639c62ccd30bbd2dde84",
+    "output_sha256": "482d238679048aceb95007c4492c37dfe1f245b979f608ba69b22a355df76711",
+    "edits": [
+      [
+        9,
+        1,
+        "    gWifiSetupRuntime.free(ptr);\n"
+      ],
+      [
+        20,
+        1,
+        "    if (!gWifiSetupRuntime.alloc || !gWifiSetupRuntime.free) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-link": {
+    "sha256": "561788bce556b490edf65d5995d86036cd0af14c6bef6c1a7c5e4f8e34b67b9f",
+    "output_sha256": "ad7d796e6a084ca88358f12052cf06dc31ec087158edc6fc25af7da87eea62c7",
+    "edits": [
+      [
+        389,
+        1,
+        "void *WifiSetupLink_Alloc(int unused, u32 size) {\n"
+      ],
+      [
+        400,
+        1,
+        "void WifiSetupLink_Free(int unused, void *ptr, u32 size) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-state": {
+    "sha256": "6f115bd01997eced9c50c3000984bbf9035a1ce1535fa14737c60c3de14bc495",
+    "output_sha256": "47f601ed923b8e6742fbef99fb7967e1a5bbc1eca4280f40540fd3c98e4494fb",
+    "edits": [
+      [
+        31,
+        1,
+        "    gWifiSetupState.netmask = 0;\n"
+      ],
+      [
+        35,
+        1,
+        "    gWifiSetupState.keyTag = request->key.tag;\n"
+      ],
+      [
+        38,
+        1,
+        "    gWifiSetupState.connectedForSettings = 0;\n"
+      ]
+    ]
+  },
+  "wifi-setup-session": {
+    "sha256": "fec9583affb41da7ace58f4ee65ff8c9922837772df26111b3e5962a6c5b999f",
+    "output_sha256": "b8fa103950d53ddb08ae87d2d895e2eb3f6d87687d1b61123792c16206156cc7",
+    "edits": [
+      [
+        106,
+        1,
+        "        if (WifiSetup_SearchAccessPoints(&gWifiSetupState.connection) == -1) {\n"
+      ],
+      [
+        200,
+        1,
+        "        if (mode == WIFI_SETUP_AOSS_STEP_SETTINGS && gWifiSetupState.connectedForSettings != 1) {\n"
+      ],
+      [
+        221,
+        1,
+        "                connected = WifiSetup_SearchAccessPoints(&gWifiSetupState.connection);\n"
+      ],
+      [
+        282,
+        1,
+        "            gWifiSetupState.connectedForSettings = 1;\n"
+      ],
+      [
+        369,
+        1,
+        "                    if (WifiSetup_SearchAccessPoints(&gWifiSetupState.connection) == -1) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-protocol": {
+    "sha256": "a8adf26fe12541ace1cc3a8917fcc546cce709fc6ac4244acac6a32a578a12a0",
+    "output_sha256": "2bb570a05aafa54ee1edb64a14fa5e6e50eb931ef913e434972f28a593435a2c",
+    "edits": [
+      [
+        771,
+        1,
+        "    key->type = gWifiSetupState.keyTag;\n"
+      ],
+      [
+        824,
+        1,
+        "    if (index == 0xFF || gWifiSetupState.connectedForSettings == 0) {\n"
+      ]
+    ]
+  },
+  "wifi-setup-ui-parts": {
+    "sha256": "e0b98a59ed0d3fd2f7ccda5c2bc74da941d6225d0e2f22f85bcd022ab6f9686a",
+    "output_sha256": "45604a11d640f54954f429f7f0dcec67ff8d6c0ff740c3a6888a6ad34e22f4a4",
+    "edits": [
+      [
+        316,
+        1,
+        "    gWifiSetupCursorBlocks = WifiSetupHeap_AllocZeroed(4 * sizeof(*gWifiSetupCursorBlocks), _Alignof(void *));\n"
+      ]
+    ]
+  }
+}

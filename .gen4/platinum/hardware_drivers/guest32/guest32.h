@@ -1,1 +1,0 @@
-../../../../upstream/libntr/platform/common/guest32/guest32.h

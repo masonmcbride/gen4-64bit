@@ -1,0 +1,832 @@
+"""Run the current native checks and summarize CTest's JUnit results."""
+import argparse
+import hashlib
+import json
+import re
+import struct
+from struct import iter_unpack, unpack_from
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "gen4/build"))
+import build as project
+import dependencies
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    seconds: float
+    status: str
+    output: str = ""
+    area: str = ""
+
+
+def summarize(title, checks, elapsed, log, report=None):
+    counts = Counter(check.status for check in checks)
+    print(f"{title}  {counts['passed']} passed · {counts['failed']} failed · "
+          f"{counts['skipped']} skipped  ({elapsed:.2f}s)")
+    areas = {}
+    for check in checks:
+        if check.area:
+            areas.setdefault(check.area, Counter())[check.status] += 1
+    if areas:
+        print("  " + " · ".join(f"{name} {tally['passed']}/{tally.total()}"
+                                 for name, tally in sorted(areas.items())))
+    for check in checks:
+        if check.status != "passed":
+            print(f"  {check.status.upper()}  {check.name} ({check.seconds:.2f}s)")
+            if check.output:
+                print(check.output.rstrip())
+    slow = sorted((check for check in checks if check.seconds >= 0.5),
+                  key=lambda check: check.seconds, reverse=True)[:3]
+    if slow:
+        print("  Slowest  " + ", ".join(f"{c.name} {c.seconds:.2f}s" for c in slow))
+    print(f"  Log  {log}")
+    if report:
+        print(f"  JUnit  {report}")
+    print(flush=True)
+
+TITLES = {"heartgold": "HeartGold", "platinum": "Platinum", "all": "Gen4"}
+
+
+CARDS = ("raikou-shinsegae", "raikou-cgv")
+FRAMES = [f"{i:02}.bin" for i in range(9)] + ["09-title.bin"]
+
+
+ADDRESS_NAME = re.compile(r"(?:sub_|ov\d{1,3}_)[0-9A-Fa-f]{8}$")
+
+
+def matching_sha1(path, expected):
+    with path.open("rb") as binary:
+        actual = hashlib.file_digest(binary, "sha1").hexdigest()
+    if actual != expected:
+        raise ValueError(f"{path}: SHA-1 {actual}, expected {expected}")
+    return actual
+
+
+def function_symbols(nef, readelf):
+    output = subprocess.check_output([readelf, "--symbols", "--wide", nef], text=True)
+    for line in output.splitlines():
+        fields = line.split(maxsplit=7)
+        if len(fields) == 8 and fields[3] == "FUNC" and fields[6].isdigit():
+            address, size, section, name = fields[1], fields[2], fields[6], fields[7]
+            if not name.startswith("$"):
+                yield int(section), int(address, 16), int(size, 0), name
+
+
+def code_inventory(nef, readelf):
+    symbols = list(function_symbols(nef, readelf))
+    by_extent = {}
+    for section, address, size, name in symbols:
+        if size:
+            by_extent.setdefault((section, address & ~1, size), set()).add(name)
+    return {
+        "sized_function_symbols": sum(size > 0 for _, _, size, _ in symbols),
+        "zero_size_function_symbols_excluding_mapping_symbols": sum(size == 0 for _, _, size, _ in symbols),
+        "distinct_nonzero_function_extents": len(by_extent),
+        "extents_with_address_style_names": sum(
+            any(ADDRESS_NAME.fullmatch(name) for name in names) for names in by_extent.values()
+        ),
+    }
+
+
+def inventory(args):
+    rom = args.build / "pokeplatinum.us.nds"
+    with rom.open("rb") as f:
+        header = f.read(0x58)
+    if len(header) != 0x58 or header[0xC:0x10] != b"CPUE" or header[0x1E] not in (0, 1):
+        raise ValueError(f"{rom}: expected a US Platinum ROM header")
+    revision = header[0x1E]
+    expected = (args.source / f"platinum.us/rom_rev{revision}.sha1").read_text().split()[0]
+    digest = matching_sha1(rom, expected)
+    arm7, = args.build.glob("subprojects/*/components/ichneumon/ichneumon_sub.nef")
+    fnt_offset, fnt_size, fat_offset, fat_size, overlay_offset, overlay_size = unpack_from("<6I", header, 0x40)
+    with rom.open("rb") as f:
+        f.seek(overlay_offset)
+        overlay_table = f.read(overlay_size)
+    records = list(iter_unpack("<8I", overlay_table))
+    ids = [record[0] for record in records]
+    if len(set(ids)) != len(ids):
+        raise ValueError("ARM9 overlay table has duplicate IDs")
+    inventory = {
+        "rom_revision": revision,
+        "rom_sha1": digest,
+        "arm9": code_inventory(args.build / "main.nef", args.readelf),
+        "arm7": code_inventory(arm7, args.readelf),
+        "nitrofs": {"fnt_offset": fnt_offset, "fnt_bytes": fnt_size, "fat_offset": fat_offset, "fat_bytes": fat_size},
+        "arm9_overlay_ids": ids,
+        "arm9_overlay_flags": dict(Counter(record[-1] >> 24 for record in records)),
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(inventory, indent=2) + "\n")
+
+
+def charcode(args):
+    from unicorn import UC_ARCH_ARM, UC_MODE_THUMB, Uc
+    from unicorn.arm_const import (
+        UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+        UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP, UC_CPU_ARM_946,
+    )
+
+    MAIN = 0x02000000
+    WORK = 0x02400000
+    RETURN = WORK + 0x1000
+    REGISTER_ARGS = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+
+
+
+    expected = next(
+        line.split()[0] for line in (args.source / "platinum.us/sbins_shared.sha1").read_text().splitlines()
+        if line.endswith(" *main.sbin")
+    )
+    arm9 = args.build / "main.sbin"
+    matching_sha1(arm9, expected)
+    code = arm9.read_bytes()
+    addresses = {
+        name: address for _, address, size, name in function_symbols(args.build / "main.nef", args.readelf)
+        if name.startswith("CharCode_") and size and MAIN <= address < MAIN + len(code)
+    }
+
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+    cpu.ctl_set_cpu_model(UC_CPU_ARM_946)
+    cpu.mem_map(MAIN, (len(code) + 0xFFF) & ~0xFFF)
+    cpu.mem_write(MAIN, code)
+    cpu.mem_map(WORK, 0x3000)
+
+    def call(name, *values):
+        for register, value in zip(REGISTER_ARGS, values):
+            cpu.reg_write(register, value)
+        cpu.reg_write(UC_ARM_REG_SP, WORK + 0x3000)
+        cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
+        cpu.emu_start(addresses[f"CharCode_{name}"] | 1, RETURN, count=20000)
+        if cpu.reg_read(UC_ARM_REG_PC) != RETURN:
+            raise RuntimeError(f"CharCode_{name} did not return")
+        return cpu.reg_read(UC_ARM_REG_R0)
+
+    def load_codes(address, count):
+        return list(struct.unpack(f"<{count}H", cpu.mem_read(address, count * 2)))
+
+    def save_codes(address, *values):
+        cpu.mem_write(address, struct.pack(f"<{len(values)}H", *values))
+
+    native = subprocess.check_output([args.native.resolve()], text=True)
+    native_results = {line.split()[0]: list(map(int, line.split()[1:])) for line in native.splitlines()}
+    source, result, format_arg = WORK + 0x100, WORK + 0x200, WORK + 0x300
+    save_codes(source, *native_results.pop("input"))
+    copy_end = call("Copy", result, source)
+    arm_results = {
+        "copy": [(copy_end - result) // 2, call("Length", result), call("Compare", result, source), *load_codes(result, 3)]
+    }
+    int_end = call("FromInt", result, 12, 2, 3)
+    arm_results["digits"] = [(int_end - result) // 2, *load_codes(result, 4)]
+    save_codes(format_arg, 0xFFFE, 0x0100, 2, 7, 9, 0xFFFF)
+    arm_results["format"] = [
+        call("IsFormatArg", format_arg), call("FormatArgType", format_arg),
+        call("FormatArgParam", format_arg, 0), call("FormatArgParam", format_arg, 1),
+        (call("SkipFormatArg", format_arg) - format_arg) // 2,
+    ]
+    if native_results != arm_results:
+        raise ValueError(f"ARM9 results {arm_results} differ from native results {native_results}")
+    print("Matched ARM9 and native charcode output for copying, number formatting and format arguments.")
+
+
+def ds_checks():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("--readelf", default="arm-none-eabi-readelf")
+    parser.add_argument("--native", type=Path, help="Run the optional Unicorn charcode comparison")
+    parser.add_argument("--output", type=Path, help="Write an image inventory")
+    args = parser.parse_args(sys.argv[2:])
+    if not args.output and not args.native:
+        parser.error("select --output or --native")
+    if args.output:
+        inventory(args)
+    if args.native:
+        charcode(args)
+
+
+class DependencyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "workspace"
+        self.root.mkdir()
+        origin = Path(temporary.name) / "origin"
+        origin.mkdir()
+        self.git(origin, "init", "-b", "main")
+        self.git(origin, "config", "user.name", "Workspace Test")
+        self.git(origin, "config", "user.email", "workspace@example.invalid")
+        (origin / "source.c").write_text("int first;\n")
+        self.git(origin, "add", "source.c")
+        self.git(origin, "commit", "-m", "Fixture source")
+        self.pin = {"url": str(origin), "revision": dependencies.git(origin, "rev-parse", "HEAD")}
+        self.name = "upstream/pokeplatinum"
+        self.checkout = self.root / self.name
+        self.lock = self.root / "sources.lock.json"
+        fixture = patch.multiple(dependencies, ROOT=self.root, LOCK_FILE=self.lock)
+        fixture.start()
+        self.addCleanup(fixture.stop)
+        self.write_lock()
+
+    def write_lock(self):
+        self.lock.write_text(json.dumps({
+            "schema": 1,
+            "repositories": {self.name: self.pin},
+        }))
+
+    @staticmethod
+    def git(path, *args):
+        subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True)
+
+    def test_inventory_counts_new_files_and_embedded_source(self):
+        import gzip
+        self.git(self.root, "init", "-b", "main")
+        shader = self.root / "fixture.comp"
+        shader.write_text("void main() {}\n")
+        self.git(self.root, "add", shader.name)
+        catalogue = self.root / "changes.json.gz"
+        records = [{"old": "before", "new": "first\nsecond\n"},
+                   {"output_sha256": "hash", "edits": [[1, 1, "single line"]]},
+                   {"original": "input", "adapted": "replacement"}]
+        catalogue.write_bytes(gzip.compress(json.dumps(records).encode()))
+        with patch.object(project, "ROOT", self.root):
+            self.assertEqual(set(project.maintained_files()), {shader, catalogue, self.lock})
+            self.assertEqual(project.embedded_lines(records), 4)
+            fingerprint = source_fingerprint()
+            shader.write_text("void edit() {}\n")
+            self.assertNotEqual(source_fingerprint(), fingerprint)
+            with patch("builtins.print") as output:
+                self.assertEqual(project.show_metrics(), 1)
+            self.assertRegex(str(output.call_args_list), r"Source lines\s+5 ")
+
+    def test_game_builds_use_local_projects_and_only_original_sources_and_sdk(self):
+        lock = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())
+        repositories = lock["repositories"]
+        self.assertEqual(set(repositories), {
+            "upstream/pokeheartgold", "upstream/pokeplatinum", "upstream/libntr",
+        })
+        self.assertEqual(repositories["upstream/libntr"]["branch"], "main")
+        for game in ("heartgold", "platinum"):
+            project = ROOT / "gen4" / lock["games"][game]["implementation"] / "CMakeLists.txt"
+            self.assertTrue(project.is_file() and not project.is_symlink(), project)
+        self.assertTrue((ROOT / "gen4/common/guest32/lower.cpp").is_file())
+
+    def test_subsystem_layout(self):
+        source = ROOT / "gen4"
+        def entries(directory):
+            return {p.name for p in directory.iterdir()
+                    if not p.name.startswith(".") and p.name != "__pycache__"}
+
+        self.assertEqual(entries(source), {"build", "common", "heartgold", "platinum", "tests"})
+        shared = {"compiler", "guest32", "cartridge", "overlays", "graphics",
+                  "audio", "wireless", "firmware", "runtime"}
+        self.assertEqual(entries(source / "common"), shared)
+        for owner, subsystems in (("common", shared), ("heartgold", {"assets", "overlays", "wireless"}),
+                                  ("platinum", {"assets", "overlays", "wireless"})):
+            root = source / owner
+            self.assertFalse(entries(root) & {"hardware_drivers", "cmake", "adaptations", "configurations"})
+            for subsystem in subsystems:
+                directory = root / subsystem
+                self.assertTrue(directory.is_dir() and not directory.is_symlink(), directory)
+                self.assertTrue(any(p.is_file() and not p.is_symlink() and p.suffix in
+                                    {".c", ".cpp", ".cmake", ".py", ".mm"}
+                                    for p in directory.rglob("*")), directory)
+
+    def test_setup_reuses_checkout_and_preserves_guidance(self):
+        guidance = self.root / "AGENTS.md"
+        guidance.write_text("user guidance\n")
+        dependencies.setup()
+        identity = (self.checkout / ".git").stat().st_ino
+        dependencies.setup()
+        self.assertEqual((self.checkout / ".git").stat().st_ino, identity)
+        self.assertEqual(guidance.read_text(), "user guidance\n")
+        self.assertFalse((self.root / "platinum-decomp").exists())
+
+    def test_dirty_checkout_is_preserved(self):
+        dependencies.setup()
+        source = self.checkout / "source.c"
+        source.write_text("int uncommitted;\n")
+        with self.assertRaisesRegex(ValueError, "local work preserved"):
+            dependencies.setup()
+        self.assertEqual(source.read_text(), "int uncommitted;\n")
+
+    def test_other_revision_is_preserved(self):
+        dependencies.setup()
+        (self.checkout / "source.c").write_text("int second;\n")
+        self.git(self.checkout, "-c", "user.name=Workspace Test", "-c",
+                 "user.email=workspace@example.invalid", "commit", "-am", "Fixture update")
+        head = dependencies.git(self.checkout, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, "local work preserved"):
+            dependencies.setup()
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), head)
+
+    def test_owned_sdk_uses_main_and_preserves_local_changes(self):
+        self.name = "upstream/libntr"
+        self.checkout = self.root / self.name
+        self.pin["branch"] = "main"
+        self.write_lock()
+        dependencies.setup()
+        self.assertEqual(dependencies.git(self.checkout, "branch", "--show-current"), "main")
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), self.pin["revision"])
+        source = self.checkout / "source.c"
+        source.write_text("int user_work;\n")
+        dependencies.setup()
+        self.assertEqual(source.read_text(), "int user_work;\n")
+
+    def test_sdk_commits_survive_setup(self):
+        self.name = "upstream/libntr"
+        self.checkout = self.root / self.name
+        self.pin["branch"] = "main"
+        self.write_lock()
+        dependencies.setup()
+        (self.checkout / "source.c").write_text("int further_sdk_work;\n")
+        self.git(self.checkout, "-c", "user.name=Workspace Test", "-c",
+                 "user.email=workspace@example.invalid", "commit", "-am", "Make a local SDK fix")
+        head = dependencies.git(self.checkout, "rev-parse", "HEAD")
+        dependencies.setup()
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), head)
+        self.assertEqual(dependencies.git(self.checkout, "branch", "--show-current"), "main")
+
+    def test_unavailable_revision_leaves_no_partial_checkout(self):
+        revision = self.pin["revision"]
+        self.pin["revision"] = "a" * 40
+        self.write_lock()
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            dependencies.setup()
+        self.assertFalse(self.checkout.exists())
+        self.pin["revision"] = revision
+        self.write_lock()
+        dependencies.setup()
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), revision)
+
+
+SAVE = "source-cartridge.nds.sav"
+FIRMWARE = "firmware.bin"
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="profile-test-", dir=self.build)
+        self.addCleanup(temporary.cleanup)
+        self.project = Path(temporary.name).resolve()
+        self.profile = self.project / "profile" / self.game
+        self.previous = self.project / "games/.data" / self.game
+        self.previous.mkdir(parents=True)
+        self.env = {key: value for key, value in os.environ.items()
+                    if key not in ("GEN4_RUNTIME_DIR", self.prefix + "_SAVE", self.prefix + "_FIRMWARE")}
+        self.env["GEN4_PROJECT_DIR"] = str(self.project)
+
+    def resolve(self, **overrides):
+        result = subprocess.run([self.probe, "--check-profile"], check=True, capture_output=True,
+                                text=True, cwd=self.project, env=self.env | overrides)
+        return tuple(map(Path, result.stdout.splitlines()))
+
+    def test_command_and_desktop_select_the_same_cartridge_and_profile(self):
+        # A disposable checkout tests the full launch selection without touching a real save.
+        import desktop
+        output = self.project / "build/macos-arm64" / self.game / "release"
+        executable = output / "bin" / self.game
+        cartridge = output / ("generated/cartridge/pokeplatinum.us.nds" if self.game == "platinum"
+                              else "obj/cartridge/heartgold-source-cartridge.nds")
+        executable.parent.mkdir(parents=True)
+        cartridge.parent.mkdir(parents=True)
+        cartridge.write_bytes(b"test cartridge")
+        executable.write_text('#!/bin/sh\necho "$' + self.prefix + '_CARTRIDGE"\nexec "$PROBE" --check-profile\n')
+        executable.chmod(0o755)
+        launcher = self.project / "games/Test.app/Contents/MacOS/Test"
+        launcher.parent.mkdir(parents=True)
+        env = self.env | {"PROBE": self.probe}
+        env.pop(self.prefix + "_CARTRIDGE", None)
+        env.pop("GEN4_PROJECT_DIR", None)
+        with patch.object(desktop, "ROOT", self.project):
+            launcher.write_text(desktop.macos_launcher(self.game, executable, cartridge))
+        command = [sys.executable, "-B", "-c",
+                   "import desktop, pathlib; desktop.ROOT = pathlib.Path.cwd(); raise SystemExit(desktop.main())", self.game]
+        env["PYTHONPATH"] = str(Path(desktop.__file__).parent)
+        for argv in (command, ["sh", launcher]):
+            text = subprocess.check_output(argv, cwd=self.project, env=env, text=True)
+            paths = tuple(self.project / path for path in text.splitlines())
+            self.assertEqual(paths, (cartridge, self.profile / SAVE, self.profile / FIRMWARE))
+
+    def test_git_add_keeps_player_data_private(self):
+        save, firmware = self.resolve()
+        firmware.write_bytes(b"local firmware")
+        (self.profile / "settings").write_text("player preference")
+        (self.project / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+        source = self.project / "game.c"
+        DependencyTests.git(self.project, "init", "-b", "main")
+        for version, change in enumerate((b"first save", b"later progress"), 1):
+            save.write_bytes(change)
+            source.write_text(f"int revision = {version};")
+            DependencyTests.git(self.project, "add", ".")
+            self.assertEqual(dependencies.git(self.project, "ls-files").splitlines(),
+                             [".gitignore", "game.c"])
+            self.assertEqual(save.read_bytes(), change)
+
+    def test_fresh_checkouts_get_separate_paths(self):
+        if self.game == "heartgold":
+            # Files left by a standalone port must never seed this checkout.
+            import desktop
+            retired = self.project / f"{self.game}-silicon" / "local-runtime"
+            retired.mkdir(parents=True)
+            for name in (SAVE, FIRMWARE, "source-cartridge.nds"):
+                (retired / name).write_bytes(b"unrelated game")
+            with patch.object(desktop, "ROOT", self.project):
+                self.assertNotIn(retired, desktop.runtime_directories(self.game))
+        save, firmware = self.resolve()
+        self.assertEqual((save, firmware), (self.profile / SAVE, self.profile / FIRMWARE))
+        self.assertTrue(self.profile.is_dir())
+        self.assertFalse(save.exists())
+        self.assertFalse(firmware.exists())
+        other = "platinum" if self.game == "heartgold" else "heartgold"
+        self.assertFalse((self.project / "profile" / other).exists())
+
+    def test_existing_progress_survives_and_reset_cannot_restore_old_progress(self):
+        (self.previous / SAVE).write_bytes(b"old progress")
+        (self.previous / FIRMWARE).write_bytes(b"local firmware")
+        self.profile.mkdir(parents=True)
+        (self.profile / SAVE).write_bytes(b"my progress")
+        save, firmware = self.resolve()
+        self.assertEqual(save.read_bytes(), b"my progress")
+        self.assertEqual(firmware.read_bytes(), b"local firmware")
+        save.unlink()
+        self.assertEqual(self.resolve(), (save, firmware))
+        self.assertFalse(save.exists())
+        self.assertEqual((self.previous / SAVE).read_bytes(), b"old progress")
+
+    def test_reset_stays_reset_after_the_layout_upgrade(self):
+        (self.profile / ".initialized").mkdir(parents=True)
+        (self.previous / SAVE).write_bytes(b"retired")
+        save, _ = self.resolve()
+        self.assertFalse(save.exists())
+        self.assertTrue((self.profile / "initialized").is_dir())
+        self.assertFalse((self.profile / ".initialized").exists())
+
+    def test_legacy_save_is_copied_and_explicit_paths_take_precedence(self):
+        (self.previous / SAVE).write_bytes(b"old progress")
+        save, _ = self.resolve()
+        self.assertEqual(save.read_bytes(), (self.previous / SAVE).read_bytes())
+        custom = self.project / "custom profile"
+        alternate_save = custom / "explicit save.sav"
+        self.assertEqual(self.resolve(GEN4_RUNTIME_DIR=str(custom),
+                                      **{self.prefix + "_SAVE": str(alternate_save)}),
+                         (alternate_save, custom / FIRMWARE))
+        self.assertTrue(custom.is_dir())
+        self.assertEqual(save.read_bytes(), b"old progress")
+
+
+def workspace_checks():
+    unittest.main(defaultTest="DependencyTests", argv=sys.argv[:1], buffer=True)
+
+
+def profile_checks():
+    ProfileTests.probe, ProfileTests.game, ProfileTests.build = sys.argv[2:]
+    ProfileTests.prefix = ProfileTests.game.upper()
+    unittest.main(defaultTest="ProfileTests", argv=sys.argv[:1])
+
+
+def archive():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("probe", choices=("unicode", "beacons", "cards"))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(sys.argv[2:])
+    if not args.directory.is_dir():
+        print(f"Optional event archive is absent at {args.directory}")
+        return 77
+    expected = []
+    if args.probe in ("unicode", "cards"):
+        expected += [f"{event}-2010.pcd" for event in CARDS]
+    if args.probe in ("beacons", "cards"):
+        expected += [f"beacons/{frame}" for frame in FRAMES]
+    if args.probe == "cards":
+        expected.append("arceus-tru-2009-hgss.pcd")
+        expected += [f"beacons-{event}/{frame}" for event in CARDS for frame in FRAMES]
+    missing = [name for name in expected if not (args.directory / name).is_file()]
+    if missing:
+        print(f"Incomplete event archive at {args.directory}: " + ", ".join(missing), file=sys.stderr)
+        return 1
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        parser.error("an archive check command is required")
+    result = subprocess.run(command, env=dict(os.environ, HG_TEST_DISTRIBUTIONS=str(args.directory)))
+    # Only the archive preflight may emit the CTest skip code.
+    return 1 if result.returncode else 0
+
+
+def port_independence(game, *builds):
+    """Detect cross-port inputs, tools or include paths in the actual Ninja graph."""
+    other = 'heartgold' if game == 'platinum' else 'platinum'
+    for build in builds:
+        graph = Path(build) / 'build.ninja'
+        data = graph.read_bytes().replace(b'\\', b'/')
+        if f'/gen4/{other}/'.encode() in data:
+            raise ValueError(f'{graph} includes gen4/{other}/ in the {game} build')
+
+
+def windows_checks(game, key, output):
+    from desktop import execute_windows, windows_path
+
+    suites = {
+        'host_tests': ['test_host', 'test_windows_process', 'test_windows_backup', 'test_windows_overlay',
+                       'test_guest32_overlay', 'test_vulkan_raster', 'test_vulkan_g2', 'test_windows_desktop',
+                       'test_windows_soc_transport', 'test_windows_firmware', 'test_heartgold_cartridge',
+                       'test_platinum_cartridge'],
+        'original_source_test': ['test_original_charcode' if game == 'platinum' else 'test_original_string'],
+        'guest32_test': ['test_guest32'],
+        'sdk_tests': ['test_sdk_crc', 'test_qsort'],
+        'game_tests': ['test_g3_raster_rules'],
+    }
+    if game == 'platinum':
+        suites['game_tests'].append('test_platinum_native_soc')
+    tests = suites[key]
+    revision = source_fingerprint()
+    started = time.monotonic()
+    logs = output / 'logs'
+    logs.mkdir(parents=True, exist_ok=True)
+
+    def run_check(test):
+        case_started = time.monotonic()
+        binary = test
+        arguments = []
+        if test.endswith('_cartridge'):
+            binary = 'test_windows_' + test.split('_')[1]
+            arguments = ['cartridge', windows_path(output / 'generated')]
+        elif test == 'test_windows_firmware':
+            arguments = [windows_path(output / 'generated')]
+        elif test.startswith('test_windows_') or test == 'test_vulkan_g2':
+            binary = 'test_windows_heartgold'
+            arguments = [test.removeprefix('test_').removeprefix('windows_')]
+            if test == 'test_windows_backup':
+                arguments.append(windows_path(output / 'generated'))
+            if test == 'test_windows_overlay':
+                arguments.extend(windows_path(output / 'bin' / name) for name in
+                                 ('overlay_windows.dll', 'overlay_windows_bad.dll'))
+        executable = output / 'bin' / (binary + '.exe')
+        if not executable.is_file():
+            return Check(test, 0, 'failed', f'Missing {executable}. Compile this test stage first.')
+        log = logs / (test + '-run.log')
+        try:
+            rc = execute_windows(executable, arguments, log=log, quiet=True, timeout=60)
+            detail = (log.read_text() or f'{executable.name} exited with code {rc}') if rc else ''
+        except subprocess.TimeoutExpired as error:
+            output_text = (error.output or b'').decode(errors='replace')
+            detail = output_text + '\nTimed out after 60 seconds.'
+            log.write_text(detail)
+            rc = 1
+        except OSError as error:
+            detail = f'Could not run {executable}: {error}'
+            log.write_text(detail)
+            rc = 1
+        return Check(test, time.monotonic() - case_started, 'failed' if rc else 'passed', detail)
+
+    # Each probe owns a process, a log and its own temporary files.
+    with ThreadPoolExecutor(max_workers=min(4, len(tests))) as pool:
+        checks = list(pool.map(run_check, tests))
+    if key == 'game_tests':
+        start = time.monotonic()
+        try:
+            port_independence(game, *(output / 'obj' / stage for stage in ('compiler', 'sdk', 'host', 'game')))
+            error = ''
+        except (OSError, ValueError) as exc:
+            error = str(exc)
+        checks.append(Check('port_independence', time.monotonic() - start, 'failed' if error else 'passed', error))
+    title = {'heartgold': 'HeartGold', 'platinum': 'Platinum', 'soulsilver': 'SoulSilver'}[game]
+    elapsed = time.monotonic() - started
+    suite = f'{title} {key.replace("_", " ")}'
+    failures = sum(check.status == 'failed' for check in checks)
+    report = logs / (key + '.xml')
+    xml = ET.Element('testsuite', name=suite, source=revision, tests=str(len(checks)),
+                     failures=str(failures), time=f'{elapsed:.3f}')
+    for check in checks:
+        item = ET.SubElement(xml, 'testcase', name=check.name, time=f'{check.seconds:.3f}')
+        if check.status == 'failed':
+            ET.SubElement(item, 'failure', message=check.name).text = check.output
+    ET.ElementTree(xml).write(report, encoding='utf-8', xml_declaration=True)
+    summarize(suite, checks, elapsed, logs, report)
+    return int(bool(failures))
+
+
+def ctest(build, title, jobs, match, report_dir):
+    revision = source_fingerprint()
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report = (report_dir / "tests.xml").resolve()
+    log = report_dir / "ctest.log"
+    report.unlink(missing_ok=True)
+    command = ["ctest", "--test-dir", str(build), "--parallel", str(jobs),
+               "--no-tests=error", "--output-on-failure", "--output-junit", str(report)]
+    if match:
+        command += ["--tests-regex", match]
+    started = time.monotonic()
+    with log.open("w") as output:
+        result = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT)
+    try:
+        suite = ET.parse(report)
+        suite.getroot().set("source", revision)
+        suite.write(report, encoding="utf-8", xml_declaration=True)
+        cases = suite.iter("testcase")
+    except (OSError, ET.ParseError) as error:
+        print(f"{title}  CTest report unavailable ({error})\n{log.read_text().strip()}", file=sys.stderr)
+        return 1
+    checks = []
+    for case in cases:
+        if case.find("skipped") is not None:
+            outcome = "skipped"
+        elif case.get("status") == "run" and case.find("failure") is None and case.find("error") is None:
+            outcome = "passed"
+        else:
+            outcome = "failed"
+        detail = case.findtext("system-out") or ""
+        area = case.find("properties/property[@name='cmake_labels']")
+        checks.append(Check(case.attrib["name"], float(case.get("time", "0")), outcome,
+                            detail, area.get("value", "") if area is not None else ""))
+    if not checks:
+        print(f"{title}  No checks selected by {match or 'CTest'!r}.", file=sys.stderr)
+    summarize(title, checks, time.monotonic() - started, log, report)
+    return int(result.returncode != 0 or not checks or any(c.status == "failed" for c in checks))
+
+
+def source_fingerprint():
+    """Match reports to source bytes and names, including uncommitted additions."""
+    digest = hashlib.sha256()
+    for path in project.maintained_files():
+        if not path.is_file() or path.is_symlink() or path.suffix == ".md":
+            continue
+        digest.update(path.relative_to(project.ROOT).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def check_shared_sources():
+    """Every native translation unit in common must be compiled for each title."""
+    root = ROOT / "gen4/common"
+    expected = {p.relative_to(root).as_posix() for p in root.rglob("*")
+                if p.suffix in {".c", ".cpp", ".mm", ".S"}}
+    failed = False
+    for game in ("heartgold", "platinum"):
+        found = set()
+        for target, stages in (("macos-arm64", [""]), ("windows-x86_64", ["compiler", "host", "sdk", "game"])):
+            for stage in stages:
+                path = ROOT / "build" / target / game / "release/obj" / stage / "compile_commands.json"
+                try:
+                    for row in json.loads(path.read_bytes()):
+                        _, marker, name = row["file"].replace("\\", "/").rpartition("/gen4/common/")
+                        if marker:
+                            found.add(name)
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print(f"Cannot verify {path.relative_to(ROOT)} ({error})")
+                    failed = True
+        missing = expected - found
+        print(f"{game}   {len(expected) - len(missing)}/{len(expected)} shared native sources in compile commands")
+        if missing:
+            print("  Missing " + ", ".join(sorted(missing)))
+            failed = True
+    return failed
+
+
+def goal_check():
+    """Audit the whole checkout against the original regression names and size goals."""
+    failed = project.show_metrics()
+    if (ROOT / ".git").exists() and dependencies.git(ROOT, "ls-files", "--", "profile/"):
+        print("Player data is staged or tracked under profile/")
+        failed = True
+    failed |= check_shared_sources()
+    revision = source_fingerprint()
+    windows = set("""
+        port_independence test_g3_raster_rules test_guest32 test_guest32_overlay test_heartgold_cartridge test_host
+        test_platinum_cartridge test_qsort test_sdk_crc test_vulkan_g2 test_vulkan_raster
+        test_windows_backup test_windows_desktop test_windows_firmware test_windows_overlay
+        test_windows_process test_windows_soc_transport
+    """.split())
+    required = {
+        ("windows-x86_64", "heartgold"): windows | {"test_original_string"},
+        ("windows-x86_64", "platinum"): windows | {"test_original_charcode", "test_platinum_native_soc"},
+        ("macos-arm64", "heartgold"): set("""
+        asset_scheduling audio_event_timing backward_decompression coordinated_native
+        distribution_station encounters_g encounters_s guest32_bridge guest32_call_results
+        guest32_ds guest32_image guest32_original_callbacks guest32_regression
+        local_plaza_casesignal native_access native_backup native_cartridge_storage native_desktop
+        native_g2_metal_equivalence native_g3_commands_metal native_g3_dictionary native_g3_math
+        native_g3_raster_rules native_g3_tiled_resolve native_game_startup native_host native_http
+        native_metal_native_scale native_metal_presentation native_mixer native_network
+        native_nvram_compact native_overlay_bindings native_qsort native_raytraced_lighting
+        native_rom_fs native_trainer_input native_transition_timing native_unicode_text
+        native_vblank_loading native_wireless nitrosystem_heap os_init overlay_disk_format
+        port_independence profile_lifecycle radio_distributions rc4_native real_metal_raster resource_abi
+        sdk_interfaces sound_data sound_storage source_cartridge svc_crc16 virtual_radio wifi_mac
+        wm_guest32_services
+        """.split()),
+        ("macos-arm64", "platinum"): set("""
+        guest32_charcode guest32_overlay_registration native_backup native_cartridge_storage
+        native_g2_metal_equivalence native_g3_commands_metal native_host native_mixer
+        native_overlay_lifecycle native_qsort native_rom_fs overlay_disk_format platinum_arm7_wm_ack
+        platinum_character_sprite platinum_charcode platinum_game_heap platinum_matching_cartridge
+        platinum_native_soc platinum_native_startup platinum_nitrosystem_heap platinum_wfc_archive
+        platinum_wfc_auth platinum_wfc_download platinum_wfc_http platinum_wfc_state
+        platinum_wfc_wds platinum_wm_data_sharing port_independence profile_lifecycle real_metal_raster sdk_crc
+        sdk_interfaces workspace_layout
+        """.split()),
+    }
+    for (target, game), expected in required.items():
+        logs = ROOT / "build" / target / game / "release/logs"
+        reports = ["tests/tests"] if target.startswith("macos") else [
+            "original_source_test", "guest32_test", "sdk_tests", "host_tests", "game_tests"]
+        passed, errors = set(), []
+        for name in reports:
+            path = logs / (name + ".xml")
+            try:
+                suite = ET.parse(path)
+                if suite.getroot().get("source") != revision:
+                    errors.append(f"stale {name}")
+                for case in suite.iter("testcase"):
+                    if case.get("status", "run") != "run" or any(
+                            case.find(tag) is not None for tag in ("failure", "skipped", "error")):
+                        errors.append(case.get("name") or "unnamed case")
+                    else:
+                        passed.add(case.get("name"))
+            except (OSError, ET.ParseError) as exc:
+                errors.append(str(exc))
+        missing = expected - passed
+        if missing:
+            errors.append(f"{len(missing)} missing regressions ({', '.join(sorted(missing)[:3])})")
+        print(f"{game}/{target}   {', '.join(errors) if errors else f'{len(passed)} passed'}")
+        failed |= bool(errors)
+    print("Goal incomplete" if failed else "Inventory and regression checks passed")
+    return failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--goal", action="store_true", help="Check repository size and the full release test reports")
+    parser.add_argument("--game", choices=("heartgold", "platinum", "all"), default="all")
+    parser.add_argument("--configuration", choices=("release", "debug", "relwithdebinfo"),
+                        default="release")
+    parser.add_argument("--jobs", type=int, default=int(os.environ.get("CTEST_PARALLEL_LEVEL")
+                                                       or min(8, os.cpu_count() or 1)))
+    parser.add_argument("--match", help="Run checks whose names match this regular expression")
+    parser.add_argument("--build-dir", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--report-dir", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.goal:
+        return goal_check()
+    if args.jobs < 0:
+        parser.error("--jobs cannot be negative")
+    if args.build_dir:
+        build = args.build_dir.resolve()
+        output = Path(os.environ.get("GEN4_OUTPUT_ROOT", build))
+        return ctest(build, TITLES[args.game], args.jobs, args.match,
+                     args.report_dir or output / "logs/tests")
+    if sys.platform != "darwin" or os.uname().machine != "arm64":
+        parser.error("Use ./build.sh --tests for the Windows build and tests from WSL")
+    dependencies.setup()
+    selected = ("heartgold", "platinum") if args.game == "all" else (args.game,)
+    result = 0
+    for game in selected:
+        output = ROOT / "build/macos-arm64" / game / args.configuration
+        build = output / "obj"
+        if not (build / "CMakeCache.txt").exists():
+            print(f"{TITLES[game]} has no {args.configuration} build. "
+                  f"Run ./build.sh --tests --game {game} --configuration {args.configuration}.",
+                  file=sys.stderr)
+            result = 1
+            continue
+        env = dict(os.environ, GEN4_OUTPUT_ROOT=str(output))
+        log = output / "logs/test-build.log"
+        jobs = ["--parallel", str(args.jobs)] if args.jobs else ["--parallel"]
+        with log.open("w") as stream:
+            compile_result = subprocess.run(
+                ["cmake", "--build", str(build), "--target", "gen4_checks", *jobs],
+                env=env, stdout=stream, stderr=subprocess.STDOUT,
+            )
+        if compile_result.returncode:
+            print(f"{TITLES[game]} check build failed. Log  {log}", file=sys.stderr)
+            lines = log.read_text().splitlines()
+            first = next((i for i, line in enumerate(lines)
+                          if any(marker in line for marker in ("error:", "CMake Error", "Undefined symbols"))),
+                         max(0, len(lines) - 30))
+            print("\n".join(lines[first:first + 30]), file=sys.stderr)
+            result = 1
+            continue
+        result |= ctest(build, TITLES[game], args.jobs, args.match, output / "logs/tests")
+    return result
+
+
+if __name__ == "__main__":
+    commands = {"--archive": archive, "--ds": ds_checks,
+                "--profile": profile_checks, "--workspace": workspace_checks,
+                "--port-graph": lambda: port_independence(*sys.argv[2:])}
+    sys.exit(commands.get(sys.argv[1] if len(sys.argv) > 1 else "", main)())

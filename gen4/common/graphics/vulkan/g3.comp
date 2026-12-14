@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+// Nintendo DS geometry and pixel rules from ds_graphics.metal.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "g3.glsl"
+#include "g3_pixels.glsl"
+layout(local_size_x=16, local_size_y=8) in;
+
+Pixel clear_pixel(uvec2 p) {
+    uint c=regs.clear_color,z=regs.clear_depth&32767u;
+    uint fog=(c>>15)&1u,a=(c>>16)&31u;
+    if((regs.control&(1u<<14))!=0u) {
+        uint scale=params.width/256u;
+        uvec2 samplePosition=(p/scale+uvec2(regs.image_offset&255u,regs.image_offset>>8))&255u;
+        uint address=(samplePosition.y*256u+samplePosition.x)*2u;
+        c=texword(0x40000u+address);
+        uint d=texword(0x60000u+address);
+        z=d&32767u;fog=d>>15;a=(c&0x8000u)!=0u ? 31u : 0u;
+    }
+    uint depth=(z<<9)+(z==32767u ? 511u : 0u);
+    return Pixel(pack_color(expand5(rgb5(c)),a),depth,(regs.clear_color>>24)&63u|64u<<6|fog<<13);
+}
+
+uvec4 neighbor(ivec2 p) {
+    if(p.x>=0 && p.y>=0 && p.x<int(params.width) && p.y<int(params.height))
+        return unpack_attributes(raster[uint(p.y)*params.width+uint(p.x)]);
+    uint z=regs.clear_depth&32767u;
+    return uvec4((z<<9)+(z==32767u ? 511u : 0u),(regs.clear_color>>24)&63u,64u,0u);
+}
+
+uint resolve(uvec2 p, Pixel pixel) {
+    uvec4 meta=unpack_attributes(pixel);
+    uvec3 c=unpack_color(pixel.color);
+    uint a=pixel.color>>18;
+    if((regs.control&32u)!=0u && (meta.w&8u)!=0u) {
+        const ivec2 steps[4]=ivec2[4](ivec2(-1,0),ivec2(1,0),ivec2(0,-1),ivec2(0,1));
+        for(uint i=0u;i<4u;++i) {
+            uvec4 other=neighbor(ivec2(p)+steps[i]);
+            if(meta.y!=other.y && meta.x<other.x) {
+                c=expand5(rgb5(regs.edges[meta.y>>3]));
+                break;
+            }
+        }
+    }
+    if((regs.control&128u)!=0u && (meta.w&1u)!=0u) {
+        uint step=0x400u>>((regs.control>>8)&15u);
+        float index=step!=0u ? clamp((float(meta.x>>9)-float(regs.fog_offset&32767u))/float(step)-1.0,0.0,31.0)
+                             : ((meta.x>>9)>(regs.fog_offset&32767u) ? 31.0 : 0.0);
+        uint i=uint(index),j=min(i+1u,31u);
+        uint f0=regs.fog[i]&127u,f1=regs.fog[j]&127u;
+        f0+=uint(f0==127u);f1+=uint(f1==127u);
+        uint density=uint(mix(float(f0),float(f1),fract(index)));
+        if((regs.control&64u)==0u)c=(c*(128u-density)+expand5(rgb5(regs.fog_color))*density)/128u;
+        a=(a*(128u-density)+((regs.fog_color>>16)&31u)*density)/128u;
+    }
+    c=(c*255u+31u)/63u;
+    a=(a*255u+15u)/31u;
+    return c.r|(c.g<<8)|(c.b<<16)|(a<<24);
+}
+
+void main() {
+    uvec2 p=gl_GlobalInvocationID.xy;
+    if(p.x>=params.width || p.y>=params.height)return;
+    uint offset=p.y*params.width+p.x;
+    if(params.drawIndex==0u)raster[offset]=clear_pixel(p);
+    else pixels[offset]=resolve(p,raster[offset]);
+}

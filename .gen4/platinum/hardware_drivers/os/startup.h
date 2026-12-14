@@ -1,1 +1,0 @@
-../../../../upstream/libntr/platform/macos/startup.h

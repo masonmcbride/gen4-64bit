@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: MIT - generated from ds_graphics.metal */
+#pragma once
+static const char shader[] = R"HG_METAL(
+@HG_METAL_SHADER_SOURCE@
+)HG_METAL";

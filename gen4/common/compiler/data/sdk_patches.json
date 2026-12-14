@@ -1,0 +1,601 @@
+{
+  "fs-overlay": {
+    "sha256": "66aac6083669358359981618c407c8d0627bf05e46a1bb3d2382b937a7ed0786",
+    "output_sha256": "77e03465506d05281ef20a226783e3849cc72755922a7d8347d6462e977fbe38",
+    "edits": [
+      [
+        154,
+        1,
+        "    \n#include \"overlay_disk_format.h\"\n\n#if defined(SDK_PORT) && SDK_VERSION_MAJOR == 4\nstatic const uint8_t *hg_attached_ovt9;\nstatic const uint8_t *hg_attached_ovt7;\n#endif\n\n\n/*\n * DS addresses are original 32-bit address-space values, not Mach-O\n * execution addresses. Preserve the numeric values during decoding.\n */\nstatic void HG_ApplyOverlayDiskRecord(\n    FSOverlayInfoHeader *dst, HGDSOverlayRecord src)\n{\n    dst->id = src.id;\n    dst->ram_address = (u8 *)(uintptr_t)src.ram_address;\n    dst->ram_size = src.ram_size;\n    dst->bss_size = src.bss_size;\n    dst->sinit_init =\n        (FSOverlayInitFunc *)(uintptr_t)src.sinit_init;\n    dst->sinit_init_end =\n        (FSOverlayInitFunc *)(uintptr_t)src.sinit_init_end;\n    dst->file_id = src.file_id;\n    dst->compressed = HG_OverlayCompressedSize(src);\n    dst->flag = HG_OverlayFlags(src);\n}\n\nBOOL FSi_LoadOverlayInfoCore (FSOverlayInfo *p_ovi, MIProcessor target, FSOverlayID id,\n"
+      ],
+      [
+        159,
+        0,
+        "        uint8_t disk[HG_DS_OVERLAY_RECORD_SIZE];\n"
+      ],
+      [
+        169,
+        1,
+        "        pos = (u32)id * HG_DS_OVERLAY_RECORD_SIZE;\n"
+      ],
+      [
+        171,
+        1,
+        "        if (pos > pr->length ||\n            pr->length - pos < HG_DS_OVERLAY_RECORD_SIZE) {\n"
+      ],
+      [
+        180,
+        2,
+        "                if (FS_ReadFile(file, disk, sizeof(disk)) !=\n                    sizeof(disk)) {\n"
+      ],
+      [
+        187,
+        0,
+        "                HG_ApplyOverlayDiskRecord(\n                    &p_ovi->header, HG_DecodeOverlayRecord(disk));\n"
+      ],
+      [
+        207,
+        0,
+        "#if defined(SDK_PORT)\n        const uint8_t *const hg_table =\n            target == MI_PROCESSOR_ARM9\n                ? hg_attached_ovt9 : hg_attached_ovt7;\n        /* FSi_InitRom clears the registered length on reinitialization. */\n        if (hg_table && pr->length != 0) {\n#else\n"
+      ],
+      [
+        208,
+        1,
+        "#endif\n            const size_t pos = (size_t)id * HG_DS_OVERLAY_RECORD_SIZE;\n"
+      ],
+      [
+        210,
+        1,
+        "            if (pos > pr->length ||\n                pr->length - pos < HG_DS_OVERLAY_RECORD_SIZE) {\n"
+      ],
+      [
+        213,
+        1,
+        "                #if defined(SDK_PORT)\n                HG_ApplyOverlayDiskRecord(\n                    &p_ovi->header,\n                    HG_DecodeOverlayRecord(hg_table + pos));\n#else\n                MI_CpuCopy8((const void *)(pr->offset + pos),\n                            p_ovi, sizeof(FSOverlayInfoHeader));\n#endif\n"
+      ],
+      [
+        303,
+        1,
+        "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+      ],
+      [
+        310,
+        5,
+        "        if (!FS_OpenFileFast(p_file, FS_GetOverlayFileID(p_ovi)))\n            return FALSE;\n        if (!HG_LoadOverlayImage(native)) {\n            (void)FS_CloseFile(p_file);\n            return FALSE;\n        }\n        p_file->error = FS_RESULT_SUCCESS;\n        return TRUE;\n"
+      ],
+      [
+        316,
+        0,
+        "    return FALSE;\n"
+      ],
+      [
+        339,
+        1,
+        "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+      ],
+      [
+        342,
+        0,
+        "    return FALSE;\n"
+      ],
+      [
+        416,
+        1,
+        "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+      ],
+      [
+        426,
+        0,
+        "    OS_TPanic(\"Native overlay %u has no registered image\", (u32)p_ovi->header.id);\n    return;\n"
+      ],
+      [
+        632,
+        1,
+        "    HG_OverlayImage *image = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+      ],
+      [
+        640,
+        0,
+        "    return FALSE;\n"
+      ],
+      [
+        681,
+        0,
+        "#if defined(SDK_PORT)\n            /*\n             * Registered native images are already mapped by dyld.\n             * Retain the original checked FS_UnloadOverlayImage path,\n             * but do not require absent retail-ROM overlay metadata.\n             */\n            if (target == MI_PROCESSOR_ARM9 && HG_GetOverlayImage(id)) {\n                FSOverlayInfo native_ovi = {0};\n                native_ovi.header.id = id;\n                native_ovi.target = target;\n                return FS_UnloadOverlayImage(&native_ovi);\n            }\n#endif\n"
+      ],
+      [
+        795,
+        1,
+        "\t\t#if defined(SDK_PORT)\n        if (target == MI_PROCESSOR_ARM9) {\n            hg_attached_ovt9 = (const uint8_t *)ptr;\n        } else {\n            hg_attached_ovt7 = (const uint8_t *)ptr;\n        }\n        pr->offset = 0;\n#else\n        pr->offset = (u32)ptr;\n#endif\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "fs-rom": {
+    "sha256": "5cf56bd12a39bc2fc1803a3fb3318971656d05a89a21ecd82965ed9ad99cc56b",
+    "output_sha256": "3ea1a98ad99285973f893be0d26da1c49812fd115a8bfb8b2f5f609b48772ea6",
+    "edits": [
+      [
+        24,
+        0,
+        "#if SDK_VERSION_MAJOR == 4 && defined(SDK_PORT) && ((defined(SDK_AARCH64) && defined(SDK_BUILD_MACOS)) || (defined(SDK_BUILD_WIN64) && defined(SDK_NATIVE_G3)))\n    /* Host pread completes directly. Keep CARD serialization and full-width\n     * buffers, but avoid a worker handoff and OS_SleepThread's 1 ms polling\n     * for every FAT entry, NARC header and resource read. The FS dispatcher\n     * also supports immediate completion of asynchronous file commands. */\n    (void)p_arc;\n    CARD_ReadRom(fsi_default_dma_no, (const void *)(uintptr_t)src, dst, len);\n    return CARD_IsPulledOut() ? FS_RESULT_ERROR : FS_RESULT_SUCCESS;\n#else\n"
+      ],
+      [
+        26,
+        0,
+        "#endif\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "g3x": {
+    "sha256": "6637cf033f59609c436f90f18fa85edd001f4ab06853f118f65b1d8f5e262a87",
+    "output_sha256": "6fcf4926ab73e35627dcbfca2478c4596be3947e80ca7108025e12c1cf1a30f0",
+    "edits": [
+      [
+        261,
+        1,
+        "\t/* These are distinct native C objects, not a contiguous DS port range.\n     * Publish packed and halfword views without overwriting adjacent globals. */\n#if defined(SDK_NATIVE_G3)\n    reg_G3X_EDGE_COLOR_0 = (u32)rgb_8[0] | ((u32)rgb_8[1] << 16);\n    reg_G3X_EDGE_COLOR_0_L = rgb_8[0];\n    reg_G3X_EDGE_COLOR_0_H = rgb_8[1];\n    reg_G3X_EDGE_COLOR_1 = (u32)rgb_8[2] | ((u32)rgb_8[3] << 16);\n    reg_G3X_EDGE_COLOR_1_L = rgb_8[2];\n    reg_G3X_EDGE_COLOR_1_H = rgb_8[3];\n    reg_G3X_EDGE_COLOR_2 = (u32)rgb_8[4] | ((u32)rgb_8[5] << 16);\n    reg_G3X_EDGE_COLOR_2_L = rgb_8[4];\n    reg_G3X_EDGE_COLOR_2_H = rgb_8[5];\n    reg_G3X_EDGE_COLOR_3 = (u32)rgb_8[6] | ((u32)rgb_8[7] << 16);\n    reg_G3X_EDGE_COLOR_3_L = rgb_8[6];\n    reg_G3X_EDGE_COLOR_3_H = rgb_8[7];\n#else\n    MI_CpuCopy16(rgb_8, (void *)REG_EDGE_COLOR_0_L_ADDR, 16);\n#endif\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "bg-char-address": {
+    "sha256": "b4cfbc683741275b2c1dd8c9ba5e4e8144d2e3b7c24232ecc34ba9ac3fd905b7",
+    "output_sha256": "9df1494531bcdf62d122dd2849782227051f7327ee9a9e1efb94c5bca927f623",
+    "edits": [
+      [
+        184,
+        4,
+        ""
+      ],
+      [
+        200,
+        3,
+        ""
+      ],
+      [
+        220,
+        3,
+        ""
+      ]
+    ],
+    "inputs": {}
+  },
+  "palette-transport": {
+    "sha256": "993553ef83d761a3f18eae7ebb1c438dad5f3e41bcac95b053349413669e86f4",
+    "output_sha256": "0606450eac8eda3f04a6e7f85cb65be95821d41561e1533b0875b11e0129baba",
+    "edits": [
+      [
+        503,
+        5,
+        "        sBGExtPlttLCDCOffset = 0x4000;\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "std-sprintf": {
+    "sha256": "865588aef02dce9766245bb321eb0db99e00c9a49750dcc12f77003eccd62a42",
+    "output_sha256": "227952fa9901de7493df85c34b79b8d44fef8d387f88ba083a14a4f0820844a5",
+    "edits": [
+      [
+        1,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        268,
+        2,
+        "                        if (*s == 'p')\n                            val = (uintptr_t)va_arg(vlist, void *);\n                        else if (flag & flag_h2)\n                            val = (u8)va_arg(vlist, int);\n"
+      ],
+      [
+        271,
+        1,
+        "                            val = (u16)va_arg(vlist, int);\n"
+      ],
+      [
+        273,
+        1,
+        "                            val = va_arg(vlist, unsigned long long);\n                        else if (flag & flag_l1)\n                            val = va_arg(vlist, unsigned long);\n"
+      ],
+      [
+        275,
+        1,
+        "                            val = va_arg(vlist, unsigned int);\n"
+      ],
+      [
+        290,
+        0,
+        "                        /* Darwin's promoted int occupies only the low word of\n                         * its variadic slot. Read each declared argument type\n                         * before extending it to the formatter's accumulator. */\n"
+      ],
+      [
+        291,
+        1,
+        "                            val = (s8)va_arg(vlist, int);\n"
+      ],
+      [
+        293,
+        1,
+        "                            val = (s16)va_arg(vlist, int);\n"
+      ],
+      [
+        295,
+        1,
+        "                            val = va_arg(vlist, long long);\n                        else if (flag & flag_l1)\n                            val = va_arg(vlist, long);\n"
+      ],
+      [
+        297,
+        2,
+        "                            val = va_arg(vlist, int);\n                        if ((s64)val < 0) {\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "g3-math": {
+    "sha256": "648ecdf5941d89d1ca259fa7ed0cbebef13e02fd02f2af9e1d9a1367d1f6a6ef",
+    "output_sha256": "199235a030789cf5b014468c71295a7e00d223dffbfcfa4d771ff1551a615b34",
+    "edits": [
+      [
+        106,
+        1,
+        "            /* A vertex on the plane is already retained by dc>=0. Re-emitting it as an intersection creates a duplicate. */\n            if((dp<0)!=(dc<0) && dp!=0 && dc!=0) {\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "g3-state": {
+    "sha256": "5772a97a3ec2626f26556cf3273e61213fea008324ed02b459b9b64210309f13",
+    "output_sha256": "d7a9e5096465c553eb887e75d2b018f69330f5da7f7176283937e2d1d37d06ba",
+    "edits": [
+      [
+        0,
+        0,
+        "#include \"graphics_memory.h\"\n#include <new>\n#include \"lighting_capture.h\"\n"
+      ],
+      [
+        24,
+        0,
+        "template<class T, HG_GraphicsArenaKind Kind> struct SharedAllocator {\n    using value_type=T;\n    template<class U> struct rebind { using other=SharedAllocator<U,Kind>; };\n    T *allocate(size_t n) {\n        if(n>SIZE_MAX/sizeof(T))throw std::bad_alloc();\n        void *p=HG_GraphicsAllocateArena(n*sizeof(T),Kind);\n        if(!p)throw std::bad_alloc();\n        return static_cast<T *>(p);\n    }\n    void deallocate(T *,size_t) { /* Process-lifetime arenas. No destructor dependency on Metal. */ }\n    bool operator==(const SharedAllocator &) const { return true; }\n    bool operator!=(const SharedAllocator &) const { return false; }\n};\n"
+      ],
+      [
+        31,
+        4,
+        "std::vector<G3NativeVertex,SharedAllocator<G3NativeVertex,HG_VERTEX_ARENA>> vertices;\nstd::vector<HG_G3Draw,SharedAllocator<HG_G3Draw,HG_DRAW_ARENA>> draws;\nstd::vector<G3NativeVertex,SharedAllocator<G3NativeVertex,HG_VERTEX_ARENA>> pending_vertices;\nstd::vector<HG_G3Draw,SharedAllocator<HG_G3Draw,HG_DRAW_ARENA>> pending_draws;\n"
+      ],
+      [
+        43,
+        0,
+        "}\nvoid ensure_geometry_storage()\n{\n    // SDK G3X_Init does not call G3Native_Reset. Reserve both sides before\n    // the first polygon or SWAP, including a clear-only frame. Subsequent\n    // reserve calls reuse these same four fixed-capacity arenas.\n    vertices.reserve(max_vertices*8); draws.reserve(max_polygons);\n    pending_vertices.reserve(max_vertices*8); pending_draws.reserve(max_polygons);\n"
+      ],
+      [
+        112,
+        0,
+        "    HG_LightingReset();\n    if(!HG_GraphicsFinishReads())fail(\"GPU frame handoff failed\");\n"
+      ],
+      [
+        123,
+        2,
+        "    vertices.clear(); draws.clear(); ensure_geometry_storage();\n"
+      ],
+      [
+        254,
+        0,
+        "    ensure_geometry_storage();\n"
+      ],
+      [
+        255,
+        0,
+        "    uint32_t lightSurface=0;\n    if(HG_LightingEnabled()) {\n        int32_t positions[4][4]={},uv[4][2]={},colors[4][3]={};\n        for(int i=0;i<count;++i) {\n            std::memcpy(positions[i],v[i].nums,16);\n            std::memcpy(uv[i],v[i].native_texcoord,8);\n            std::memcpy(colors[i],v[i].native_color,12);\n        }\n        lightSurface=HG_LightingCapture(&matrices[0],&lighting,positions,uv,colors,count,\n            polygon_attr,texture,palette,s_reg_G3X_DISP3DCNT);\n    }\n"
+      ],
+      [
+        264,
+        3,
+        "    /* Clipping may leave collinear leading vertices. For a convex GX polygon,\n     * use the first nonzero fan determinant for its surface orientation. */\n    __int128 area=0;\n    for(int i=1;i+1<n && !area;++i) {\n        const auto &a=clipped[0], &b=clipped[i], &c=clipped[i+1];\n        area=(__int128)a.position[0]*(__int128(b.position[1])*c.position[3]-__int128(c.position[1])*b.position[3])\n"
+      ],
+      [
+        269,
+        0,
+        "    }\n"
+      ],
+      [
+        276,
+        0,
+        "    // Tag only after the DS clipping/equality/accounting decisions.\n    for(int i=0;i<n;++i)clipped[i].reserved[1]=lightSurface;\n"
+      ],
+      [
+        279,
+        1,
+        "    else for(int i=1;i<n-1;++i) {\n        G3NativeVertex triangle[3]={clipped[0],clipped[i],clipped[i+1]};\n        // Opposite-vertex edge bits: only the original clipped perimeter,\n        // excluding the internal diagonals introduced by this triangle fan.\n        int edges=1|(i==n-2?2:0)|(i==1?4:0);\n        for(auto &vertex:triangle){vertex.reserved[0]=edges;vertices.push_back(vertex);}\n    }\n"
+      ],
+      [
+        320,
+        0,
+        "    ensure_geometry_storage();\n"
+      ],
+      [
+        321,
+        0,
+        "    HG_LightingSwap();\n"
+      ],
+      [
+        323,
+        0,
+        "    if(!HG_GraphicsWaitArena(vertices.data())||!HG_GraphicsWaitArena(draws.data()))fail(\"GPU arena handoff failed\");\n"
+      ],
+      [
+        332,
+        1,
+        "    HG_G3Registers *record=HG_G3BeginSharedRegisters();\n    if(!record)fail(\"GPU register frame unavailable\");\n    HG_G3Registers &regs=*record;regs={}; regs.clear_color=s_reg_G3X_CLEAR_COLOR; regs.clear_depth=s_reg_G3X_CLEAR_DEPTH;\n"
+      ],
+      [
+        358,
+        1,
+        "    std::sort(ordered.begin(),ordered.end(),[](const Ordered &a,const Ordered &b) {\n"
+      ],
+      [
+        360,
+        1,
+        "        if((swap_flags&1)&&a.translucent)return a.draw.first<b.draw.first;\n"
+      ],
+      [
+        362,
+        1,
+        "        if(a.min_y!=b.min_y)return a.min_y<b.min_y;\n        return a.draw.first<b.draw.first;\n"
+      ],
+      [
+        375,
+        1,
+        "    if(!HG_G3SubmitShared(pending_vertices.data(),pending_vertices.size(),pending_draws.data(),pending_draws.size(),s_HW_LCDC_VRAM,sizeof(s_HW_LCDC_VRAM),&regs))fail(\"Metal frame submission failed\");\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "g2-frame": {
+    "sha256": "62d49c9edbfdd81b32015de57413959a7e52a95047dcee8afac200bfe0dc6b12",
+    "output_sha256": "ce83a0d4939500815dfdff1856d37e73dcf4ae1536a27b4d95af1a4ed7bb2137",
+    "edits": [
+      [
+        0,
+        0,
+        "#include \"graphics_memory.h\"\n#include \"g2_metal.h\"\n#include <cstdlib>\n"
+      ],
+      [
+        30,
+        1,
+        "\n"
+      ],
+      [
+        50,
+        3,
+        "            u32 raw=OBJLine[sub][x];bool bitmap=(raw&0xc0000000u)==0xc0000000u;unsigned index=raw&255;\n            if(bitmap||index){u16 c=bitmap?(raw&32767):reinterpret_cast<u16 *>(sub?s_HW_DB_OBJ_PLTT:s_HW_OBJ_PLTT)[index];\n                u8 r,g,b;SIM_u16ToRGB(c,&r,&g,&b);G2SIM_PlotPixel(obj[sub][priority],r,g,b,x,y,sub);bool top=(s_reg_GX_POWCNT>>15)?!sub:sub;size_t pos=((383-y-(top?0:192))*256+x)*4;obj[sub][priority][pos+3]=bitmap?((raw>>24)&31):(raw&0x80000000u)?254:255;}\n"
+      ],
+      [
+        56,
+        53,
+        "\n"
+      ],
+      [
+        111,
+        1,
+        "static const u8 *compose_frame(bool present)\n"
+      ],
+      [
+        113,
+        0,
+        "    static const uint8_t *layers[18]={bg0tex,bg1tex,bg2tex,bg3tex,bg0stex,bg1stex,bg2stex,bg3stex,oam0Tex,oam1Tex,oam2Tex,oam3Tex,oam0sTex,oam1sTex,oam2sTex,oam3sTex,objWindowTex,objWindowsTex};\n    HG_G2Scanline *scanlines=HG_G2BeginFrame(layers);if(!scanlines)std::abort();\n"
+      ],
+      [
+        116,
+        1,
+        "\n"
+      ],
+      [
+        120,
+        0,
+        "        scanlines[y].power=s_reg_GX_POWCNT;\n        scanlines[y].engine[0]={s_reg_GX_DISPCNT,{s_reg_G2_BG0CNT,s_reg_G2_BG1CNT,s_reg_G2_BG2CNT,s_reg_G2_BG3CNT},s_reg_G2_BLDCNT,s_reg_G2_BLDALPHA,s_reg_G2_BLDY,s_reg_GX_MASTER_BRIGHT,s_reg_G2_WIN0H,s_reg_G2_WIN0V,s_reg_G2_WIN1H,s_reg_G2_WIN1V,s_reg_G2_WININ,s_reg_G2_WINOUT,*reinterpret_cast<u16 *>(s_HW_BG_PLTT),s_reg_G2_BG0OFS&511};\n        scanlines[y].engine[1]={s_reg_GXS_DB_DISPCNT,{s_reg_G2S_DB_BG0CNT,s_reg_G2S_DB_BG1CNT,s_reg_G2S_DB_BG2CNT,s_reg_G2S_DB_BG3CNT},s_reg_G2S_DB_BLDCNT,s_reg_G2S_DB_BLDALPHA,s_reg_G2S_DB_BLDY,s_reg_GXS_DB_MASTER_BRIGHT,s_reg_G2S_DB_WIN0H,s_reg_G2S_DB_WIN0V,s_reg_G2S_DB_WIN1H,s_reg_G2S_DB_WIN1V,s_reg_G2S_DB_WININ,s_reg_G2S_DB_WINOUT,*reinterpret_cast<u16 *>(s_HW_DB_BG_PLTT),s_reg_G2S_DB_BG0OFS&511};\n"
+      ],
+      [
+        121,
+        1,
+        "        if((s_reg_GX_DISPSTAT&16)&&(OS_GetIrqMask()&OS_IE_H_BLANK)){if(!HG_GraphicsFinishReads())std::abort();OS_IRQTable[1]();}\n"
+      ],
+      [
+        124,
+        1,
+        "    const uint8_t *pixels=HG_G2EndFrame(present);if(!pixels)std::abort();\n    return pixels;\n"
+      ],
+      [
+        126,
+        1,
+        "const u8 *G2Native_ComposeFrame(){return compose_frame(false); }\nvoid G2Native_RenderFrame(){(void)compose_frame(true);}\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "g2-reference": {
+    "sha256": "62d49c9edbfdd81b32015de57413959a7e52a95047dcee8afac200bfe0dc6b12",
+    "output_sha256": "f2dc0469663e4da8f3e0c959d96c3b545c763ede5d04e5ad412511318d78b0c4",
+    "edits": [
+      [
+        11,
+        1,
+        "#define LAYER(name) extern u8 name[4*256*384]\n"
+      ],
+      [
+        17,
+        4,
+        "extern u8 s_SIM_DBG_BGenable[4],s_SIM_DBG_BGSenable[4];\nextern u8 s_SIM_DBG_OAMenable,s_SIM_DBG_OAMSenable;\nextern u8 s_mosaicTable[16][256];\nextern u32 OBJLine[2][256];extern u8 OBJWindow[2][256];\n"
+      ],
+      [
+        22,
+        1,
+        "void HG_Reference_u16ToRGB(u16 in,u8 *r,u8 *g,u8 *b)\n"
+      ],
+      [
+        50,
+        3,
+        "            u32 raw=OBJLine[sub][x];bool bitmap=(raw&0xc0000000u)==0xc0000000u;unsigned index=raw&255;\n            if(bitmap||index){u16 c=bitmap?(raw&32767):reinterpret_cast<u16 *>(sub?s_HW_DB_OBJ_PLTT:s_HW_OBJ_PLTT)[index];\n                u8 r,g,b;HG_Reference_u16ToRGB(c,&r,&g,&b);G2SIM_PlotPixel(obj[sub][priority],r,g,b,x,y,sub);bool top=(s_reg_GX_POWCNT>>15)?!sub:sub;size_t pos=((383-y-(top?0:192))*256+x)*4;obj[sub][priority][pos+3]=bitmap?((raw>>24)&31):(raw&0x80000000u)?254:255;}\n"
+      ],
+      [
+        58,
+        1,
+        "    u8 back[3];HG_Reference_u16ToRGB(backdrop,back,back+1,back+2);\n"
+      ],
+      [
+        77,
+        1,
+        "        auto sprite=[&](int p){\n        const u8 *s=obj[sub][p]+offset;\n        if(!(mask&16)||!s[3])return;\n        bool semi=s[3]==254,bitmap=s[3]<=16;\n        int mode=(mask&32)?(blend>>6)&3:0;\n        float a=bitmap?s[3]/16.f:std::min(16,(int)(alpha&31))/16.f;\n        float b=bitmap?1-a:std::min(16,(int)((alpha>>8)&31))/16.f;\n        float f=std::min(16,(int)(bldy&31))/16.f;\n        for(int k=0;k<3;++k){\n            if((mask&32)&&(blend&(1<<(8+current)))&&(semi||bitmap||(mode==1&&(blend&16))))c[k]=std::min(255.f,s[k]*a+c[k]*b);\n            else if(!semi&&!bitmap&&mode==2&&(blend&16))c[k]=s[k]+(255-s[k])*f;\n            else if(!semi&&!bitmap&&mode==3&&(blend&16))c[k]=s[k]*(1-f);\n            else c[k]=s[k];\n        }\n        current=4;\n    };\n"
+      ],
+      [
+        84,
+        1,
+        "                if(!sub&&n==0&&(display&8)&&(display&256)){unsigned sx=(x+(s_reg_G2_BG0OFS&511))&511;static const u8 empty[4]={};s=sx<256?g3+(y*256+sx)*4:empty;}\n"
+      ],
+      [
+        89,
+        1,
+        "                    if(!sub&&n==0&&(display&8)){unsigned alpha5=(unsigned(s[3])*31+127)/255;a=(alpha5+1)/32.f;b=1-a;}\n"
+      ],
+      [
+        93,
+        1,
+        "                    // The DS 3D layer supplies straight RGB and five-bit alpha.\n"
+      ],
+      [
+        95,
+        1,
+        "                        c[k]=std::min(255.f,s[k]*a+c[k]*b);\n"
+      ],
+      [
+        111,
+        1,
+        "const u8 *HG_G2ComposeReference()\n"
+      ],
+      [
+        126,
+        1,
+        "void HG_G2RenderReference(){HG_RuntimePresent(HG_G2ComposeReference());}\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "palette-decoder": {
+    "sha256": "924a892399dab3bb10b7546ae2a23c98e45bc336e0d5efb827da23a71976466f",
+    "output_sha256": "be4f76be2984d28cbcf81cf1d57b0612aa3e34d4306dc8a786cff4567e418c49",
+    "edits": [
+      [
+        61,
+        1,
+        "static u16 *HG_GetBgExtPalette(BOOL isSub, u32 slot, u32 palette);\n"
+      ],
+      [
+        532,
+        10,
+        "        curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+      ],
+      [
+        569,
+        10,
+        "          curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+      ],
+      [
+        634,
+        1,
+        "          SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+      ],
+      [
+        731,
+        1,
+        "          SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+      ],
+      [
+        1271,
+        12,
+        "            curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+      ],
+      [
+        1303,
+        1,
+        "            SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+      ],
+      [
+        1785,
+        2,
+        ""
+      ],
+      [
+        1788,
+        8,
+        "    static u16 *HG_GetBgExtPalette(\n        BOOL isSub, u32 slot, u32 palette\n    ) {\n        const u32 offset = slot * 0x2000 + palette * 0x200;\n\n        if (slot >= 4 || palette >= 16)\n            return NULL;\n\n        if (isSub) {\n            if (s_SIM_GXSubBgExtPltt != GX_VRAM_SUB_BGEXTPLTT_0123_H)\n                return NULL;\n\n            return (u16 *)((uPtr)HW_LCDC_VRAM_H + offset);\n        }\n\n        switch (s_SIM_GXBgExtPltt) {\n        case GX_VRAM_BGEXTPLTT_0123_E:\n            return (u16 *)((uPtr)HW_LCDC_VRAM_E + offset);\n\n        case GX_VRAM_BGEXTPLTT_0123_FG:\n            if (slot < 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_F + offset);\n            return (u16 *)((uPtr)HW_LCDC_VRAM_G + offset - 0x4000);\n\n        case GX_VRAM_BGEXTPLTT_01_F:\n            if (slot < 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_F + offset);\n            return NULL;\n\n        case GX_VRAM_BGEXTPLTT_23_G:\n            if (slot >= 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_G + offset - 0x4000);\n            return NULL;\n\n        default:\n            return NULL;\n        }\n"
+      ],
+      [
+        1797,
+        18,
+        "    \n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "sim-frame": {
+    "sha256": "4eb24d5c05325671f1fea802b33ea3d9b9ad6777abe45c55347e832e104165ba",
+    "output_sha256": "5778e086958fad82dbf49bd2d1e49638320ecd96cc85fb6f2b0d95e5873cf287",
+    "edits": [
+      [
+        0,
+        0,
+        "#include \"graphics_memory.h\"\n"
+      ],
+      [
+        14,
+        0,
+        "static bool rendering_frame;\n"
+      ],
+      [
+        44,
+        2,
+        "    if (dispatching_vblank || rendering_frame || OS_GetCpsrIrq() || !next_vblank) return;\n    if (monotonic_nanoseconds() >= next_vblank) {\n        SIM_PreRenderVBlank();\n        SIM_Render(nullptr);\n        SIM_PostRenderVBlank();\n    }\n"
+      ],
+      [
+        58,
+        0,
+        "    if (rendering_frame) return arg;\n    rendering_frame = true;\n"
+      ],
+      [
+        69,
+        0,
+        "    else if(!HG_GraphicsFinishReads())std::abort();\n"
+      ],
+      [
+        71,
+        0,
+        "    rendering_frame = false;\n"
+      ]
+    ]
+  },
+  "sound-capture": {
+    "sha256": "f6dab0cb578fbd6890b545e27144482ba6338a7b51cee5b402f875535a3463b1",
+    "output_sha256": "4608c0395787318a441ee7569d0aea34ce56a412ce34536dccaf708fc1360e46",
+    "edits": [
+      [
+        9,
+        0,
+        "#include \"native_audio.h\"\n"
+      ],
+      [
+        141,
+        1,
+        "        if (!(HG_SoundBypassChannels & (1u << 1)))\n            PanOutput(ch1, &left, &right, 1);\n"
+      ],
+      [
+        143,
+        1,
+        "        if (!(HG_SoundBypassChannels & (1u << 3)))\n            PanOutput(ch3, &left, &right, 3);\n"
+      ],
+      [
+        150,
+        0,
+        "\n        HG_SoundCaptureAndRoute(512, ch1, ch3, &left, &right);\n"
+      ]
+    ]
+  }
+}

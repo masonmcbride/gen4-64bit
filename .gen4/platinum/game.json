@@ -1,6 +1,0 @@
-{
-  "implementation": "platinum",
-  "upstream": "pokeplatinum",
-  "defines": [],
-  "runtime_prefix": "PLATINUM"
-}

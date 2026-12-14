@@ -1,7 +1,0 @@
-{
-  "implementation": "heartgold",
-  "upstream": "pokeheartgold",
-  "defines": ["SOULSILVER", "ENGLISH"],
-  "runtime_prefix": "HEARTGOLD",
-  "status": "variant-configured; assets and full launcher not verified"
-}

@@ -1,1 +1,0 @@
-../../../../upstream/libntr/graphics/metal/lighting_capture.h

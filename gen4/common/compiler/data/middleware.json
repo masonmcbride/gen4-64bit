@@ -1,0 +1,258 @@
+{
+  "include/wifi_setup/wifi_setup_connection_screens.h": {
+    "sha256": "ac6a1f6f61e90db6df0b6adf8d12b2a0767329acb75d9b3ea2ffcccdf9c03af4",
+    "output_sha256": "7392b23c14a68cffe7065e1d9118868c309473c71dba10d17ea6494a076242ec",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        73,
+        2,
+        "    void *(*alloc)(uintptr_t heap, u32 size);\n    void (*free)(uintptr_t heap, void *ptr, int size);\n"
+      ],
+      [
+        174,
+        2,
+        "void *WifiSetupConnectionTest_Alloc(uintptr_t arg, u32 size);\nvoid WifiSetupConnectionTest_Free(uintptr_t arg, void *ptr, u32 size);\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/include/nitro/wm/wm_internal.h": {
+    "sha256": "d9385da7eac7429a1de49eb0de810d90e7a8a6d0c0a483a3e9a15df9b38b79b1",
+    "output_sha256": "9adf8b6bc09c89202783f896ae20677dee839d4631071b8704b642bcbb546b0b",
+    "edits": [
+      [
+        154,
+        1,
+        "\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/include/nnsys/g2d/g2d_CellTransferManager.h": {
+    "sha256": "1f3c64ed7b333d6b042874d9a886af07eee678c8eae5c5a15c5387a5c4a93203",
+    "output_sha256": "4d3db8bcc70b7c4f525ba5e860a2ef53d57b338647fbc261e8084df65e2337e9",
+    "edits": [
+      [
+        23,
+        1,
+        "int NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *pCellStateArray, u32 numCellState, VramTransferTaskRegisterFuncPtr pTaskRegisterFunc);\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/include/nnsys/snd_arc_internal.h": {
+    "sha256": "c0fab10caeded440a214fc44cd309be9a2175b059d3688bb16ed0fc0681cf21a",
+    "output_sha256": "ddcf43249b05ed1be36d376f4670257921f401686e4e515ffa507a4aadbdf7ff",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        83,
+        3,
+        "void InfoDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\nvoid FatDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\nvoid SymbolDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
+      ],
+      [
+        104,
+        2,
+        "    uintptr_t data1;\n    uintptr_t data2;\n"
+      ],
+      [
+        107,
+        1,
+        "} __attribute__((aligned(32))) SndHeapBlock;\n"
+      ],
+      [
+        157,
+        1,
+        "void *NNSi_SndArcLoadFile(u32 fileId, SndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2, NNSSndHeapHandle heap);\n"
+      ],
+      [
+        164,
+        5,
+        "void SeqDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\nvoid BankDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\nvoid WaveArcDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\nvoid WaveArcTableDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\n\n"
+      ],
+      [
+        171,
+        0,
+        "\n_Static_assert(sizeof(SndHeapBlock) % 32 == 0 && _Alignof(SndHeapBlock) == 32, \"Sound payload alignment\");\n_Static_assert(sizeof(((SndHeapBlock *)0)->data1) == sizeof(uintptr_t), \"Sound callback pointer width\");\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/include/nnsys/snd_arc_strm_internal.h": {
+    "sha256": "cac7d0abd2dd15262135ef36489f37701c5e8361f3893142e02e6e7dd9101f16",
+    "output_sha256": "5e122ff8953a8fbcdf5fda0a15ee1568deaa6ac2a4159031a55b17e8762ebf3f",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stdint.h>\n"
+      ],
+      [
+        10,
+        4,
+        "typedef SNDInstPos SndInstPos;\n"
+      ],
+      [
+        17,
+        7,
+        "typedef SNDInstData SndInstData;\n"
+      ],
+      [
+        28,
+        7,
+        "\n\n\n\n\n\n\n"
+      ],
+      [
+        39,
+        1,
+        "void SingleWaveDisposeCallback(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
+      ],
+      [
+        131,
+        0,
+        "\n_Static_assert(sizeof(SNDInstPos) == 8 && sizeof(SNDInstData) == 12, \"DS instrument data widths\");\n_Static_assert(__builtin_offsetof(SNDInstData, param.wave[0]) == 2 && __builtin_offsetof(SNDInstData, param.wave[1]) == 4, \"DS instrument wave fields\");\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/include/nnsys/snd_internal.h": {
+    "sha256": "4ea860cde36a50a652850002e93d5dfcef90e2757b2be3121ea089e1e48a12e2",
+    "output_sha256": "7f4fbcccdf3f8329866f8974f9425378a525da254ac397aeb31e93338dd6a632",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <stddef.h>\n#include <stdint.h>\n"
+      ],
+      [
+        12,
+        5,
+        "typedef PMSleepCallbackInfo PmSleepCallback;\n"
+      ],
+      [
+        18,
+        4,
+        ""
+      ],
+      [
+        23,
+        1,
+        ""
+      ],
+      [
+        25,
+        3,
+        "\n\n\n#define SND_DRIVER_INFO_SIZE sizeof(SNDDriverInfo)\ntypedef SNDDriverInfo SndDriverInfo;\n"
+      ],
+      [
+        33,
+        1,
+        "\n"
+      ],
+      [
+        38,
+        3,
+        "\n\n\n"
+      ],
+      [
+        42,
+        2,
+        "\n\n"
+      ],
+      [
+        48,
+        1,
+        "\n"
+      ],
+      [
+        54,
+        1,
+        "\n"
+      ],
+      [
+        56,
+        1,
+        "\n"
+      ],
+      [
+        58,
+        1,
+        "\n"
+      ],
+      [
+        88,
+        1,
+        "typedef void (*SndHeapDisposeCallback)(void *mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
+      ],
+      [
+        90,
+        1,
+        "void *NNS_SndHeapAlloc(NNSSndHeapHandle heap, u32 size, SndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2);\n"
+      ],
+      [
+        223,
+        1,
+        "} __attribute__((may_alias)) SndPlayerInfoU16View;\n"
+      ],
+      [
+        228,
+        1,
+        "} __attribute__((may_alias)) SndPlayerInfoU32View;\n"
+      ],
+      [
+        233,
+        1,
+        "} __attribute__((may_alias)) SndPlayerInfoU8View;\n"
+      ],
+      [
+        361,
+        0,
+        "\n#define gSndMainPreSleepCallback (gSndMainState.preSleep)\n\n#define gSndMainPostSleepCallback (gSndMainState.postSleep)\n\n#define gSndPlayerInfoNumPlaying ((SndPlayerInfoU16View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, playerList.numObjects)))\n\n#define gSndPlayerInfoPlayableSeqCount ((SndPlayerInfoU32View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, playableSeqCount)))\n\n#define gSndPlayerInfoAllocChBitFlag ((SndPlayerInfoU32View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, allocChBitFlag)))\n\n#define gSndPlayerInfoVolume ((SndPlayerInfoU8View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, volume)))\n\n#define gSndCaptureMsgQueue (gSndCaptureWork.msgQueue)\n\n#define gSndCaptureState (gSndCaptureWork.state)\n"
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/src/nitrocrypto_rc4.c": {
+    "sha256": "9ac53f05baa033fb757d7b454c71bdfa56e86ee83245647e7ee342bb056d10b3",
+    "output_sha256": "b80c1edb138690fe08a2e8926a5f78aaa02f61b58ea45956c597ad0d9dc88d14",
+    "edits": [
+      [
+        0,
+        40,
+        "#include \"library/nitrocrypto_rc4.h\"\n#include <stddef.h>\n_Static_assert(offsetof(CRYPTORC4Context, s) == 4 && sizeof(CRYPTORC4Context) == 260, \"RC4 ABI\");\nvoid CRYPTO_RC4Encrypt(void *context, const void *in, u32 length, void *out) {\n    CRYPTORC4Context *ctx = context;\n    const u8 *src = in; u8 *dst = out;\n    /* Original SUBS length,#1 / BMI skips the signed-negative count. */\n    if (length == 0 || length > 0x80000000U) return;\n    u8 i = (u8)(ctx->i + 1), j = ctx->j;\n    u8 a = ctx->s[i];\n    for (u32 n = 0; n < length; ++n) {\n        j = (u8)(j + a);\n        u8 b = ctx->s[j];\n        u8 value = src[n];\n        ctx->s[i] = b; ctx->s[j] = a;\n        u8 key = ctx->s[(u8)(a + b)];\n        i = (u8)(i + 1);\n        a = ctx->s[i]; /* original prefetch precedes the output store */\n        dst[n] = value ^ key;\n    }\n    ctx->i = (u8)(i - 1); ctx->j = j;\n"
+      ],
+      [
+        41,
+        1,
+        ""
+      ]
+    ],
+    "inputs": {}
+  },
+  "lib/src/nitrocrypto_rc4_fast.c": {
+    "sha256": "21c109973cd24847da150c828b013c28e261bbc9ecf6c8e660c89f35f6a115f2",
+    "output_sha256": "86aaa3dd889ffcb7c43f5ed614e6d149350c98d463ae980db7a647df6196ec80",
+    "edits": [
+      [
+        0,
+        0,
+        "#include <string.h>\n"
+      ],
+      [
+        7,
+        124,
+        "void CRYPTO_RC4FastEncrypt(void *context,const void *in,u32 length,void *out) {\nu8 *r0=context,*r3=out; const u8 *r1=in; u32 r2=length,r4=0,r5=0,r6=0,r7=0,r8=0,r9=0,lr=0;\nu32 x,y,z; int negative=0,zero=0,overflow=0;\n/* Native ABI preserves the original callee-save/return contract. */ /* stmdb sp!, {r4, r5, r6, r7, r8, r9, lr} */\nmemcpy(&r7,r0,4); /* ldr r7, [r0] */\nmemcpy(&r6,r0+4u,4); /* ldr r6, [r0, #4] */\nr0=r0+8u; /* add r0, r0, #8 */\nlr=0x1000000u; /* mov lr, #0x1000000 */\nr7=r7+lr; /* add r7, r7, lr */\nx=r2;y=8u;z=x-y;r2=z;zero=(z==0);negative=((int)z<0);overflow=(((x^y)&(x^z))>>31)!=0; /* subs r2, r2, #8 */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nif(negative)goto L020A07B4; /* bmi @L020A07B4 */\nL020A064C:\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nr6=r6+r9; /* add r6, r6, r9 */\nx=r2;y=8u;z=x-y;r2=z;zero=(z==0);negative=((int)z<0);overflow=(((x^y)&(x^z))>>31)!=0; /* subs r2, r2, #8 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nif(!negative)goto L020A064C; /* bpl @L020A064C */\nL020A07B4:\nx=r2;y=8u;z=x+y;r2=z;zero=(z==0);negative=((int)z<0);overflow=((~(x^y)&(x^z))>>31)!=0; /* adds r2, r2, #8 */\nif(zero || (negative!=overflow))goto L020A07F0; /* ble @L020A07F0 */\nL020A07BC:\nr6=r6+r9; /* add r6, r6, r9 */\nx=r2;y=1u;z=x-y;r2=z;zero=(z==0);negative=((int)z<0);overflow=(((x^y)&(x^z))>>31)!=0; /* subs r2, r2, #1 */\nmemcpy(&r8,r0+(r6 >> 22),4); /* ldr r8, [r0, r6, lsr #22] */\nr5=*((u8 *)(r1));r1+=1u; /* ldrb r5, [r1], #1 */\nmemcpy(r0+(r7 >> 22),&r8,4); /* str r8, [r0, r7, lsr #22] */\nmemcpy(r0+(r6 >> 22),&r9,4); /* str r9, [r0, r6, lsr #22] */\nr4=r9+r8; /* add r4, r9, r8 */\nr7=r7+lr; /* add r7, r7, lr */\nmemcpy(&r4,r0+(r4 >> 22),4); /* ldr r4, [r0, r4, lsr #22] */\nmemcpy(&r9,r0+(r7 >> 22),4); /* ldr r9, [r0, r7, lsr #22] */\nr5=r5^(r4 >> 24); /* eor r5, r5, r4, lsr #24 */\n*((u8 *)(r3))=r5;r3+=1u; /* strb r5, [r3], #1 */\nif(!zero && (negative==overflow))goto L020A07BC; /* bgt @L020A07BC */\nL020A07F0:\nr7=r7-lr; /* sub r7, r7, lr */\nr7=r7&0xff000000u; /* and r7, r7, #0xff000000 */\nmemcpy(r0-4,&r6,4); /* str r6, [r0, #-4] */\nmemcpy(r0-8,&r7,4); /* str r7, [r0, #-8] */\nreturn; /* ldmia sp!, {r4, r5, r6, r7, r8, r9, pc} */\n"
+      ]
+    ],
+    "inputs": {}
+  }
+}
