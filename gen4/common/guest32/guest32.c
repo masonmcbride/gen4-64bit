@@ -1,6 +1,5 @@
 /* Native arena allocator; offsets never contain native pointer bits. MIT */
 #include "guest32.h"
-#include "guest32_device.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,8 +11,32 @@
 typedef DWORD G32_ThreadID;
 static G32_ThreadID execution_thread(void) { return GetCurrentThreadId(); }
 static int same_thread(G32_ThreadID a,G32_ThreadID b) { return a==b; }
-int Gen4_AllocateGuestMemory(void **result, size_t alignment, size_t size);
-void Gen4_ReleaseGuestMemory(void *pages);
+
+/* DS offsets are 32-bit. Use high pages for guest memory so a truncated
+ * native pointer can never look like a valid offset, even on low Win32 heaps. */
+int Gen4_AllocateGuestMemory(void **result, size_t alignment, size_t size)
+{
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    *result = NULL;
+    if (!size || !alignment || info.dwAllocationGranularity % alignment)
+        return EINVAL;
+
+    void *pages = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE);
+    if (!pages) return ENOMEM;
+    if ((uintptr_t)pages <= UINT32_MAX) {
+        VirtualFree(pages, 0, MEM_RELEASE);
+        return ENOMEM;
+    }
+    *result = pages;
+    return 0;
+}
+
+void Gen4_ReleaseGuestMemory(void *pages)
+{
+    if (!VirtualFree(pages, 0, MEM_RELEASE)) abort();
+}
+
 #define allocate_aligned Gen4_AllocateGuestMemory
 #define release_aligned Gen4_ReleaseGuestMemory
 #else
@@ -163,8 +186,7 @@ void *g32_create(uint32_t capacity, uint32_t static_end) {
     return a;
 }
 void *g32_create_ds(uint32_t static_end) {
-    if (static_end < G32_MAIN_RAM_BASE ||
-        static_end > G32_MAIN_RAM_BASE + G32_MAIN_RAM_SIZE) fail("DS static extent");
+    if (!g32_valid_ds_static_end(static_end)) fail("DS static extent");
     Arena *a = calloc(1, sizeof *a);
     if (!a) return NULL;
     void *storage = NULL;
@@ -176,12 +198,10 @@ void *g32_create_ds(uint32_t static_end) {
     a->data = storage; a->base = G32_MAIN_RAM_BASE;
     a->capacity = G32_MAIN_RAM_SIZE;
     a->static_end = a->cursor = static_end - a->base;
-    /* DS system RAM: physical upper 4 KiB reserved from guest stack. */
-    if(a->static_end>a->capacity-4096)fail("DS system RAM overlaps static image");
-    a->stack=a->capacity-4096;
+    a->stack = G32_SYSTEM_RAM_BASE - a->base;
     a->stack_floor=a->static_end+(a->stack-a->static_end)*3/4;
     ASAN_POISON_MEMORY_REGION(a->data+a->static_end,a->capacity-a->static_end);
-    ASAN_UNPOISON_MEMORY_REGION(a->data+a->stack,4096);
+    ASAN_UNPOISON_MEMORY_REGION(a->data+a->stack,G32_SYSTEM_RAM_SIZE);
     return a;
 }
 void g32_destroy(void *ram) {
@@ -259,6 +279,25 @@ static Allocation *find(Arena *a, uint32_t offset, uint32_t bytes, int dead_ok) 
             (uint64_t)offset + bytes <= (uint64_t)p->offset + p->size) return p;
     return NULL;
 }
+static void *ram_word(void *ram, uint32_t address, uint32_t width, int aligned)
+{
+    if (width != 2 && width != 4) fail("invalid RAM word size");
+    if (aligned && (address & (width - 1))) fail("unaligned original memory instruction");
+    return g32_resolve(ram, address, width, 0);
+}
+
+uint32_t g32_load_ram(void *ram, uint32_t address, uint32_t width, int aligned)
+{
+    uint32_t value = 0;
+    memcpy(&value, ram_word(ram, address, width, aligned), width);
+    return value;
+}
+
+void g32_store_ram(void *ram, uint32_t address, uint32_t value, uint32_t width, int aligned)
+{
+    memcpy(ram_word(ram, address, width, aligned), &value, width);
+}
+
 void *g32_resolve(void *ram, uint32_t offset, uint32_t bytes, uint32_t nullable) {
     Arena *a = arena(ram);
     if(a->device.poll)a->device.poll(a->device.context,ram);
@@ -275,14 +314,14 @@ void *g32_resolve(void *ram, uint32_t offset, uint32_t bytes, uint32_t nullable)
         return p;
     }
 
-    /* Original DS system-memory mirror, same physical bytes. */
-
-    if(a->base==G32_MAIN_RAM_BASE && offset>=0x027ff000u &&
-       (uint64_t)offset+bytes<=UINT64_C(0x02800000))
-        offset-=0x00400000u;
-    if(a->base==G32_MAIN_RAM_BASE && offset>=0x023ff000u &&
-       (uint64_t)offset+bytes<=UINT64_C(0x02400000))
-        return a->data+(offset-a->base);
+    /* The high system-memory mirror maps the same physical page. */
+    if (a->base == G32_MAIN_RAM_BASE && offset >= G32_SYSTEM_RAM_BASE) {
+        uint32_t pos = offset - G32_SYSTEM_RAM_BASE;
+        if (pos >= G32_MAIN_RAM_SIZE)
+            pos -= G32_MAIN_RAM_SIZE;
+        if ((uint64_t)pos + bytes <= G32_SYSTEM_RAM_SIZE)
+            return a->data + (G32_SYSTEM_RAM_BASE - a->base) + pos;
+    }
     for(size_t i=0;i<a->typed_count;i++){
         G32_TypedRange *r=&a->typed[i];uint64_t end=(uint64_t)offset+bytes;
         if(offset>=r->guest_address && end<=(uint64_t)r->guest_address+r->guest_size){
@@ -462,7 +501,7 @@ void g32_bad_code(void *ram,uint32_t address){
 void *g32_memory_span(void *ram,uint32_t offset,uint32_t bytes){return bytes?g32_resolve(ram,offset,bytes,0):NULL;}
 /* Compiled execution state is switched independently of shared DS RAM. */
 void g32_execution_save(void *ram,void **frame,uint32_t *stack,uint32_t *floor){Arena *a=arena(ram);*frame=a->frame;*stack=a->stack;*floor=a->stack_floor;}
-void g32_execution_load(void *ram,void *frame,uint32_t stack,uint32_t floor){Arena *a=arena(ram);if(floor>=stack)fail("execution stack bounds");if(stack>(a->base==G32_MAIN_RAM_BASE?a->capacity-4096:a->capacity))stack_bytes(a,floor,stack-floor);a->frame=frame;a->stack=stack;a->stack_floor=floor;}
+void g32_execution_load(void *ram,void *frame,uint32_t stack,uint32_t floor){Arena *a=arena(ram);if(floor>=stack)fail("execution stack bounds");if(stack>(a->base==G32_MAIN_RAM_BASE?a->capacity-G32_SYSTEM_RAM_SIZE:a->capacity))stack_bytes(a,floor,stack-floor);a->frame=frame;a->stack=stack;a->stack_floor=floor;}
 void g32_execution_discard(void *ram){Arena *a=arena(ram);while(a->frame)g32_frame_leave(ram,a->frame);}
 uint32_t *g32_cpsr(void *ram){return &arena(ram)->cpsr;}
 unsigned char *g32_cp_state(void *ram){return arena(ram)->cp_state;}

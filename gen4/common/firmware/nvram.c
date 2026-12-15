@@ -1,22 +1,6 @@
 /* Host SPI firmware service for original NitroDWC. */
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include "../runtime/windows/file.h"
-#else
-#define _POSIX_C_SOURCE 200809L
-#ifndef _DARWIN_C_SOURCE
-#define _DARWIN_C_SOURCE 1
-#endif
-#include <fcntl.h>
-#include <pthread.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-#ifdef HG_NVRAM_UNIT_TEST
-#include "test_nvram_nitro.h"
-#else
-#include <nitro.h>
-#endif
+#include "../runtime/image_file.h"
+#include <nitro/pxi/common/fifo.h>
 #include "nvram.h"
 #include <stdint.h>
 #include <errno.h>
@@ -26,65 +10,24 @@
 
 #define FLASH_SIZE 0x40000u
 #define BIND_CAP 32
-static uint32_t flash_size;
 static int wel;
 static uint16_t words[16];
 static unsigned expected, bad, active;
 static struct {uint32_t id, bytes; void *ptr;} binds[BIND_CAP];
 static uint32_t serial;
 
-#ifdef _WIN32
-static HANDLE flash_file = INVALID_HANDLE_VALUE;
-static SRWLOCK flash_io_lock = SRWLOCK_INIT;
-static SRWLOCK lock = SRWLOCK_INIT;
-static int is_open(void) { return flash_file != INVALID_HANDLE_VALUE; }
-static void acquire(void) { AcquireSRWLockExclusive(&lock); }
-static void release(void) { ReleaseSRWLockExclusive(&lock); }
-static void close_flash(void) {
-    CloseHandle(flash_file);
-    flash_file = INVALID_HANDLE_VALUE;
-}
+static HGImageFile flash;
+static HGFileLock transaction_lock = HG_FILE_LOCK;
+static HGFileLock io_lock = HG_FILE_LOCK;
 
-static int io(uint32_t pos, void *ptr, uint32_t bytes, int writing)
-{
-    AcquireSRWLockExclusive(&flash_io_lock);
-    int ok = HG_WindowsTransfer(flash_file, pos, ptr, bytes, writing);
-    if (ok && writing && !FlushFileBuffers(flash_file))
-        ok = HG_WindowsFileError();
-    ReleaseSRWLockExclusive(&flash_io_lock);
-    return ok;
-}
-#else
-static int flash_fd = -1;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int is_open(void) { return flash_fd >= 0; }
-static void acquire(void) { pthread_mutex_lock(&lock); }
-static void release(void) { pthread_mutex_unlock(&lock); }
-static void close_flash(void) {
-    close(flash_fd);
-    flash_fd = -1;
-}
+static void acquire(void) { HG_FileAcquire(&transaction_lock); }
+static void release(void) { HG_FileRelease(&transaction_lock); }
 
 static int io(uint32_t pos, void *ptr, uint32_t bytes, int writing) {
-    uint32_t done = 0;
-    while (done < bytes) {
-        ssize_t n = writing ? pwrite(flash_fd, (char *)ptr+done, bytes-done, pos+done)
-                            : pread(flash_fd, (char *)ptr+done, bytes-done, pos+done);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return 0;
-        done += (uint32_t)n;
-    }
-    return 1;
-}
-#endif
-
-static int write_page(uint32_t pos, void *ptr, uint32_t bytes) {
-    if (!io(pos, ptr, bytes, 1)) return 0;
-#ifdef _WIN32
-    return 1;  /* io flushes the file under the Win32 transfer lock. */
-#else
-    return fsync(flash_fd) == 0;
-#endif
+    HG_FileAcquire(&io_lock);
+    int ok = HG_ImageTransfer(&flash, pos, ptr, bytes, writing ? HG_WRITE : HG_READ);
+    HG_FileRelease(&io_lock);
+    return ok;
 }
 
 static _Thread_local uint32_t transaction_owner;
@@ -109,17 +52,17 @@ void HG_NVRAM_Reset(void) {
 }
 
 static int span(uint32_t pos, uint32_t bytes) {
-    return bytes && pos <= flash_size && bytes <= flash_size-pos;
+    return bytes && pos <= flash.size && bytes <= flash.size-pos;
 }
 int HG_NVRAM_ReadBytes(uint32_t address,void *out,uint32_t bytes){
-    if(!out||!is_open()||!span(address,bytes))return 0;
+    if(!out||!flash.initialized||!span(address,bytes))return 0;
     if(!transaction_owner)acquire();
     int result=io(address,out,bytes,0);
     if(!transaction_owner)release();
     return result;
 }
 uint32_t HG_NVRAM_BindBuffer(void *p, uint32_t bytes) {
-    if (!is_open() || !p || !bytes) return 0;
+    if (!flash.initialized || !p || !bytes) return 0;
     uint32_t id = 0;
     acquire();
     for (unsigned i=0;i<BIND_CAP;i++) if (!binds[i].ptr && serial < 0x0fffffffu) {
@@ -172,7 +115,7 @@ static uint8_t execute(uint8_t command, unsigned count) {
         if(!wel)return 3;
         wel=0;
         if(size > 256-(addr&255))size=256-(addr&255);
-        return write_page(addr, ptr, size) ? 0:3;
+        return io(addr, ptr, size, 1) ? 0:3;
     default: return 1; // do not invent unsupported firmware operations
     }
 }
@@ -194,85 +137,22 @@ static void on_nvram(PXIFifoTag tag, uPtr raw, BOOL err) {
 
 int HG_NVRAM_Initialize(const char *path)
 {
-    if (is_open() || !path || !*path) {
-        errno = EINVAL;
-        return 0;
-    }
-#ifdef _WIN32
-    wchar_t *name = HG_WindowsPath(path);
-    if (!name)
-        return 0;
-    DWORD flags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT;
-    HANDLE file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
-                              NULL, CREATE_NEW, flags, NULL);
-    int created = file != INVALID_HANDLE_VALUE;
-    if (!created && (GetLastError() == ERROR_FILE_EXISTS || GetLastError() == ERROR_ALREADY_EXISTS))
-        file = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
-                           NULL, OPEN_EXISTING, flags, NULL);
-    if (file == INVALID_HANDLE_VALUE) {
-        free(name);
-        return HG_WindowsFileError();
-    }
-    flash_file = file;
-    FILE_ATTRIBUTE_TAG_INFO attributes;
-    if (GetFileType(file) != FILE_TYPE_DISK ||
-        !GetFileInformationByHandleEx(file, FileAttributeTagInfo, &attributes, sizeof attributes) ||
-        (attributes.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
-        goto fail;
-#else
-    int fd = open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_EXCL, 0600);
-    int created = fd >= 0;
-    if (!created && errno == EEXIST)
-        fd = open(path, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return 0;
-    flash_fd = fd;
-#endif
-    if (created) {
-        uint8_t blank[4096];
-        memset(blank, 0xff, sizeof blank);
-        for (uint32_t i = 0; i < FLASH_SIZE; i += sizeof blank)
-            if (!io(i, blank, sizeof blank, 1))
-                goto fail;
+    if (!HG_ImageOpen(&flash, path, HG_IMAGE_FIRMWARE, FLASH_SIZE)) return 0;
+    if (flash.created) {
         uint8_t location[2] = {0xc0, 0x7f}; /* 0x3fe00 / 8; DWC pages start at 0x3fa00. */
-        if (!write_page(0x20, location, sizeof location))
-            goto fail;
+        if (!io(0x20, location, sizeof location, 1)) goto fail;
     }
-#ifdef _WIN32
-    LARGE_INTEGER size;
-    if (!GetFileSizeEx(file, &size)) goto fail;
-    int64_t length = size.QuadPart;
-#else
-    struct stat st;
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) goto fail;
-    int64_t length = st.st_size;
-#endif
-    if (length != FLASH_SIZE && length != 2 * FLASH_SIZE) goto fail;
-    flash_size = (uint32_t)length;
     PXI_SetFifoRecvCallback7(PXI_FIFO_TAG_NVRAM, on_nvram);
-    if (!PXI_IsCallbackReady(PXI_FIFO_TAG_NVRAM, PXI_PROC_ARM7)) {
-        PXI_SetFifoRecvCallback7(PXI_FIFO_TAG_NVRAM, NULL);
-        goto fail;
-    }
-#ifdef _WIN32
-    free(name);
-#endif
-    return 1;
+    if (PXI_IsCallbackReady(PXI_FIFO_TAG_NVRAM, PXI_PROC_ARM7)) return 1;
+    PXI_SetFifoRecvCallback7(PXI_FIFO_TAG_NVRAM, NULL);
 fail:
-    close_flash();
-    flash_size = 0;
-#ifdef _WIN32
-    if (created) DeleteFileW(name);
-    free(name);
-#else
-    if (created) unlink(path);
-#endif
+    HG_ImageRollback(&flash, path);
     return 0;
 }
 
 void HG_NVRAM_Shutdown(void)
 {
-    if (!is_open()) return;
+    if (!flash.initialized) return;
     PXI_SetFifoRecvCallback7(PXI_FIFO_TAG_NVRAM, NULL);
-    close_flash();
-    flash_size = 0;
+    HG_ImageClose(&flash);
 }

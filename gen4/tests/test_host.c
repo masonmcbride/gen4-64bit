@@ -49,6 +49,11 @@ static uint32_t self_cancel(uint32_t interval, void *arg)
 
 int main(void)
 {
+    HG_Semaphore *full = HG_CreateSemaphore(UINT32_MAX);
+    CHECK(full && HG_SemPost(full) == -1);
+    CHECK(HG_SemWaitTimeout(full, 0) == 0 && HG_SemPost(full) == 0);
+    HG_DestroySemaphore(full);
+
     struct Worker work = { .mutex = HG_CreateMutex(), .entered = HG_CreateSemaphore(0) };
     CHECK(work.mutex && work.entered);
     CHECK(HG_LockMutex(work.mutex) == 0);

@@ -4,8 +4,12 @@
 #include <nnsys/g2d_canvas_internal.h>
 #include <nnsys/g3d/binres/res_struct.h>
 #include <nnsys/g3d/binres/res_struct_accessor.h>
+#include <nnsys/g3d_util_internal.h>
+#include <nnsys/g3d_internal.h>
+#include <nnsys/g3d/model.h>
+#include <nnsys/g3d/binres/res_struct_accessor_inline.h>
 #include "g2d/resource_native.h"
-#include "g2d/resource_decode.h"
+#undef assert
 #define assert(x) do { if (!(x)) { fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x); abort(); } } while (0)
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,16 +39,26 @@ static void BG_LoadCharTilesData(void *bg,int layer,const void *pixels,size_t si
 }
 static void SysTask_Destroy(SysTask *t){assert(t);destroyed++;}
 #include "wild_vblank.inc"
-static unsigned char *readfile(const char *path,size_t *size){
-    FILE *f=fopen(path,"rb");assert(f);assert(!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>=16);rewind(f);
-    unsigned char *p=malloc(n);assert(p && (uintptr_t)p>UINT32_MAX);assert(fread(p,1,n,f)==(size_t)n);fclose(f);*size=n;return p;
+static unsigned char *readfile(const char *path, size_t *size) {
+    FILE *file = fopen(path, "rb");
+    assert(file && !fseek(file, 0, SEEK_END));
+    long n = ftell(file);
+    assert(n >= 16);
+    rewind(file);
+    unsigned char *data = malloc(n);
+    assert(data && (uintptr_t)data > UINT32_MAX);
+    assert(fread(data, 1, n, file) == (size_t)n);
+    assert(fclose(file) == 0);
+    *size = (size_t)n;
+    return data;
 }
+
 static void inside(const void *p,const void *file,size_t size,size_t bytes){assert((uintptr_t)p>UINT32_MAX);assert((uintptr_t)p>=(uintptr_t)file);size_t offset=(uintptr_t)p-(uintptr_t)file;assert(offset<=size && bytes<=size-offset);}
 static void *check(unsigned char *file,size_t size){
     void *out=NULL;size_t n=0;const unsigned char *b;
     if(!memcmp(file,"RGCN",4)){
         NNSG2dCharacterData *c,*again;assert(NNS_G2dGetUnpackedBGCharacterData(file,&c));assert(NNS_G2dGetUnpackedCharacterData(file,&again)&&c==again);
-        b=hg_g2d_block(file,size,"RGCN","RAHC",&n);assert(b);assert(c->pRawData==b+hg_nclr_u32(b+20));assert(c->szByte==hg_nclr_u32(b+16));inside(c->pRawData,file,size,c->szByte);NNS_G2dUnpackNCG(c);out=c;
+        b=hg_g2d_block(file,size,"RGCN","RAHC",&n);assert(b);assert(c->pRawData==b+HG_ReadLE32(b+20));assert(c->szByte==HG_ReadLE32(b+16));inside(c->pRawData,file,size,c->szByte);NNS_G2dUnpackNCG(c);out=c;
     }else if(!memcmp(file,"RLCN",4)){
         NNSG2dPaletteData *c;assert(NNS_G2dGetUnpackedPaletteData(file,&c));HG_NCLR_View w;assert(hg_nclr_decode(file,size,&w));assert(c->pRawData==w.colors&&c->szByte==w.size);inside(c->pRawData,file,size,c->szByte);NNS_G2dUnpackNCL(c);out=c;
         NNSG2dPaletteCompressInfo *pc;if(NNS_G2dGetUnpackedPaletteCompressInfo(file,&pc)){inside(pc->pPlttIdxTbl,file,size,pc->numPalette*2);NNSi_G2dUnpackNCLCmpInfo(pc);}
@@ -60,16 +74,16 @@ static void *check(unsigned char *file,size_t size){
         NNS_G2dUnpackNAN(c);out=c;
     }else if(!memcmp(file,"BTX0",4)||!memcmp(file,"BMD0",4)){
         NNSG3dResTex *tex=NNS_G3dGetTex((void *)file);if(tex){inside(tex,file,size,sizeof(*tex));
-            unsigned block=!memcmp(file,"BTX0",4)?0:1;assert((u8 *)tex==file+hg_nclr_u32(file+hg_nclr_u16(file+12)+block*4));
+            unsigned block=!memcmp(file,"BTX0",4)?0:1;assert((u8 *)tex==file+HG_ReadLE32(file+HG_ReadLE16(file+12)+block*4));
             inside((u8 *)tex+tex->texInfo.ofsTex,file,size,tex->texInfo.sizeTex*8);
             inside((u8 *)tex+tex->tex4x4Info.ofsTex,file,size,tex->tex4x4Info.sizeTex*8);
             inside((u8 *)tex+tex->plttInfo.ofsPlttData,file,size,tex->plttInfo.sizePltt*8);
         }
         if(!memcmp(file,"BMD0",4))inside(NNS_G3dGetMdlSet((void *)file),file,size,8);
     }else {
-        const u8 *block=file+hg_nclr_u32(file+hg_nclr_u16(file+12));inside(block,file,size,20);
-        const u8 *dict=block+8,*entries=dict+hg_nclr_u16(dict+6);unsigned stride=hg_nclr_u16(entries);
-        for(unsigned i=0;i<dict[1];i++){void *a=NNS_G3dGetAnmByIdx(file,i);assert(a==block+hg_nclr_u32(entries+4+i*stride));inside(a,file,size,8);}
+        const u8 *block=file+HG_ReadLE32(file+HG_ReadLE16(file+12));inside(block,file,size,20);
+        const u8 *dict=block+8,*entries=dict+HG_ReadLE16(dict+6);unsigned stride=HG_ReadLE16(entries);
+        for(unsigned i=0;i<dict[1];i++){void *a=NNS_G3dGetAnmByIdx(file,i);assert(a==block+HG_ReadLE32(entries+4+i*stride));inside(a,file,size,8);}
         assert(!NNS_G3dGetAnmByIdx(file,dict[1]));
     }
     return out;
@@ -79,6 +93,26 @@ static void put16(u8 *p,unsigned v){p[0]=v;p[1]=v>>8;}
 static void put32(u8 *p,unsigned v){put16(p,v);put16(p+2,v>>16);}
 static void header(u8 *p,const char *magic,unsigned size,unsigned blocks){memcpy(p,magic,4);put16(p+4,0xfeff);put16(p+6,0x100);put32(p+8,size);put16(p+12,16);put16(p+14,blocks);}
 static void constructed(void){
+    // Complete battle tiles with the position trailer omitted by the archive.
+    const size_t bytes = 0x10030;
+    u8 *bg = calloc(1, bytes);
+    assert(bg);
+    header(bg, "RGCN", bytes+16, 2);
+    put16(bg+6, 0x101);
+    memcpy(bg+16, "RAHC", 4);
+    put32(bg+20, bytes-16);
+    put16(bg+24, 32); put16(bg+26, 32); put32(bg+28, 4);
+    put32(bg+40, 65536); put32(bg+44, 24);
+    HG_ResourceTrack(bg, bytes, 99);
+    assert(HG_ResourceFileSize(bg) == bytes);
+    check(bg, bytes);
+    HG_ResourceResize(bg, bytes);
+    HG_ResourceRelease(bg);
+    HG_NCGR_View tiles;
+    assert(!hg_ncgr_decode(bg, bytes-1, &tiles));
+    put32(bg+40, 65537);
+    assert(!hg_ncgr_decode(bg, bytes, &tiles));
+    free(bg);
     /* No NMCR/NFTR exists in this cartridge. Exercise the documented wire ABI. */
     u8 *m=calloc(1,108);assert(m&&(uintptr_t)m>UINT32_MAX);header(m,"RCMN",108,1);memcpy(m+16,"KBCM",4);put32(m+20,92);u8 *b=m+24;
     put16(b,2);put32(b+4,20);put32(b+8,36);put32(b+16,52);
@@ -91,7 +125,67 @@ static void constructed(void){
     memcpy(f+80,"PAMC",4);put32(f+84,24);put16(f+88,65);put16(f+90,65);put16(f+100,7);
     u8 copy[104];memcpy(copy,f,104);HG_ResourceTrack(f,112,99);G2dFontInfo *font,*repeat;assert(NNSi_G2dGetUnpackedFont(f,&font));assert(font->pGlyph!=(void *)(f+52));assert(font->pWidth->widthTable[0].glyphWidth==2);assert(font->pMap->mapInfo[0]==7);assert(NNSi_G2dGetUnpackedFont(f,&repeat)&&font==repeat);assert(!memcmp(f,copy,104));HG_ResourceResize(f,104);HG_ResourceReleaseHeap(99);free(f);assert(!HG_ResourceViewCount());
 }
-int main(int argc,char **argv){
+static unsigned large;
+static void materials(void *file,size_t size)
+{
+    NNSG3dResMdlSet *set=NNS_G3dGetMdlSet(file);assert(set && set->dict.numEntry);
+    unsigned char *expected=malloc(size);assert(expected);
+    for(unsigned m=0;m<set->dict.numEntry;++m) {
+        NNSG3dResMdl *model=NNS_G3dGetMdlByIdx(set,m);assert(model && model->info.numMat);
+        G3dResMat *mat=(void *)((u8 *)model+model->ofsMat);
+        for(unsigned alpha=0;alpha<=31;alpha+=1) {
+            memcpy(expected,file,size);
+            for(unsigned i=0;i<model->info.numMat;++i) {
+                const u32 *offset=NNS_G3dGetResDataByIdx(&mat->dict,i);assert(offset);
+                G3dResMatData *data=(void *)((u8 *)mat+*offset);
+                assert((uintptr_t)data>UINT32_MAX);
+                size_t at=(u8 *)&data->prmPolygonAttr-(u8 *)file;
+                assert(at+sizeof(u32)<=size);
+                u32 value=data->prmPolygonAttr;
+                value=(value & ~REG_G3_POLYGON_ATTR_ALPHA_MASK) | (alpha<<REG_G3_POLYGON_ATTR_ALPHA_SHIFT);
+                memcpy(expected+at,&value,sizeof value);
+            }
+            NNS_G3dMdlSetMdlAlphaAll(model,alpha);
+            assert(!memcmp(file,expected,size));
+        }
+    }
+    free(expected);
+}
+static void dictionary(const NNSG3dResDict *dict)
+{
+    assert((uintptr_t)dict>UINT32_MAX);
+    const NNSG3dResDictEntryHeader *entries=(void *)((const u8 *)dict+dict->ofsEntry);
+    const NNSG3dResName *names=(void *)((const u8 *)entries+entries->ofsName);
+    large+=dict->numEntry>=16;
+    for(unsigned i=0;i<dict->numEntry;++i) {
+        assert(NNS_G3dGetResDataByName(dict,names+i)==entries->data+entries->sizeUnit*i);
+        assert(NNS_G3dGetResDictIdxByName(dict,names+i)==(int)i);
+    }
+    NNSG3dResName absent;memset(&absent,255,sizeof absent);
+    assert(NNS_G3dGetResDataByName(dict,&absent)==NULL);
+    assert(NNS_G3dGetResDictIdxByName(dict,&absent)==-1);
+}
+static void intro_models(int count, char **paths)
+{
+    assert(count == 3);
+    for (int i = 0; i < count; ++i) {
+        size_t size;
+        void *data = readfile(paths[i], &size);
+        NNSG3dResTex *tex=NNS_G3dGetTex(data);assert(tex);
+        dictionary(&tex->dict);
+        dictionary((void *)((u8 *)tex+tex->plttInfo.ofsDict));
+        materials(data, size);
+        free(data);
+    }
+    assert(large>0);
+    puts("PASS all real Scene 3 texture/palette names and misses through original Patricia traversal above 4GiB");
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 2 && !strcmp(argv[1], "--models")) {
+        intro_models(argc - 2, argv + 2);
+        return 0;
+    }
     constructed();assert(argc==2);DIR *dir=opendir(argv[1]);assert(dir);struct dirent *ent;void *wild[2]={0};
     while((ent=readdir(dir))){if(!strstr(ent->d_name,".bin"))continue;char path[4096];snprintf(path,sizeof path,"%s/%s",argv[1],ent->d_name);size_t size;unsigned char *file=readfile(path,&size);unsigned char *copy=malloc(size);memcpy(copy,file,size);
         HG_ResourceTrack(file,size+0,42);void *a=check(file,size),*b=check(file,size);

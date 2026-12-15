@@ -6,11 +6,24 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "applications/bag/main.h"
+#include "applications/party_menu/context_menu.h"
+#include "item_use_functions.h"
+#include "list_menu.h"
+#include "menu.h"
 #include "character_sprite.h"
 #include "pokemon.h"
 #include "resource_native.h"
 #include <nnsys/fnd.h>
 #include <string.h>
+
+/* Menu selections must survive the whole path from a table to the indirect call. */
+_Static_assert(sizeof(PartyMenu_GetAction(0)) == sizeof(PartyMenuAction), "party action");
+_Static_assert(sizeof(BagApplication_GetItemActionFunc(0)) == sizeof(ItemMenuUseFunc), "bag action");
+_Static_assert(sizeof(ItemUseFunction_Get(0, 0)) == sizeof(ItemCheckUseFunc), "item action");
+_Static_assert(sizeof(((StringList *)0)->index) == sizeof(PartyMenuAction), "choice storage");
+_Static_assert(sizeof(Menu_ProcessInput(NULL)) == sizeof(PartyMenuAction), "menu result");
+_Static_assert(sizeof(ListMenu_ProcessInput(NULL)) == sizeof(PartyMenuAction), "list result");
 
 /* These services are outside this allocator regression. */
 BOOL CommManager_IsInitialized(void) { return FALSE; }
@@ -131,6 +144,9 @@ static int nitrosystem_heap(void)
 {
     _Alignas(32) static u8 storage[4096];
     assert((uintptr_t)storage > UINT32_MAX);
+    assert(ALIGN_PTR(storage, 32) == storage);
+    for (unsigned i = 1; i <= 32; ++i)
+        assert(ALIGN_PTR(storage + i, 32) == storage + 32);
 
     NNSFndHeapHandle root = NNS_FndCreateExpHeap(storage, sizeof(storage));
     assert(root != NNS_FND_HEAP_INVALID_HANDLE);

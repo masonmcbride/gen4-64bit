@@ -1,7 +1,0 @@
-/* SPDX-License-Identifier: MIT */
-#ifndef NTR_WINDOWS_OVERLAY_LINK_ABI_H
-#define NTR_WINDOWS_OVERLAY_LINK_ABI_H
-
-#define NTR_PE_OVERLAY_LINK_ABI 0x4e545250u
-
-#endif

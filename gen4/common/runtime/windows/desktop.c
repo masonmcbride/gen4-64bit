@@ -1,4 +1,4 @@
-/* Win32 desktop services for the Silicon runtime's input and PCM contracts.
+/* Win32 presentation, text, input and audio services.
  * HG_RuntimePresent displays an already-composed frame. DS rendering remains
  * the graphics backend's responsibility. SPDX-License-Identifier: MIT */
 #define WIN32_LEAN_AND_MEAN
@@ -11,7 +11,9 @@
 #include <avrt.h>
 #include <xinput.h>
 #include <ntr_host.h>
-#include "desktop.h"
+#include "../desktop.h"
+#include "../image_file.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,23 +50,49 @@ static void trace_interval(uint64_t now)
     trace_start = now;
 }
 
+static HMODULE xinput;
+static DWORD (WINAPI *controller_state)(DWORD, XINPUT_STATE *);
+
+static void load_controller(void)
+{
+    const wchar_t *libraries[] = { L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll" };
+    for (size_t i = 0; i < sizeof(libraries) / sizeof(*libraries); ++i) {
+        HMODULE module = LoadLibraryExW(libraries[i], NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!module) continue;
+        controller_state = (DWORD (WINAPI *)(DWORD, XINPUT_STATE *))GetProcAddress(module, "XInputGetState");
+        if (controller_state) {
+            xinput = module;
+            return;
+        }
+        FreeLibrary(module);
+    }
+}
+
 static uint16_t key_button(WPARAM key)
 {
-    switch (key) {
-    case 'Z': return 1;
-    case 'X': return 2;
-    case VK_TAB: return 4;
-    case VK_RETURN: return 8;
-    case VK_RIGHT: return 16;
-    case VK_LEFT: return 32;
-    case VK_UP: return 64;
-    case VK_DOWN: return 128;
-    case 'E': return 256;
-    case 'Q': return 512;
-    case 'S': return 1024;
-    case 'A': return 2048;
-    default: return 0;
+    static const uint16_t keys[HG_BUTTON_COUNT] = {
+        'Z', 'X', VK_TAB, VK_RETURN, VK_RIGHT, VK_LEFT, VK_UP, VK_DOWN, 'E', 'Q', 'S', 'A'
+    };
+    return HG_KeyMask(key, keys);
+}
+
+static uint16_t controller_buttons(void)
+{
+    static const WORD keys[HG_BUTTON_COUNT] = {
+        XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START,
+        XINPUT_GAMEPAD_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN,
+        XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_X
+    };
+    if (!controller_state || GetForegroundWindow() != window) return 0;
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+        XINPUT_STATE state;
+        if (controller_state(i, &state) != ERROR_SUCCESS) continue;
+        uint16_t bits = HG_StickMask(state.Gamepad.sThumbLX / 32768.f, state.Gamepad.sThumbLY / 32768.f);
+        for (unsigned j = 0; j < HG_BUTTON_COUNT; ++j)
+            if (state.Gamepad.wButtons & keys[j]) bits |= 1u << j;
+        return bits;
     }
+    return 0;
 }
 
 static RECT screen_rect(HWND owner)
@@ -260,6 +288,9 @@ void HG_RuntimeShutdown(void)
     if (active && trace_timing)
         trace_interval(HG_GetTicks64());
     active = 0;
+    controller_state = NULL;
+    if (xinput) FreeLibrary(xinput);
+    xinput = NULL;
     if (audio_worker) {
         SetEvent(audio_stop);
         HG_WaitThread(audio_worker, NULL);
@@ -314,6 +345,7 @@ int HG_RuntimeInitialize(HG_PCMRender render)
     audio_worker = HG_CreateThread(refill_audio, "PCM output", NULL);
     if (!audio_worker || WaitForSingleObject(audio_initialized, INFINITE) != WAIT_OBJECT_0 || !audio_started)
         goto fail;
+    load_controller();
     ShowWindow(window, SW_SHOW);
     next_frame = HG_GetTicks64();
     trace_start = trace_previous_frame = next_frame;
@@ -349,28 +381,7 @@ uint16_t HG_RuntimePollInput(uint16_t *x, uint16_t *y, int *touch)
         fprintf(stderr, "Win32 input: buttons=0x%03x delay_ms=%lu\n", (unsigned)pressed,
                 (unsigned long)(GetTickCount() - trace_press_time));
     pressed = 0;
-    if (GetForegroundWindow() == window) {
-        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
-            XINPUT_STATE state;
-            if (XInputGetState(i, &state) != ERROR_SUCCESS)
-                continue;
-            WORD key = state.Gamepad.wButtons;
-            if (key & XINPUT_GAMEPAD_A) result |= 1;
-            if (key & XINPUT_GAMEPAD_B) result |= 2;
-            if (key & XINPUT_GAMEPAD_BACK) result |= 4;
-            if (key & XINPUT_GAMEPAD_START) result |= 8;
-            if ((key & XINPUT_GAMEPAD_DPAD_RIGHT) || state.Gamepad.sThumbLX > 11468) result |= 16;
-            if ((key & XINPUT_GAMEPAD_DPAD_LEFT) || state.Gamepad.sThumbLX < -11468) result |= 32;
-            if ((key & XINPUT_GAMEPAD_DPAD_UP) || state.Gamepad.sThumbLY > 11468) result |= 64;
-            if ((key & XINPUT_GAMEPAD_DPAD_DOWN) || state.Gamepad.sThumbLY < -11468) result |= 128;
-            if (key & XINPUT_GAMEPAD_RIGHT_SHOULDER) result |= 256;
-            if (key & XINPUT_GAMEPAD_LEFT_SHOULDER) result |= 512;
-            if (key & XINPUT_GAMEPAD_Y) result |= 1024;
-            if (key & XINPUT_GAMEPAD_X) result |= 2048;
-            break;
-        }
-    }
-    return result;
+    return result | controller_buttons();
 }
 
 int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
@@ -431,4 +442,81 @@ int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
 void HG_RuntimePresent(const uint8_t *rgba)
 {
     (void)HG_RuntimePresentScaled(rgba, 1);
+}
+
+int HG_HostUtf8ToNfc(const char *text, uint16_t *output, size_t capacity)
+{
+    if (!text || !output || !capacity || capacity > INT_MAX) return -1;
+    wchar_t *input = HG_WindowsPath(text);
+    if (!input) return -1;
+    int written = NormalizeString(NormalizationC, input, -1, (wchar_t *)output, (int)capacity);
+    free(input);
+    return written > 0 ? written - 1 : -1;
+}
+
+int HG_HostRasterGlyph(uint32_t scalar, unsigned height, unsigned width, uint8_t pixels[256])
+{
+    if (!pixels || height < 2 || width < 2 || height > 16 || width > 16 || scalar > 0x10ffff)
+        return 0;
+    wchar_t characters[2];
+    int units = 1;
+    if (scalar <= 0xffff) characters[0] = (wchar_t)scalar;
+    else {
+        scalar -= 0x10000;
+        characters[0] = (wchar_t)(0xd800 + (scalar >> 10));
+        characters[1] = (wchar_t)(0xdc00 + (scalar & 1023));
+        units = 2;
+    }
+    enum { canvas = 32 };
+    BITMAPINFO bitmap_info = {0};
+    bitmap_info.bmiHeader.biSize = sizeof(bitmap_info.bmiHeader);
+    bitmap_info.bmiHeader.biWidth = canvas;
+    bitmap_info.bmiHeader.biHeight = -canvas;
+    bitmap_info.bmiHeader.biPlanes = 1;
+    bitmap_info.bmiHeader.biBitCount = 32;
+    HDC dc = CreateCompatibleDC(NULL);
+    if (!dc) return 0;
+    void *bits = NULL;
+    HBITMAP bitmap = CreateDIBSection(dc, &bitmap_info, DIB_RGB_COLORS, &bits, NULL, 0);
+    HFONT font = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                            DEFAULT_PITCH, L"Segoe UI");
+    int drawn = 0;
+    if (bitmap && font) {
+        HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
+        HGDIOBJ old_font = SelectObject(dc, font);
+        SetTextColor(dc, RGB(255, 255, 255));
+        SetBkMode(dc, TRANSPARENT);
+        memset(bits, 0, canvas * canvas * 4);
+        if (TextOutW(dc, 2, 2, characters, units) && GdiFlush()) {
+            const uint32_t *rows = bits;
+            unsigned left = canvas, top = canvas, right = 0, bottom = 0;
+            for (unsigned y = 0; y < canvas; ++y) {
+                for (unsigned x = 0; x < canvas; ++x) {
+                    if (!(rows[y * canvas + x] & 255)) continue;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                }
+            }
+            if (left != canvas) {
+                unsigned columns = right - left + 1, lines = bottom - top + 1;
+                unsigned w = columns < width - 1 ? columns : width - 1;
+                unsigned h = lines < height - 1 ? lines : height - 1;
+                memset(pixels, 0, 256);
+                for (unsigned y = 0; y < h; ++y)
+                    for (unsigned x = 0; x < w; ++x)
+                        pixels[y * 16 + x] = (uint8_t)rows[(top + y * lines / h) * canvas
+                                                          + left + x * columns / w];
+                drawn = 1;
+            }
+        }
+        SelectObject(dc, old_font);
+        SelectObject(dc, old_bitmap);
+    }
+    if (font) DeleteObject(font);
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(dc);
+    return drawn;
 }

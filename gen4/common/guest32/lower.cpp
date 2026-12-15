@@ -1,24 +1,62 @@
 // Guest32 sequential-RAM IR compiler. SPDX-License-Identifier: MIT
 // Input is unoptimized, 32-bit Clang IR. Output uses a private native ABI:
 // guest pointers become i32 offsets; the first argument is the host RAM base.
+#include "rules_catalog.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/Module.h"
-#include "llvm/TargetParser/Triple.h"
-#include "llvm/IRReader/IRReader.h"
-#include "llvm/IR/Verifier.h"
-#include "llvm/Support/SourceMgr.h"
-#include "llvm/Support/FileSystem.h"
-#include "llvm/Transforms/Utils/PromoteMemToReg.h"
-#include "llvm/IR/Dominators.h"
-#include "llvm/IR/StructuralHash.h"
-#include "llvm/IR/DebugInfo.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/StringMap.h"
+#include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/Analysis/LazyValueInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include <map>
-#include <functional>
-#include <optional>
+#include "llvm/BinaryFormat/MachO.h"
+#include "llvm/IR/CFG.h"
+#include "llvm/IR/ConstantRange.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DebugInfo.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/Dominators.h"
+#include "llvm/IR/GlobalAlias.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/Metadata.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/Operator.h"
+#include "llvm/IR/StructuralHash.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/IRReader/IRReader.h"
+#include "llvm/Object/Archive.h"
+#include "llvm/Object/ArchiveWriter.h"
+#include "llvm/Object/COFF.h"
+#include "llvm/Object/MachO.h"
+#include "llvm/Support/Error.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/FormatVariadic.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Path.h"
+#include "llvm/Support/Signals.h"
+#include "llvm/Support/SourceMgr.h"
+#include "llvm/TargetParser/Triple.h"
+#include "llvm/Transforms/Utils/PromoteMemToReg.h"
+
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <sys/resource.h>
+#include <thread>
+#include <vector>
+
 using namespace llvm;
 
 [[noreturn]] static void reject(const Twine &S) {
@@ -41,9 +79,6 @@ static Type *valueType(Type *T) {
 
 // abi.h
 // Compile-time typed boundaries. No dynamic import table. SPDX-License-Identifier: MIT
-#include "llvm/Support/JSON.h"
-#include "llvm/Support/MemoryBuffer.h"
-#include <set>
 
 struct BoundaryType {
   std::string type, role;
@@ -225,11 +260,6 @@ static Value *bridgeCall(IRBuilder<> &B,Module &M,Value *Base,const Boundary &S,
 
 // image.h
 // Symbol identity and constants in a relocatable guest image. MIT
-#include "llvm/ADT/StringMap.h"
-#include <memory>
-#include "llvm/IR/Operator.h"
-#include "llvm/IR/IntrinsicInst.h"
-#include "llvm/IR/Intrinsics.h"
 static Function *directCallee(const CallBase &Call){return dyn_cast<Function>(Call.getCalledOperand()->stripPointerCasts());}
 static std::string typeText(Type *T){std::string S;raw_string_ostream OS(S);T->print(OS);return S;}
 static json::Value describeType(Type *T){
@@ -288,10 +318,17 @@ struct ImageSignature {
 static std::string symbolKey(const GlobalValue &G){
   return G.hasLocalLinkage()?G.getParent()->getSourceFileName()+"|"+G.getName().str():G.getName().str();
 }
+// Clang may split a location at the filesystem root or use an absolute filename.
+static std::string sourcePath(const DIFile *File) {
+  if (!File) return {};
+  std::filesystem::path Directory(File->getDirectory().str());
+  return (Directory / File->getFilename().str()).generic_string();
+}
+
 static bool sourceInlineDefinition(const Function &F,bool Local){
   if(F.isDeclaration() || !F.hasLinkOnceODRLinkage() || F.hasComdat())return false;
   auto *SP=F.getSubprogram();if(!SP || !SP->getLine())return false;
-  std::string Origin=(SP->getDirectory()+"/"+SP->getFilename()).str();
+  std::string Origin=sourcePath(SP->getFile());
   StringRef Source=F.getParent()->getSourceFileName();
   if(Local && (Origin!=Source || !(Source.ends_with(".cpp") || Source.ends_with(".cc") || Source.ends_with(".cxx"))))return false;
   auto File=MemoryBuffer::getFile(Origin);if(!File)return false;
@@ -779,7 +816,6 @@ static void initializeConstant(IRBuilder<> &B,Module &Out,const DataLayout &DL,V
 
 // coverage.h
 // Exhaustive admission diagnostics, independent of fail-fast code emission. MIT
-#include "llvm/IR/DebugInfoMetadata.h"
 static json::Array coverage(Module &M, const ABI &A) {
   json::Array Issues;
   auto Add = [&](StringRef Kind, StringRef Reason, const Function *F, const Instruction *I, StringRef Symbol = "") {
@@ -788,7 +824,7 @@ static json::Array coverage(Module &M, const ABI &A) {
                    {"symbol",Symbol},{"llvm",Op},{"source",M.getSourceFileName()},{"line",0},{"column",0}};
     if (I && I->getDebugLoc()) {
       auto *L = I->getDebugLoc().get();
-      O["source"] = (L->getDirectory()+"/"+L->getFilename()).str();
+      O["source"] = sourcePath(L->getFile());
       O["line"] = (int64_t)L->getLine(); O["column"] = (int64_t)L->getColumn();
     }
     Issues.push_back(std::move(O));
@@ -832,9 +868,6 @@ static json::Array coverage(Module &M, const ABI &A) {
 // rules.h
 // Closed, versioned contracts for the existing lowerer. SPDX-License-Identifier: MIT
 // This registry selects no arbitrary code and never supplies unknown ABI facts.
-#include "rules_catalog.h"
-#include "llvm/IR/Metadata.h"
-#include <algorithm>
 
 class Rules {
   struct Rule {
@@ -1019,7 +1052,6 @@ static int storageContracts(const char *input,const char *output){
 
 // native_semantics.h
 // Native rules are independent of the guest32 operation catalog.
-#include "llvm/Support/JSON.h"
 namespace llvm { class Module; }
 // Analysis and application use the same prepared IR and deterministic locators.
 // Application returns the same receipts; the caller checks them before publishing.
@@ -1145,7 +1177,7 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
       json::Array Args;for(Argument &A:F.args())Args.push_back(describeType(A.getType()));
       json::Array Uses;for(Argument &A:F.args())Uses.push_back(argumentUse(A));
       std::string Origin;unsigned OriginLine=0;
-      if(auto *SP=F.getSubprogram()){Origin=(SP->getDirectory()+"/"+SP->getFilename()).str();OriginLine=SP->getLine();}
+      if(auto *SP=F.getSubprogram()){Origin=sourcePath(SP->getFile());OriginLine=SP->getLine();}
       Functions.push_back(json::Object{{"name",F.getName()},{"key",symbolKey(F)},{"params",std::move(Args)},
         {"return",describeType(F.getReturnType())},{"varargs",F.isVarArg()},{"local",F.hasLocalLinkage()},
         {"definition",!F.isDeclaration()},{"source",In->getSourceFileName()},{"sign_return",F.hasRetAttribute(Attribute::SExt)},{"address_taken",AddressTaken},{"argument_uses",std::move(Uses)},
@@ -1720,9 +1752,6 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
 
 // Finite declared job batch: private worker contexts, shared work within a worker.
 // SPDX-License-Identifier: MIT
-#include <atomic>
-#include <filesystem>
-#include <thread>
 
 static int lowerBatch(const char *Request,const char *Report){
   auto Begin=std::chrono::steady_clock::now();
@@ -1874,21 +1903,6 @@ int main(int argc,char **argv){
 }
 
 // native_semantics.cpp
-#include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/Analysis/AssumptionCache.h"
-#include "llvm/Analysis/LazyValueInfo.h"
-#include "llvm/Analysis/ValueTracking.h"
-#include "llvm/IR/Constants.h"
-#include "llvm/IR/ConstantRange.h"
-#include "llvm/IR/Dominators.h"
-#include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/InstIterator.h"
-#include "llvm/IR/Module.h"
-#include "llvm/IR/Operator.h"
-#include "llvm/IR/CFG.h"
-#include "llvm/IR/GlobalAlias.h"
-#include <map>
-#include <set>
 
 namespace NativeSemantics {
 // Evidence-driven native address transports and registered table views.
@@ -1964,7 +1978,7 @@ Value *recover(Value *v,std::map<Value*,Value*> &values) {
  if(auto *c=dyn_cast<PtrToIntOperator>(v))return c->getPointerOperand();
  if(auto *c=dyn_cast<CastInst>(v))return recover(c->getOperand(0),values);
  if(auto *p=dyn_cast<PHINode>(v)) {
-  auto *n=PHINode::Create(ptr,p->getNumIncomingValues(),"native.address",p);
+  auto *n=PHINode::Create(ptr, p->getNumIncomingValues(), "native.address", p->getIterator());
   values[v]=n;
   for(unsigned j=0;j<p->getNumIncomingValues();++j)n->addIncoming(recover(p->getIncomingValue(j),values),p->getIncomingBlock(j));
   return n;
@@ -2423,6 +2437,10 @@ json::Array nativeResourceFusions(Module &m,const json::Array &contracts,bool ap
     row["owner_graph_values"]=int64_t(graphValues);
     row["ownership"]="one retained allocation; unchanged caller release or returned ownership; native view borrows that owner";
     if(apply) {
+     // The link audit identifies the owner of the retained allocation by
+     // its function symbol. Keep live local callers visible after optimization.
+     if (f.hasLocalLinkage() && !f.hasFnAttribute(Attribute::AlwaysInline))
+      f.addFnAttr(Attribute::NoInline);
      IRBuilder<> b(load);auto target=m.getOrInsertFunction(getterName,signature);
      auto *owner=b.CreateCall(target,args,"native.resource.owner");
      IRBuilder<> at(raw);auto *valid=at.CreateICmpNE(owner,ConstantPointerNull::get(cast<PointerType>(owner->getType())));
@@ -2601,38 +2619,6 @@ json::Array nativeAllocationRules(Module &m,const json::Array &contracts) { retu
 json::Array nativeCallRules(Module &m,const json::Object &signatures,const json::Array &globalFacts,bool apply) { return NativeSemantics::nativeCallRules(m,signatures,globalFacts,apply); }
 
 // semantic_slots.cpp
-#include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/DenseMap.h"
-#include "llvm/Analysis/LazyValueInfo.h"
-#include "llvm/Analysis/AssumptionCache.h"
-#include "llvm/IR/ConstantRange.h"
-#include "llvm/IR/Constants.h"
-#include "llvm/IR/DebugInfo.h"
-#include "llvm/IR/Dominators.h"
-#include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/InstIterator.h"
-#include "llvm/IR/Module.h"
-#include "llvm/IR/Operator.h"
-#include "llvm/IR/Verifier.h"
-#include "llvm/IRReader/IRReader.h"
-#include "llvm/Support/FileSystem.h"
-#include "llvm/Support/JSON.h"
-#include "llvm/Support/MemoryBuffer.h"
-#include "llvm/Support/SourceMgr.h"
-#include "llvm/Support/Signals.h"
-#include "llvm/Transforms/Utils/PromoteMemToReg.h"
-#include <map>
-#include <set>
-#include <algorithm>
-#include <cstdlib>
-#include <chrono>
-#include <atomic>
-#include <thread>
-#include <sys/resource.h>
-#include <memory>
-#include <optional>
-#include <vector>
 
 namespace NativeSlots {
 // Source-preserving native pointer-slot legalization. SPDX-License-Identifier: MIT
@@ -2885,10 +2871,15 @@ struct World {
       auto r=range(sw->getCondition(),e,sw);if(std::getenv("HG_SLOT_RANGE_TRACE"))errs()<<"selector "<<f->getName()<<" "<<r<<'\n';pending.push_back(sw->getDefaultDest());
       for(auto c:sw->cases())if(r.contains(c.getCaseValue()->getValue()))pending.push_back(c.getCaseSuccessor());
      }
-    }else if(auto *br=dyn_cast<BranchInst>(term)) {
-     if(br->isConditional()) {if(auto n=number(br->getCondition(),e))pending.push_back(br->getSuccessor(*n?0:1));else {pending.push_back(br->getSuccessor(0));pending.push_back(br->getSuccessor(1));}}
-     else pending.push_back(br->getSuccessor(0));
-    }else for(unsigned i=0;i<term->getNumSuccessors();i++)pending.push_back(term->getSuccessor(i));
+    } else {
+     if (auto *branch = dyn_cast<CondBrInst>(term)) {
+      if (auto value = number(branch->getCondition(), e)) {
+       pending.push_back(branch->getSuccessor(*value ? 0 : 1));
+       continue;
+      }
+     }
+     for (auto *next : successors(b)) pending.push_back(next);
+    }
    }
    auto previous=reachable.find(f);bool had=previous!=reachable.end();std::set<BasicBlock*> saved;if(had)saved=previous->second;
    reachable[f]=std::move(reached);
@@ -3231,7 +3222,8 @@ void apply(World &w,Unit &u,const json::Object &plan,StringRef output) {
   auto &r=*row.getAsObject();auto name=r.getString("struct")->str();unsigned idx=*r.getInteger("field");
   admitted.insert(name+":"+std::to_string(idx));
  }
- std::map<Value*,Value*> values;std::set<Instruction*> remove;
+ MapVector<Value *, Value *> values;
+ std::set<Instruction *> remove;
  std::map<Function*,Function*> functions;
  for(auto &entry:*plan.getObject("signatures")) {
   auto *old=m.getFunction(entry.first);if(!old || !old->isDeclaration())continue;
@@ -3259,12 +3251,12 @@ void apply(World &w,Unit &u,const json::Object &plan,StringRef output) {
   if(auto *cast=dyn_cast<PtrToIntInst>(&i)) {
    bool relevant=false;
    for(auto *user:cast->users())if(auto *s=dyn_cast<StoreInst>(user))for(auto &k:w.addresses(s->getPointerOperand()))relevant|=admitted.count(k);
-   if(relevant){values[cast]=cast->getPointerOperand();remove.insert(cast);}
+   if (relevant) values[cast] = cast->getPointerOperand();
   }
   if(auto *l=dyn_cast<LoadInst>(&i)) {
    if(l->getType()->isPointerTy())continue;
    bool relevant=false;for(auto &k:w.addresses(l->getPointerOperand()))relevant|=admitted.count(k);
-   if(relevant){IRBuilder<> b(l);auto *load=b.CreateLoad(ptr,l->getPointerOperand(),"slot.pointer");load->setAlignment(l->getAlign());values[l]=load;remove.insert(l);}
+   if(relevant){IRBuilder<> b(l);auto *load=b.CreateLoad(ptr,l->getPointerOperand(),"slot.pointer");load->setAlignment(l->getAlign());values[l]=load;}
   }
   if(auto *c=dyn_cast<CallInst>(&i))if(functions.count(c->getCalledFunction())) {
    auto *nf=functions[c->getCalledFunction()];SmallVector<Value*> args;for(auto &a:c->args())args.push_back(a);
@@ -3273,18 +3265,33 @@ void apply(World &w,Unit &u,const json::Object &plan,StringRef output) {
    IRBuilder<> b(c);auto *nc=b.CreateCall(nf,args);nc->setCallingConv(c->getCallingConv());nc->setAttributes(c->getAttributes());
    if(nf->getReturnType()==ptr){nc->removeRetAttr(Attribute::SExt);nc->removeRetAttr(Attribute::ZExt);}
    for(unsigned j=0;j<args.size();j++)if(nf->getFunctionType()->getParamType(j)==ptr){nc->removeParamAttr(j,Attribute::SExt);nc->removeParamAttr(j,Attribute::ZExt);}
-   values[c]=nc;remove.insert(c);
+   values[c] = nc;
   }
  }
- bool changed=true;
- while(changed) {changed=false;for(auto &f:m)for(auto &i:instructions(f)) {
-  if(values.count(&i))continue;
-  if(auto *c=dyn_cast<CastInst>(&i))if(values.count(c->getOperand(0))) {if(isa<IntToPtrInst>(c)||isa<PtrToIntInst>(c)||isa<BitCastInst>(c)){values[c]=values[c->getOperand(0)];remove.insert(c);changed=true;}}
-  if(auto *p=dyn_cast<PHINode>(&i)) {bool any=false;for(auto &a:p->incoming_values())any|=values.count(a);if(any){auto *np=PHINode::Create(ptr,p->getNumIncomingValues(),"slot.phi",p);values[p]=np;remove.insert(p);changed=true;}}
-  if(auto *s=dyn_cast<SelectInst>(&i))if(values.count(s->getTrueValue())||values.count(s->getFalseValue())) {IRBuilder<> b(s);values[s]=b.CreateSelect(s->getCondition(),PoisonValue::get(ptr),PoisonValue::get(ptr),"slot.select");remove.insert(s);changed=true;}
- }}
- auto mapped=[&](Value *v)->Value* {if(values.count(v))return values.at(v);if(World::matchZero(v))return ConstantPointerNull::get(ptr);return v;};
+ // The insertion order is also the work queue. Follow each changed value's
+ // uses once, then wire incoming edges after every loop PHI has a replacement.
+ for (size_t index = 0; index < values.size(); ++index) {
+  auto [source, replacement] = values.getArrayRef()[index];
+  for (auto *user : source->users()) {
+   if (values.count(user)) continue;
+   if (isa<IntToPtrInst, PtrToIntInst, BitCastInst>(user)) {
+    values[user] = replacement;
+   } else if (auto *phi = dyn_cast<PHINode>(user)) {
+    values[phi] = PHINode::Create(ptr, phi->getNumIncomingValues(), "slot.phi", phi->getIterator());
+   } else if (auto *select = dyn_cast<SelectInst>(user)) {
+    if (select->getTrueValue() != source && select->getFalseValue() != source) continue;
+    auto *pending = PoisonValue::get(ptr);
+    values[select] = SelectInst::Create(select->getCondition(), pending, pending,
+                                        "slot.select", select->getIterator());
+   }
+  }
+ }
+ auto mapped = [&](Value *v) -> Value * {
+  if (auto *result = values.lookup(v)) return result;
+  return World::matchZero(v) ? ConstantPointerNull::get(ptr) : v;
+ };
  for(auto &[old,nv]:values) {
+  remove.insert(cast<Instruction>(old));
   if(auto *p=dyn_cast<PHINode>(old)) {auto *np=cast<PHINode>(nv);for(unsigned j=0;j<p->getNumIncomingValues();j++)np->addIncoming(mapped(p->getIncomingValue(j)),p->getIncomingBlock(j));}
   if(auto *s=dyn_cast<SelectInst>(old)) {auto *ns=cast<SelectInst>(nv);ns->setOperand(1,mapped(s->getTrueValue()));ns->setOperand(2,mapped(s->getFalseValue()));}
   if(auto *c=dyn_cast<CallBase>(old))if(auto *nc=dyn_cast<CallBase>(nv))for(unsigned j=0;j<c->arg_size();j++)if(nc->getFunctionType()->getParamType(j)==ptr)nc->setArgOperand(j,mapped(c->getArgOperand(j)));
@@ -3448,17 +3455,6 @@ int semanticSlotsMain(int argc,char **argv) {
 int semanticSlotsMain(int argc,char **argv) { return NativeSlots::semanticSlotsMain(argc,argv); }
 
 // object_symbols.cpp
-#include "llvm/BinaryFormat/MachO.h"
-#include "llvm/Object/Archive.h"
-#include "llvm/Object/ArchiveWriter.h"
-#include "llvm/Object/MachO.h"
-#include "llvm/Object/COFF.h"
-#include "llvm/Support/Error.h"
-#include "llvm/Support/FileSystem.h"
-#include "llvm/Support/FormatVariadic.h"
-#include "llvm/Support/JSON.h"
-#include "llvm/Support/Path.h"
-#include <set>
 
 namespace NativeObjects {
 // Source-owned Mach-O symbol inventory. SPDX-License-Identifier: MIT

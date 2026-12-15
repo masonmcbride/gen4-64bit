@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory, mkdtemp
 from dependencies import ROOT, LOCK_FILE, bootstrap, setup
 from desktop import install_desktop
@@ -138,7 +139,7 @@ def check_build_layout(output, source):
     obj = output / 'obj'
     tools = ROOT / 'gen4/build/cmake'
     projects = {obj: source, obj / 'game': source}
-    projects.update((obj / stage, tools) for stage in ('assets', 'compiler', 'host', 'sdk'))
+    projects.update((obj / stage, tools) for stage in ('assets', 'compiler', 'host', 'sdk', 'sources'))
     for directory, project in projects.items():
         cache = directory / 'CMakeCache.txt'
         if not cache.is_file():
@@ -208,19 +209,18 @@ def install_platinum_cartridge(output, cartridge):
         os.replace(staged, installed)
     return installed
 
-def build_heartgold_assets(game, output, jobs, env, llvm):
+def build_native_assets(args, source, output, env, llvm):
+    """Generate host headers once for every requested Windows component."""
+    recipes = source if args.stage == 'game' and source.name == 'heartgold' else ''
     directory = output / 'obj/assets'
     host = Path('/usr/bin') if sys.platform == 'darwin' else llvm
-    run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=heartgold-assets', '-B', directory, '-G', 'Ninja',
-         f'-DGEN4_ROOT={ROOT}', f'-DGEN4_OUTPUT_ROOT={output}', '-DCMAKE_BUILD_TYPE=Release',
-         f'-DCMAKE_PROGRAM_PATH={llvm}', f'-DCMAKE_C_COMPILER={host / "clang"}',
+    run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=assets', '-B', directory, '-G', 'Ninja',
+         f'-DGEN4_ROOT={ROOT}', f'-DGEN4_GAME_SOURCE={recipes}', f'-DGEN4_OUTPUT_ROOT={output}',
+         '-DCMAKE_BUILD_TYPE=Release', f'-DCMAKE_PROGRAM_PATH={llvm}', f'-DCMAKE_C_COMPILER={host / "clang"}',
          f'-DCMAKE_CXX_COMPILER={host / "clang++"}', f'-DPython3_EXECUTABLE={sys.executable}'],
         output / 'logs/asset-configure.log', env)
-    run([cmake(), '--build', directory, '--target', 'heartgold_compile_assets', '--parallel', jobs],
-        output / 'logs/asset-build.log', env)
-    if game == 'heartgold':
-        run([cmake(), '--build', directory, '--target', 'heartgold_cartridge', '--parallel', jobs],
-            output / 'logs/runtime-cartridge-build.log', env)
+    run([cmake(), '--build', directory, '--target', 'fx_constants', '--parallel', args.jobs],
+        output / 'logs/fx-generator.log', env)
 
 def update_matrix(game, target, **changes):
     path = ROOT / 'build/matrix.json'
@@ -249,11 +249,11 @@ def build_windows_game(args, game, output, env):
                   unresolved_provider_count=0, blocker=None, failed_stage=None,
                   evidence=[str(log.relative_to(ROOT))])
 
-def build(args, game):
+def build(args, game, stage, initial):
     config = GAMES[game]
     source = ROOT / 'gen4' / config['implementation']
     output = ROOT / 'build' / args.target / game / args.configuration
-    if args.clean and output.exists():
+    if initial and args.clean and output.exists():
         if output.resolve()!=output:
             raise ValueError('Refusing cleanup through a symbolic build path; all files preserved.')
         shutil.rmtree(output)  # Only the selected disposable output tree.
@@ -266,17 +266,19 @@ def build(args, game):
     env['PYTHONDONTWRITEBYTECODE'] = '1'
     env['GEN4_BINARY_DIR'] = str(output / 'obj')
     env['GEN4_OUTPUT_ROOT'] = str(output)
-    env['GEN4_BUILD_PYTHON'] = sys.executable
     env['CMAKE_BUILD_PARALLEL_LEVEL'] = str(args.jobs)
     env['GEN4_CONFIGURATION'] = args.configuration
     build_type={'release':'Release','debug':'Debug','relwithdebinfo':'RelWithDebInfo'}[args.configuration]
     env['GEN4_CMAKE_BUILD_TYPE']=build_type
     env['GEN4_GAME'] = game
     (output / 'logs/selection.json').write_text(json.dumps({'game': game, 'target': args.target, 'configuration': args.configuration, 'settings': target_settings}, indent=2) + '\n')
-    stage = args.stage
     python = '-DPython3_EXECUTABLE=' + sys.executable
+    llvm = Path(env.get('GEN4_LLVM_ROOT', ROOT / 'build/toolchains/LLVM-23.1.7-Linux-X64'))
+    needs_headers = (args.stage in ('sdk', 'game') or (args.stage == 'host' and not args.no_tests)
+                     or (args.stage in ('sources', 'guest32') and source.name == 'heartgold'))
+    if initial and args.target.startswith('windows-') and needs_headers:
+        build_native_assets(args, source, output, env, llvm)
     if stage == 'compiler':
-        llvm = Path(os.environ.get('GEN4_LLVM_ROOT', ROOT / 'build/toolchains/LLVM-23.1.7-Linux-X64'))
         host_deps = ROOT / 'build/toolchains/host-deps/usr'
         extra = []
         if (host_deps / 'include/zstd.h').exists():
@@ -295,84 +297,82 @@ def build(args, game):
         vulkan_include = env.get('GEN4_VULKAN_INCLUDE', str(ROOT / 'build/toolchains/shader-tools/usr/include'))
         env['PATH'] = str(toolchain / 'bin') + os.pathsep + str(ROOT / 'build/toolchains/shader-tools/usr/bin') + os.pathsep + env['PATH']
 
+        def configure(stage_name, *extra):
+            # Give host tests, SDK libraries and the final game the same title and ABI.
+            project = source if stage_name == 'game' else ROOT / 'gen4/build/cmake'
+            triple = toolchain / 'bin' / env['GEN4_TRIPLE']
+            options = [cmake(), '-S', project, '-B', output / 'obj' / stage_name, '-G', 'Ninja',
+                       '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=' + env['GEN4_PROCESSOR'],
+                       f'-DCMAKE_C_COMPILER={triple}-clang', f'-DCMAKE_CXX_COMPILER={triple}-clang++',
+                       '-DCMAKE_BUILD_TYPE=' + build_type, '-DGEN4_ROOT=' + str(ROOT), '-DGEN4_GAME=' + game,
+                       '-DGEN4_GENERATED=' + str(output / 'generated'), *extra]
+            if stage_name == 'game':
+                mode = game.upper() + '_AUDIO_RENDERER'
+                options.append(f"-D{mode}={env.get(mode, 'original')}")
+            if stage_name != 'sources':
+                options.extend(['-DGEN4_VULKAN_INCLUDE=' + vulkan_include, python])
+            elif config['implementation'] == 'heartgold':
+                options.append('-DGEN4_GAME_DEFINES=' + ';'.join(config['defines']))
+            if stage_name != 'game':
+                options.append('-DGEN4_STAGE=windows-' + stage_name)
+            if stage_name != 'host':
+                options.append('-DGEN4_BIN=' + str(output / 'bin'))
+            run(options, output / f'logs/{stage_name}-configure.log', env)
+
         def check(suite):
             run([sys.executable, '-B', ROOT / 'gen4/build/desktop.py', '--game', game,
                  '--target', args.target, '--configuration', args.configuration, '--' + suite],
                 output / 'logs' / (suite + '.log'), env)
 
-        if stage in ('sdk', 'game'):
-            from windows import ensure_fx
-            generator = ensure_fx(ROOT, output, env, run)
-        if stage in ('host', 'game'):
-            host_obj = output / 'obj/host'
-            triple = env['GEN4_TRIPLE']
-            run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=windows-host', '-B', host_obj, '-G', 'Ninja',
-                 '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=' + env['GEN4_PROCESSOR'],
-                 '-DCMAKE_C_COMPILER=' + str(toolchain / 'bin' / (triple + '-clang')),
-                 '-DCMAKE_CXX_COMPILER=' + str(toolchain / 'bin' / (triple + '-clang++')),
-                 '-DCMAKE_BUILD_TYPE=' + {'release':'Release','debug':'Debug','relwithdebinfo':'RelWithDebInfo'}[args.configuration],
-                 '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=' + str(output / 'bin'),
-                 '-DGEN4_ROOT=' + str(ROOT), '-DGEN4_GAME_SOURCE=' + str(source),
-                 '-DGEN4_GENERATED=' + str(output / 'generated'), python,
-                 '-DGEN4_VULKAN_INCLUDE=' + vulkan_include], output / 'logs/host-configure.log', env)
-            run([cmake(), '--build', host_obj, '--parallel', str(args.jobs)], output / 'logs/host-build.log', env)
+        def build_components(name, *targets, log=None):
+            if not targets:
+                targets = ['all'] if args.no_tests else ['all', 'gen4_checks']
+            run([cmake(), '--build', output / 'obj' / name, '--target', *targets, '--parallel', str(args.jobs)],
+                output / 'logs' / (log or f'{name}-build.log'), env)
+
+        if stage in ('host', 'sdk', 'game'):
+            configure('host', '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=' + str(output / 'bin'),
+                      '-DGEN4_GAME_SOURCE=' + str(source))
+            build_components('host', *(['all'] if stage == 'sdk' else []))
             update_matrix(game, args.target, host_build='passed',
                           host_build_log=str((output / 'logs/host-build.log').relative_to(ROOT)))
-            if not args.no_tests:
+            if stage != 'sdk' and not args.no_tests:
                 check('host-tests')
         # A full --tests build has already run the source probe in the guest32 stage.
         if stage in ('sources', 'guest32') or (stage == 'game' and args.no_tests is not False):
-            from windows import build_sources
-            name=build_sources(ROOT,output,game,config,args.target,toolchain,env,run)
-            update_matrix(game,args.target,original_source_build='component-linked',source_artifact=name+'.exe')
+            guest = stage == 'guest32'
+            name = 'test_original_charcode' if game == 'platinum' else 'test_original_string'
+            configure('sources', '-DGEN4_GUEST_LLVM=' + (str(llvm / 'bin') if guest else ''))
+            build_components('sources', name, *(['test_guest32'] if guest else []))
+            update_matrix(game, args.target, original_source_build='component-linked', source_artifact=name+'.exe')
             if not args.no_tests:
                 check('source-tests')
         if stage == 'guest32':
-            from windows import build_guest
-            build_guest(ROOT,output,game,config,args.target,toolchain,env,run)
             update_matrix(game,args.target,guest32_build='component-linked')
             if not args.no_tests:
                 check('guest-tests')
-        if stage == 'sdk':
-            run([cmake(),'-S',ROOT/'gen4/build/cmake', '-DGEN4_STAGE=windows-sdk','-B',output/'obj/sdk','-G','Ninja',
-                 '-DCMAKE_SYSTEM_NAME=Windows','-DCMAKE_SYSTEM_PROCESSOR='+env['GEN4_PROCESSOR'],
-                 '-DCMAKE_C_COMPILER='+str(toolchain/'bin'/(env['GEN4_TRIPLE']+'-clang')),
-                 '-DCMAKE_CXX_COMPILER='+str(toolchain/'bin'/(env['GEN4_TRIPLE']+'-clang++')),
-                 '-DGEN4_ROOT='+str(ROOT),'-DGEN4_GENERATED='+str(output/'generated'),
-                 '-DGEN4_BIN='+str(output/'bin'),
-                 '-DGEN4_FX_GENERATOR='+str(generator),
-                 '-DGEN4_VULKAN_INCLUDE=' + vulkan_include,
-                 '-DCMAKE_BUILD_TYPE='+build_type, python],output/'logs/sdk-configure.log',env)
-            run([cmake(),'--build',output/'obj/sdk','--parallel',str(args.jobs)],output/'logs/sdk-build.log',env)
+        if stage in ('sdk', 'game'):
+            configure('sdk')
+            test_sdk = (stage == 'sdk' and not args.no_tests) or args.no_tests is False
+            build_components('sdk', 'all', *(['gen4_checks'] if test_sdk else []))
             update_matrix(game,args.target,sdk_build='static-libraries-built')
-            if not args.no_tests:
+            if test_sdk:
                 check('sdk-tests')
         if stage == 'game':
             update_matrix(game, args.target, game_build='configuring')
-            if game in ('heartgold', 'soulsilver'):
-                llvm = Path(env.get('GEN4_LLVM_ROOT', ROOT / 'build/toolchains/LLVM-23.1.7-Linux-X64')) / 'bin'
-                build_heartgold_assets(game, output, args.jobs, env, llvm)
+            if source.name == 'heartgold':
+                build_components('assets', 'heartgold_compile_assets', log='asset-build.log')
+                if game == 'heartgold':
+                    build_components('assets', 'heartgold_cartridge', log='runtime-cartridge-build.log')
             # Enter the selected game project. Any platform/compiler/source
             # failure is a game-build failure, even when the host tests passed.
             ds_build = platinum_ds_build(output, env) if game == 'platinum' else None
-            run([cmake(), '-S', source, '-B', output / 'obj/game', '-G', 'Ninja',
-                 '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=' + env['GEN4_PROCESSOR'],
-                 '-DGEN4_ROOT='+str(ROOT),'-DGEN4_GAME='+game,
-                 '-DGEN4_GENERATED='+str(output/'generated'),'-DGEN4_BIN='+str(output/'bin'),
-                 '-DGEN4_FX_GENERATOR='+str(generator),
-                 '-DGEN4_VULKAN_INCLUDE=' + vulkan_include,
-                 '-DCMAKE_BUILD_TYPE='+build_type,
-                 '-DCMAKE_C_COMPILER=' + str(toolchain / 'bin' / (env['GEN4_TRIPLE'] + '-clang')),
-                 '-DCMAKE_CXX_COMPILER=' + str(toolchain / 'bin' / (env['GEN4_TRIPLE'] + '-clang++')),
-                 python, *([f'-DPLATINUM_DS_BUILD={ds_build}'] if ds_build else [])], output / 'logs/game-configure.log', env)
+            configure('game', *([f'-DPLATINUM_DS_BUILD={ds_build}'] if ds_build else []))
             build_windows_game(args, game, output, env)
             cartridge = (install_platinum_cartridge(output, ds_build / 'pokeplatinum.us.nds') if ds_build else
                          output / 'generated/cartridge/heartgold-source-cartridge.nds')
             if args.target == 'windows-x86_64' and args.no_tests is False:
-                probes = ['test_g3_raster_rules']
-                if game == 'platinum':
-                    probes.append('test_platinum_native_soc')
-                run([cmake(), '--build', output / 'obj/game', '--target', *probes, '--parallel', args.jobs],
+                run([cmake(), '--build', output / 'obj/game', '--target', 'gen4_checks', '--parallel', args.jobs],
                     output / 'logs/game-tests-build.log', env)
                 check('game-tests')
                 check('check-startup')
@@ -381,7 +381,8 @@ def build(args, game):
     elif args.target.startswith('macos-'):
         if game == 'soulsilver':
             raise ValueError('SoulSilver variant compilation is tested; complete Mac assets/launcher selection is not integrated yet.')
-        command = ['bash', str(ROOT / 'gen4/build/macos.sh')]
+        command = [sys.executable, '-B', __file__, '--macos-stage']
+        env.setdefault('HEARTGOLD_AUDIO_RENDERER', 'enhanced')
         if game == 'platinum':
             env['PLATINUM_DS_BUILD'] = str(platinum_ds_build(output, env))
         if args.no_tests is not False:
@@ -402,9 +403,9 @@ def build(args, game):
 def macos_stage():
     """Both games enter here after the same Apple SDK and LLVM bootstrap."""
     parser = argparse.ArgumentParser()
-    parser.add_argument('--compiler', required=True)
-    parser.add_argument('--cxx', required=True)
-    parser.add_argument('--verbose', type=int)
+    parser.add_argument('--compiler')
+    parser.add_argument('--cxx')
+    parser.add_argument('--verbose', type=int, nargs='?', const=1, default=0)
     parser.add_argument('--no-tests', action='store_true')
     options = parser.parse_args(sys.argv[2:])
     game = os.environ['GEN4_GAME']
@@ -412,62 +413,50 @@ def macos_stage():
     port = ROOT / 'gen4' / game
     from trace_build import Runner, configuration_command
     runner = Runner(obj, options.verbose)
-    bootstrap = float(os.environ.get('HEARTGOLD_BOOTSTRAP_SECONDS', '0'))
-    runner.timings['Bootstrap'] = bootstrap
-    if game == 'heartgold':
-        configure = configuration_command(port, obj, options.compiler, options.cxx,
-                                          sys.executable, bool(runner.trace))
-        if runner.trace and '-S' in configure:
-            configure += ['--profiling-format=google-trace',
-                          '--profiling-output=' + str(runner.trace / 'configure.json')]
-        targets = ['heartgold_startup_ready', 'heartgold_cartridge']
-        audit = [sys.executable, '-B', str(port / 'compiler/native_sources.py'),
-                 '--audit', '--root', str(ROOT / 'upstream/pokeheartgold'),
-                 '--output', str(obj / 'source-audit.json')]
-    else:
-        llvm_config = Path(options.compiler).with_name('llvm-config')
-        llvm_dir = subprocess.check_output([llvm_config, '--cmakedir'], text=True).strip()
-        configure = ['cmake', '-S', str(port), '-B', str(obj), '-G', 'Ninja',
-                     '-DCMAKE_C_COMPILER=' + options.compiler, '-DCMAKE_CXX_COMPILER=' + options.cxx,
-                     '-DLLVM_DIR=' + llvm_dir, '-DPython3_EXECUTABLE=' + sys.executable,
-                     '-DCMAKE_BUILD_TYPE=' + os.environ['GEN4_CMAKE_BUILD_TYPE'],
-                     '-DPLATINUM_DS_BUILD=' + os.environ['PLATINUM_DS_BUILD']]
-        for key in ('PLATINUM_SOURCE',):
-            if key in os.environ:
-                configure.append(f'-D{key}={os.environ[key]}')
-        targets = ['platinum', 'platinum_link_check']
-        audit = ['cmake', '--build', str(obj), '--target', 'source_audit']
-
+    from dependencies import macos_tools
+    started = time.monotonic()
+    if bool(options.compiler) != bool(options.cxx):
+        parser.error('Pass both --compiler and --cxx to use an explicit toolchain')
+    compiler, cxx = (options.compiler, options.cxx) if options.compiler else macos_tools(runner)
+    bootstrap = runner.timings['Bootstrap'] = time.monotonic() - started
+    configure = configuration_command(port, obj, compiler, cxx, sys.executable, bool(runner.trace))
+    if runner.trace and '-S' in configure:
+        configure += ['--profiling-format=google-trace',
+                      '--profiling-output=' + str(runner.trace / 'configure.json')]
     runner.run('Dependencies and configure', configure)
-    runner.run('Source audit', audit)
+    build = ['cmake', '--build', str(obj), '--target']
+    runner.run('Source audit', [*build, 'gen4_source_audit'])
+    targets = ['gen4_desktop']
     if not options.no_tests:
         targets.append('gen4_checks')
-    native_env = dict(os.environ)
-    if runner.trace:
-        native_env['HEARTGOLD_COMMAND_TRACE'] = str(runner.trace / 'rules')
-    runner.run('Native build', ['cmake', '--build', str(obj), '--target', *targets], env=native_env)
+    runner.run('Native build', [*build, *targets])
     if runner.trace:
         from trace_build import inventory_snapshot
         inventory_snapshot(obj, runner.trace)
+    installed = Path(os.environ['GEN4_OUTPUT_ROOT']) / 'bin' / game
+    if not installed.is_file() or not installed.samefile(obj / game):
+        raise SystemExit(f'Launcher binary differs from the CMake build output for {game}')
     report = obj / 'native-overlays/dynamic-closure.json'
-    if game == 'heartgold':
-        runner.run('Symbol closure', [sys.executable, '-B', str(ROOT / 'gen4/common/overlays/native_overlay_link.py'),
-                                     '--task', 'native_dynamic_closure', str(obj / game), '--report', str(report)])
+    runner.run('Symbol closure', [sys.executable, '-B', str(ROOT / 'gen4/common/overlays/native_overlay_link.py'),
+                                  '--task', 'native_dynamic_closure', str(obj / game), '--report', str(report)])
     closure = json.loads(report.read_text())
-    expected = {'heartgold': 121, 'platinum': 123}[game]
-    if closure['application_images'] != expected or closure['missing']:
-        raise SystemExit(f'Expected {expected} images with no unresolved imports. See {report}')
-    print(f"{expected} images, {closure['strong_application_imports']} imports, 0 missing.")
+    # Check every original overlay by identity. All resident services must
+    # resolve inside the executable, with no extra application libraries.
+    bindings = json.loads(report.with_name('bindings.json').read_text())
+    expected = {game, *(f'lib{game}_image_{ident}.dylib' for ident in bindings)}
+    loaded = {Path(path).name for path in closure['dependencies']}
+    count = {'heartgold': 117, 'platinum': 122}[game]
+    if (len(bindings) != count or loaded != expected or closure['missing']
+            or closure['application_images'] != len(expected)):
+        raise SystemExit(f'Expected {game} and {count} bound overlays with no unresolved imports. See {report}')
+    print(f"{game} and {count} overlays, {closure['strong_application_imports']} imports, 0 missing.")
     runner.run('ARM64 executable', ['lipo', str(obj / game), '-verify_arch', 'arm64'])
     if not options.no_tests:
         runner.run('Testing', [sys.executable, '-B', str(ROOT / 'gen4/tests/run.py'),
                               '--game', game, '--build-dir', str(obj)])
     if game == 'heartgold' and os.environ.get('HEARTGOLD_CARTRIDGE'):
         runner.run('Runtime diagnostic', [str(obj / game), os.environ['HEARTGOLD_CARTRIDGE']], timeout=20)
-    if runner.trace:
-        from trace_build import inventory_generate
-        inventory_generate(runner.trace, bootstrap)
-        print(f"Diagnostic report  {runner.trace / 'summary.txt'}")
+    runner.finish(bootstrap)
 
 
 def main():
@@ -517,9 +506,9 @@ def main():
             print(f'Building {game} for {args.target} ({args.configuration})', flush=True)
             stages = (args.stage,)
             if args.target.startswith('windows-') and args.stage == 'game' and args.no_tests is False:
-                stages = ('compiler', 'guest32', 'sdk', 'game')
+                stages = ('compiler', 'guest32', 'game')
             for index, stage in enumerate(stages):
-                build(argparse.Namespace(**(vars(args) | {'stage': stage, 'clean': args.clean and index == 0})), game)
+                build(args, game, stage, initial=index == 0)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             print(f'{game}/{args.target}: {error}', file=sys.stderr)
             failed = True

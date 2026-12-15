@@ -3,18 +3,53 @@
 #include <windows.h>
 #include <assert.h>
 #include <errno.h>
+#include <process.h>
+#include <wchar.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ntr_host.h>
-#include <ntr_process.h>
+#include "../common/runtime/desktop.h"
 #include "native_network.h"
-#include "overlay_native.h"
-#include "g2.h"
+#include "graphics_memory.h"
+
+#ifdef HG_CARTRIDGE_PLATINUM
+#define TEST_EXECUTABLE "test_windows_platinum.exe"
+#else
+#define TEST_EXECUTABLE "test_windows_heartgold.exe"
+#endif
+
+/* _wexecv exits the first child. Only its replacement can signal success. */
+static int restart_probe(const char *event) {
+  const wchar_t *original = _wgetenv(L"GEN4_TEST_COMMAND");
+  if (!original) {
+    assert(!_wputenv_s(L"GEN4_TEST_COMMAND", GetCommandLineW()));
+    HG_RestartProcess();
+    return 1;
+  }
+  assert(!wcscmp(original, GetCommandLineW()));
+  HANDLE ready = OpenEventA(EVENT_MODIFY_STATE, FALSE, event);
+  assert(ready && SetEvent(ready) && CloseHandle(ready));
+  return 0;
+}
+
+static void check_restart(void) {
+  wchar_t event[64], module[32768];
+  assert(swprintf(event, 64, L"Gen4Restart%lu", GetCurrentProcessId()) > 0);
+  DWORD count = GetModuleFileNameW(NULL, module, 32768);
+  assert(count && count < 32768);
+  HANDLE ready = CreateEventW(NULL, FALSE, FALSE, event);
+  assert(ready && HG_UnsetEnv("GEN4_TEST_COMMAND") == 0);
+  assert(_wspawnl(_P_WAIT, module, L"\"Gen 4\"", L"restart", event,
+                  L"\"slot 1\" \"\" \"KELS \U0001f319\"", NULL) == 0);
+  assert(WaitForSingleObject(ready, 10000) == WAIT_OBJECT_0);
+  assert(CloseHandle(ready));
+}
 
 static void check_process(void) {
+  check_restart();
   uint32_t size = 0;
   assert(HG_GetExecutablePath(NULL, &size) == -1 && size > 1);
   char *path = malloc(size);
@@ -22,7 +57,7 @@ static void check_process(void) {
   uint32_t short_size = 1;
   assert(HG_GetExecutablePath(path, &short_size) == -1 && short_size == size);
   assert(HG_GetExecutablePath(path, &size) == 0 &&
-         strstr(path, "test_windows_heartgold.exe"));
+         strstr(path, TEST_EXECUTABLE));
   assert(HG_SetEnv("GEN4_PROCESS_TEST", "first", 1) == 0);
   assert(HG_SetEnv("GEN4_PROCESS_TEST", "second", 0) == 0);
   assert(!strcmp(getenv("GEN4_PROCESS_TEST"), "first"));
@@ -30,60 +65,23 @@ static void check_process(void) {
   assert(!strcmp(getenv("GEN4_PROCESS_TEST"), "second"));
   assert(HG_UnsetEnv("GEN4_PROCESS_TEST") == 0 && !getenv("GEN4_PROCESS_TEST"));
   free(path);
+
+  uint16_t name[8];
+  char encoded[8];
+  assert(HG_HostUtf8ToNfc("e\xcc\x81\xf0\x9f\x8c\x99", name, 8) == 3);
+  assert(name[0] == 0xe9 && name[1] == 0xd83c && name[2] == 0xdf19 && name[3] == 0);
+  assert(HG_HostUtf16ToUtf8(name, 3, encoded, 7) == 6);
+  assert(!strcmp(encoded, "\xc3\xa9\xf0\x9f\x8c\x99"));
+  assert(HG_HostUtf16ToUtf8(name, 3, encoded, 6) == -1);
+  assert(HG_HostUtf16ToUtf8(name, 2, encoded, sizeof(encoded)) == -1);
+  assert(HG_HostUtf8ToNfc("\xc0\x80", name, 8) == -1);
+  assert(HG_HostUtf8ToNfc("a", name, 0) == -1);
   puts("Win32 process path sizing and reset environment protocol: PASS");
 }
 
-/* Exercise the shared WinSock transport through the original SOC handle ABI. */
+void check_soc_transport(void);
 
-static void check_soc_transport(void)
-{
-    uint32_t loopback;
-    assert(HG_NetParseIPv4("127.0.0.1", &loopback));
-    assert(HG_NetSocket(2, 1, 0) == -39);
-    assert(HG_NetStart() == 0 && HG_NetIsStarted());
-    HG_NetAddress address = {8, 2, 0, loopback};
-    int listener = HG_NetSocket(2, 1, 0);
-    assert(listener > 0 && HG_NetBind(listener, &address) == 0);
-    assert(HG_NetGetSockName(listener, &address) == 0 && address.port);
-    assert(HG_NetListen(listener, 1) == 0);
-    int client = HG_NetSocket(2, 1, 0);
-    assert(client > 0 && HG_NetConnect(client, &address) == 0);
-    HG_NetAddress peer;
-    int server = HG_NetAccept(listener, &peer);
-    assert(server > 0 && peer.port && peer.ip == loopback);
-    char byte = 0;
-    assert(HG_NetRecv(server, &byte, 1, 4, NULL) == -6);
-    assert(HG_NetSend(client, "A", 1, 4, NULL) == 1);
-    HG_NetPollFd ready = {server, 1, 0};
-    assert(HG_NetPoll(&ready, 1, 524000) == 1 && ready.revents == 1);
-    HG_NetAddress remote;
-    assert(HG_NetRecv(server, &byte, 1, 2, &remote) == 1 && byte == 'A');
-    assert(remote.ip == peer.ip && remote.port == peer.port);
-    assert(HG_NetRecv(server, &byte, 1, 0, NULL) == 1 && byte == 'A');
-    assert(HG_NetFcntl(server, 4, 4) == 0 && HG_NetFcntl(server, 3, 0) == 4);
-    assert(HG_NetRecv(server, &byte, 1, 0, NULL) == -6);
-    assert(HG_NetClose(server) == 0 && HG_NetClose(client) == 0 && HG_NetClose(listener) == 0);
-
-    int receiver = HG_NetSocket(2, 2, 0);
-    int sender = HG_NetSocket(2, 2, 0);
-    address.port = 0;
-    assert(receiver > 0 && sender > 0 && HG_NetBind(receiver, &address) == 0);
-    assert(HG_NetGetSockName(receiver, &address) == 0 && address.port);
-    assert(HG_NetSend(sender, "B", 1, 0, &address) == 1);
-    assert(HG_NetRecv(receiver, &byte, 1, 0, &remote) == 1 && byte == 'B' && remote.ip == loopback);
-    assert(HG_NetClose(sender) == 0);
-    int next_sender = HG_NetSocket(2, 2, 0);
-    assert(next_sender > 0 && sender != next_sender);
-    ready = (HG_NetPollFd){sender, 1, 0};
-    assert(HG_NetPoll(&ready, 1, -1) == 1 && ready.revents == 0x80);
-    HG_NetStop();
-    assert(!HG_NetIsStarted() && HG_NetClose(next_sender) == -39);
-    puts("WinSock SOC transport: PASS (TCP, UDP, nonblocking, poll and handle lifetime)");
-}
-
-/* Disposable save only. Verify the reference flash and preservation contract.
- */
-int HG_BackupSync(void);
+void check_flash(const char *path);
 static void check_backup(int argc, char **argv) {
   assert(argc == 2);
   char path[4096];
@@ -91,150 +89,13 @@ static void check_backup(int argc, char **argv) {
            GetCurrentProcessId());
   /* CREATE_NEW inside HG_BackupOpen prevents replacing an existing file. */
   assert(GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES);
-  assert(HG_BackupOpen(path, 8192));
-  assert(HG_BackupSize() == 8192);
-  unsigned char bytes[8], input[8];
-  memset(input, 0x5a, sizeof input);
-  assert(HG_BackupRead(8184, bytes, 8));
-  for (unsigned i = 0; i < 8; ++i)
-    assert(bytes[i] == 0xff);
-  assert(!HG_BackupRead(8191, bytes, 2));
-  assert(!HG_BackupErase(8191, 2));
-  assert(HG_BackupWrite(8184, input, 8, 0));
-  assert(HG_BackupVerify(8184, input, 8));
-  HANDLE competing =
-      CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                  OPEN_EXISTING, 0, NULL);
-  assert(competing == INVALID_HANDLE_VALUE &&
-         GetLastError() == ERROR_SHARING_VIOLATION);
-  memset(input, 0xf0, 8);
-  assert(HG_BackupWrite(8184, input, 8, 1));
-  assert(HG_BackupRead(8184, bytes, 8));
-  for (unsigned i = 0; i < 8; ++i)
-    assert(bytes[i] == 0x50);
-  assert(HG_BackupSync());
-  HG_BackupClose();
-  assert(!HG_BackupOpen(path, 4096)); /* Wrong size cannot truncate the save. */
-  assert(HG_BackupOpen(path, 8192));
-  assert(HG_BackupRead(8184, input, 8));
-  assert(!memcmp(bytes, input, 8));
-  assert(HG_BackupErase(8184, 8));
-  assert(HG_BackupRead(8184, bytes, 8));
-  for (unsigned i = 0; i < 8; ++i)
-    assert(bytes[i] == 0xff);
-  HG_BackupClose();
+  check_flash(path);
   assert(DeleteFileA(path));
   puts("Win32 backup: preservation, exclusive writer, boundaries, "
        "program/erase and persistence PASS");
 }
 
-/* Exercise the cartridge transport with a disposable synthetic NitroFS header. */
-
-static void put32(uint8_t *bytes, uint32_t value)
-{
-    for (unsigned i = 0; i < 4; ++i)
-        bytes[i] = (uint8_t)(value >> (8 * i));
-}
-
-static void write_fixture(const char *path, const void *bytes, size_t count)
-{
-    FILE *file = fopen(path, "wb");
-    assert(file);
-    assert(fwrite(bytes, 1, count, file) == count);
-    assert(fclose(file) == 0);
-}
-
-static void check_cartridge(int argc, char **argv)
-{
-    char path[MAX_PATH];
-    assert(argc == 2 && GetTempFileNameA(argv[1], "ntr", 0, path));
-    uint8_t image[16384] = {0};
-    put32(image + 0x40, 0x200);
-    put32(image + 0x48, 0x2000);
-    put32(image + 0x50, 0x3000);
-#ifdef HG_CARTRIDGE_PLATINUM
-    memcpy(image + 12, "CPUE01", 6);
-    put32(image + 0x44, 7092);
-    put32(image + 0x4c, 3696);
-    put32(image + 0x54, 3904);
-#else
-    memcpy(image + 12, "ADAJ01", 6);
-    put32(image + 0x44, 2902);
-    put32(image + 0x4c, 3072);
-#endif
-    put32(image + 0x15c, 12345);
-    uint8_t header[0x160];
-    memset(header, 0xa5, sizeof header);
-    write_fixture(path, image, 1);
-    assert(!HG_CartridgeInitialize(path, header));
-    for (size_t i = 0; i < sizeof header; ++i)
-        assert(header[i] == 0xa5);
-
-    put32(image + 0x2000, 9);
-    put32(image + 0x2004, 8);
-    write_fixture(path, image, sizeof image);
-    assert(!HG_CartridgeInitialize(path, header));
-    put32(image + 0x2004, 10);
-    write_fixture(path, image, sizeof image);
-    assert(HG_CartridgeInitialize(path, header));
-    assert(!HG_CartridgeInitialize(path, header));
-    assert(memcmp(header, image, sizeof header) == 0);
-    assert(HG_CartridgeIdentity() == (12345 ^ sizeof image));
-    HG_CartridgeTransfer(0x2000, header, sizeof header);
-    assert(memcmp(header, image + 0x2000, sizeof header) == 0);
-    HG_CartridgeShutdown();
-    assert(DeleteFileA(path));
-    puts("Windows cartridge header, malformed extent rejection and readback passed");
-}
-
-static void resident(void) {}
-static void check_overlay(int argc, char **argv) {
-  assert(argc == 3);
-  unsigned arena, state = 99, initial = 7;
-  const void *entries[] = {resident};
-  HG_OverlayData data = {&state, &initial, sizeof state};
-  HG_OverlayImage *a =
-      HG_RegisterResidentOverlay(&arena, entries, 1, &data, 1, NULL, NULL);
-  assert(a && HG_BindOverlayID(39, a) && HG_LoadOverlayImage(a));
-  assert(state == 7 && HG_StartOverlayImage(a));
-  uint64_t generation = HG_OverlayGeneration(a);
-  assert(HG_AcquireOverlayEntry(a, generation, &arena, resident));
-  assert(!HG_UnloadOverlayImage(a) && errno == EBUSY);
-  HG_ReleaseOverlayEntry(a);
-  assert(HG_UnloadOverlayImage(a));
-  state = 88;
-  assert(HG_LoadOverlayImage(a) && state == 7 && HG_StartOverlayImage(a));
-  assert(!HG_AcquireOverlayEntry(a, generation, &arena, resident));
-  assert(HG_UnloadOverlayImage(a) && HG_ReleaseOverlayImage(a));
-  HMODULE library = LoadLibraryA(argv[1]);
-  assert(library);
-  int *initialized = (void *)GetProcAddress(library, "overlay_initialized");
-  int *bss = (void *)GetProcAddress(library, "overlay_bss");
-  int (*callback)(void) = (void *)GetProcAddress(library, "overlay_callback");
-  assert(initialized && bss && callback && *bss == 0);
-  HG_OverlayImage *image = HG_InspectOverlayImage(initialized);
-  assert(image);
-  assert(!HG_InspectOverlayImage(initialized) && errno == EEXIST);
-  for (int cycle = 0; cycle < 4; ++cycle) {
-    assert(HG_LoadOverlayImage(image));
-    assert(*initialized == 0x12345678 && *bss == 0);
-    assert(HG_StartOverlayImage(image) && *bss == 1 &&
-           callback() == 0x12345679);
-    *initialized = 23;
-    *bss = 17;
-    assert(HG_UnloadOverlayImage(image));
-  }
-  assert(HG_ReleaseOverlayImage(image));
-  assert(FreeLibrary(library));
-  library = LoadLibraryA(argv[2]);
-  assert(library);
-  initialized = (void *)GetProcAddress(library, "overlay_initialized");
-  assert(initialized && !HG_InspectOverlayImage(initialized) &&
-         errno == ENOTSUP);
-  assert(FreeLibrary(library));
-  puts("Windows resident and PE overlay state, constructors, ownership, "
-       "generations: PASS");
-}
+int check_cartridge(const char *dir);
 
 static atomic_uint pcm_frames;
 
@@ -277,10 +138,16 @@ static void check_desktop(void)
     uint16_t x, y;
     int touch;
     // A tap completed between two DS input polls must still reach the SDK.
-    assert(PostMessageW(window, WM_KEYDOWN, 'Z', 0));
-    assert(PostMessageW(window, WM_KEYUP, 'Z', 0));
-    assert(HG_RuntimePollInput(&x, &y, &touch) == 1);
-    assert(HG_RuntimePollInput(&x, &y, &touch) == 0);
+    const struct { WPARAM key; uint16_t mask; } taps[] = {
+        {'Z', 1}, {'X', 2}, {'S', 1024}, {'A', 2048}, {'E', 256}, {'Q', 512},
+        {VK_TAB, 4}, {VK_RETURN, 8}, {VK_RIGHT, 16}, {VK_LEFT, 32}, {VK_UP, 64}, {VK_DOWN, 128}
+    };
+    for (size_t i = 0; i < sizeof(taps) / sizeof(*taps); ++i) {
+        assert(PostMessageW(window, WM_KEYDOWN, taps[i].key, 0));
+        assert(PostMessageW(window, WM_KEYUP, taps[i].key, 0));
+        assert(HG_RuntimePollInput(&x, &y, &touch) == taps[i].mask);
+        assert(HG_RuntimePollInput(&x, &y, &touch) == 0);
+    }
 
     for (unsigned i = 0; i < 6; ++i)
         HG_RuntimePresent(pixels);
@@ -390,11 +257,11 @@ static void check_vulkan_g2(void)
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
+    if (argc >= 3 && !strcmp(argv[1], "restart")) return restart_probe(argv[2]);
     else if (!strcmp(argv[1], "process")) check_process();
     else if (!strcmp(argv[1], "soc_transport")) check_soc_transport();
     else if (!strcmp(argv[1], "backup")) check_backup(argc - 1, argv + 1);
-    else if (!strcmp(argv[1], "cartridge")) check_cartridge(argc - 1, argv + 1);
-    else if (!strcmp(argv[1], "overlay")) check_overlay(argc - 1, argv + 1);
+    else if (argc == 3 && !strcmp(argv[1], "cartridge")) return check_cartridge(argv[2]);
     else if (!strcmp(argv[1], "desktop")) check_desktop();
     else if (!strcmp(argv[1], "vulkan_g2")) check_vulkan_g2();
     else return 2;

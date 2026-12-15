@@ -1,5 +1,4 @@
 /* SPDX-License-Identifier: MIT */
-#include <nitro.h>
 #include <ntr_host.h>
 #include <assert.h>
 #include <stdatomic.h>
@@ -7,11 +6,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../common/runtime/image_file.h"
+#ifdef _WIN32
+#include "../common/guest32/guest32.h"
+#else
+#include <nitro.h>
 #include <unistd.h>
-
 #include <fcntl.h>
-#include "cartridge.h"
-#include "overlay_disk_format.h"
+#include "overlay_native.h"
 
 static int temporary_file(const char *dir, char *path, size_t size)
 {
@@ -21,6 +23,8 @@ static int temporary_file(const char *dir, char *path, size_t size)
     assert(fd >= 0);
     return fd;
 }
+
+#endif
 
 static void put32(uint8_t *p, uint32_t value)
 {
@@ -45,6 +49,161 @@ static void cartridge_header(uint8_t *rom, uint32_t fat)
 #endif
 }
 
+static void write_fixture(const char *path, const void *bytes, size_t count)
+{
+    FILE *file = fopen(path, "wb");
+    assert(file);
+    assert(fwrite(bytes, 1, count, file) == count);
+    assert(fclose(file) == 0);
+}
+
+/* Each invocation owns its synthetic image. The macOS tests also read the
+ * original Platinum cartridge through an independent descriptor below. */
+int check_cartridge(const char *dir)
+{
+    char path[4096];
+#ifdef _WIN32
+    assert(GetTempFileNameA(dir, "ntr", 0, path));
+#else
+    int fd = temporary_file(dir, path, sizeof path);
+    assert(!close(fd));
+#endif
+    uint8_t bytes[16384] = {0}, header[0x160];
+#if defined(HG_CARTRIDGE_PLATINUM) || defined(_WIN32)
+    const unsigned fat = 0x2000;
+#else
+    const unsigned fat = 0xd58;
+#endif
+    cartridge_header(bytes, fat);
+    put32(bytes + 0x50, 0x3000);
+    put32(bytes + 0x15c, 12345);
+    write_fixture(path, bytes, sizeof bytes);
+    HGImageFile cart = {0};
+    assert(HG_ImageOpen(&cart, path, HG_IMAGE_ROM, 0));
+    assert(!HG_ImageOpen(&cart, path, HG_IMAGE_ROM, 0));
+    assert(!HG_ImageTransfer(&cart, 0, header, sizeof header, HG_WRITE));
+    assert(HG_ImageTransfer(&cart, 0, header, sizeof header, HG_READ));
+    assert(!memcmp(header, bytes, sizeof header));
+    assert(!HG_ImageTransfer(&cart, UINT32_MAX, header, 1, HG_READ));
+    assert(!HG_ImageTransfer(&cart, sizeof bytes - 1, header, 2, HG_READ));
+    assert(!HG_ImageTransfer(&cart, 0, header, SIZE_MAX, HG_READ));
+    assert(!HG_ImageTransfer(&cart, 0, NULL, 1, HG_READ));
+    assert(HG_ImageTransfer(&cart, sizeof bytes, NULL, 0, HG_READ));
+#ifndef _WIN32
+    // Win32 opens mapped images with read sharing only.
+    assert(truncate(path, 1) == 0);
+    assert(!HG_ImageTransfer(&cart, 0, header, sizeof header, HG_READ));
+#endif
+    HG_ImageClose(&cart);
+    assert(!HG_ImageTransfer(&cart, 0, header, 0, HG_READ));
+    memset(header, 0xa5, sizeof header);
+    write_fixture(path, bytes, 1);
+    assert(!HG_CartridgeInitialize(path, header));
+    for (size_t i = 0; i < sizeof header; ++i)
+        assert(header[i] == 0xa5);
+
+    put32(bytes + fat, 9);
+    put32(bytes + fat + 4, 8);
+    write_fixture(path, bytes, sizeof bytes);
+    assert(!HG_CartridgeInitialize(path, header));
+    put32(bytes + fat + 4, 10);
+    write_fixture(path, bytes, sizeof bytes);
+    assert(HG_CartridgeInitialize(path, header));
+    assert(!HG_CartridgeInitialize(path, header));
+    assert(!memcmp(header, bytes, sizeof header));
+    assert(HG_CartridgeIdentity() == (12345 ^ sizeof bytes));
+    HG_CartridgeTransfer(fat, header, sizeof header);
+    assert(!memcmp(header, bytes + fat, sizeof header));
+#ifdef _WIN32
+    void *high = NULL;
+    assert(!Gen4_AllocateGuestMemory(&high, 4096, sizeof bytes));
+#else
+    void *high = malloc(sizeof bytes);
+#endif
+    assert(high && (uintptr_t)high > UINT32_MAX);
+    HG_CartridgeTransfer(0, high, sizeof bytes);
+    assert(!memcmp(high, bytes, sizeof bytes));
+    HG_CartridgeShutdown();
+#ifdef _WIN32
+    Gen4_ReleaseGuestMemory(high);
+    assert(DeleteFileA(path));
+#else
+    free(high);
+    assert(unlink(path) == 0);
+#endif
+    puts("Cartridge bounds, malformed extents, header, identity and high-pointer readback passed");
+    return 0;
+}
+
+int HG_BackupSync(void);
+
+/* Exercise both host implementations against the same disposable save. */
+void check_flash(const char *path)
+{
+    unsigned char bytes[8], input[8];
+    HGImageFile fresh = {0};
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        assert(HG_ImageOpen(&fresh, path, HG_IMAGE_BACKUP, 8192) && fresh.created);
+        HG_ImageRollback(&fresh, path);
+    }
+#ifndef _WIN32
+    /* A different file can take the same name while the old handle is live. */
+    assert(HG_ImageOpen(&fresh, path, HG_IMAGE_BACKUP, 8192) && fresh.created);
+    assert(!unlink(path));
+    write_fixture(path, "keep", 4);
+    HG_ImageRollback(&fresh, path);
+    assert(HG_ImageOpen(&fresh, path, HG_IMAGE_ROM, 0) && fresh.size == 4);
+    assert(HG_ImageTransfer(&fresh, 0, bytes, 4, HG_READ) && !memcmp(bytes, "keep", 4));
+    HG_ImageClose(&fresh);
+    assert(!unlink(path));
+#endif
+    assert(HG_BackupOpen(path, 8192));
+    assert(HG_BackupSize() == 8192);
+    assert(!HG_BackupOpen(path, 8192));
+    assert(!HG_BackupWrite(8191, "ab", 2, 0));
+    assert(!HG_BackupRead(UINT32_MAX, bytes, 1));
+    memset(input, 0x5a, sizeof input);
+    assert(HG_BackupRead(8184, bytes, 8));
+    for (unsigned i = 0; i < 8; ++i)
+        assert(bytes[i] == 0xff);
+    assert(!HG_BackupRead(8191, bytes, 2));
+    assert(!HG_BackupErase(8191, 2));
+    assert(HG_BackupWrite(8184, input, 8, 0));
+    assert(HG_BackupVerify(8184, input, 8));
+    HGImageFile competingImage = {0};
+    assert(!HG_ImageOpen(&competingImage, path, HG_IMAGE_BACKUP, 8192));
+#ifdef _WIN32
+    HANDLE reader = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                                OPEN_EXISTING, 0, NULL);
+    assert(reader != INVALID_HANDLE_VALUE && CloseHandle(reader));
+    HANDLE competing =
+        CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                    OPEN_EXISTING, 0, NULL);
+    assert(competing == INVALID_HANDLE_VALUE &&
+           GetLastError() == ERROR_SHARING_VIOLATION);
+#endif
+    memset(input, 0xf0, 8);
+    assert(HG_BackupWrite(8184, input, 8, 1));
+    assert(HG_BackupRead(8184, bytes, 8));
+    for (unsigned i = 0; i < 8; ++i)
+        assert(bytes[i] == 0x50);
+    assert(HG_BackupVerify(8184, bytes, sizeof bytes));
+    assert(!HG_BackupVerify(8184, input, sizeof input));
+    assert(HG_BackupSync());
+    HG_BackupClose();
+    assert(!HG_BackupOpen(path, 4096)); /* Wrong size cannot truncate the save. */
+    assert(HG_BackupOpen(path, 8192));
+    assert(HG_BackupRead(8184, input, 8));
+    assert(!memcmp(bytes, input, 8));
+    assert(HG_BackupErase(8184, 8));
+    assert(HG_BackupRead(8184, bytes, 8));
+    for (unsigned i = 0; i < 8; ++i)
+        assert(bytes[i] == 0xff);
+    HG_BackupClose();
+    assert(!HG_BackupRead(0, input, 1));
+}
+
+#ifndef _WIN32
 static int disk_format(void) {
     uint8_t disk[2 * HG_DS_OVERLAY_RECORD_SIZE] = {0};
 
@@ -97,6 +256,8 @@ static int backup(const char *dir)
     int fd = temporary_file(dir, path, sizeof path);
     assert(close(fd) == 0);
     assert(unlink(path) == 0);
+    check_flash(path);
+    assert(!unlink(path));
     const uint32_t size = 512 * 1024;
     assert(HG_BackupOpen(path, size));
     assert(!HG_BackupOpen(path, size));
@@ -151,64 +312,22 @@ static int backup(const char *dir)
     return 0;
 }
 
-static int cartridge(const char *dir, const char *original)
+static int original_cartridge(const char *original)
 {
-    if (original) {
-        unsigned char header[0x160], reference[0x160];
-        int rom = open(original, O_RDONLY);
-        assert(rom >= 0);
-        assert(read(rom, reference, sizeof reference) == sizeof reference);
-        assert(HG_CartridgeInitialize(original, header));
-        assert(!memcmp(header, reference, sizeof header));
-        uint32_t fnt = (uint32_t)header[0x40] | (uint32_t)header[0x41] << 8
-            | (uint32_t)header[0x42] << 16 | (uint32_t)header[0x43] << 24;
-        assert(pread(rom, reference, sizeof reference, fnt) == sizeof reference);
-        HG_CartridgeTransfer(fnt, header, sizeof header);
-        assert(!memcmp(header, reference, sizeof header));
-        HG_CartridgeShutdown();
-        assert(close(rom) == 0);
-        puts("PASS matching Platinum cartridge header and NitroFS table");
-        return 0;
-    }
-    char path[4096];
-    int fd = temporary_file(dir, path, sizeof path);
-    uint8_t bytes[16384] = {0};
-#ifdef HG_CARTRIDGE_PLATINUM
-    cartridge_header(bytes, 0x2000);
-#else
-    cartridge_header(bytes, 0xd58);
-#endif
-    assert(write(fd, bytes, sizeof bytes) == sizeof bytes);
-    HGCartridge cart = {0};
-    assert(HG_CartridgeOpen(&cart, path));
-    assert(!HG_CartridgeOpen(&cart, path));
-    unsigned char header[0x160];
-    assert(HG_CartridgeRead(&cart, 0, header, sizeof header));
-    assert(!memcmp(header, bytes, sizeof header));
-    assert(!HG_CartridgeRead(&cart, UINT32_MAX, header, 1));
-    assert(!HG_CartridgeRead(&cart, sizeof bytes-1, header, 2));
-    assert(!HG_CartridgeRead(&cart, 0, header, SIZE_MAX));
-    assert(!HG_CartridgeRead(&cart, 0, NULL, 1));
-    assert(HG_CartridgeRead(&cart, sizeof bytes, NULL, 0));
-    assert(ftruncate(fd, 1) == 0);
-    assert(!HG_CartridgeRead(&cart, 0, header, sizeof header));
-    HG_CartridgeClose(&cart);
-    assert(!HG_CartridgeRead(&cart, 0, header, 0));
-    memset(header, 0xa5, sizeof header);
-    assert(!HG_CartridgeInitialize(path, header));
-    for (unsigned i=0; i<sizeof header; ++i) assert(header[i] == 0xa5);
-    assert(pwrite(fd, bytes, sizeof bytes, 0) == sizeof bytes);
-    assert(HG_CartridgeInitialize(path, header));
-    assert(!memcmp(header, bytes, sizeof header));
-    unsigned char *high = malloc(sizeof bytes);
-    assert(high && (uintptr_t)high > UINT32_MAX);
-    HG_CartridgeTransfer(0, high, sizeof bytes);
-    assert(!memcmp(high, bytes, sizeof bytes));
-    free(high);
+    unsigned char header[0x160], reference[0x160];
+    int rom = open(original, O_RDONLY);
+    assert(rom >= 0);
+    assert(read(rom, reference, sizeof reference) == sizeof reference);
+    assert(HG_CartridgeInitialize(original, header));
+    assert(!memcmp(header, reference, sizeof header));
+    uint32_t fnt = (uint32_t)header[0x40] | (uint32_t)header[0x41] << 8
+        | (uint32_t)header[0x42] << 16 | (uint32_t)header[0x43] << 24;
+    assert(pread(rom, reference, sizeof reference, fnt) == sizeof reference);
+    HG_CartridgeTransfer(fnt, header, sizeof header);
+    assert(!memcmp(header, reference, sizeof header));
     HG_CartridgeShutdown();
-    close(fd);
-    assert(unlink(path) == 0);
-    puts("PASS synthetic storage: bounds, short read, failed bootstrap, header, high pointer, close");
+    assert(close(rom) == 0);
+    puts("PASS matching Platinum cartridge header and NitroFS table");
     return 0;
 }
 
@@ -318,6 +437,7 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "backup")) return backup(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "rom")) return rom_fs(argv[2]);
     if ((argc == 3 || argc == 4) && !strcmp(argv[1], "cartridge"))
-        return cartridge(argv[2], argc == 4 ? argv[3] : NULL);
+        return argc == 4 ? original_cartridge(argv[3]) : check_cartridge(argv[2]);
     return 2;
 }
+#endif

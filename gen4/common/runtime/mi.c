@@ -1,9 +1,8 @@
 /* Direct C translation of Nintendo's MIi_UncompressBackward:
- * pokeheartgold/lib/NitroSDK/src/crt0.c:135-188. See AGENTS.md for the
- * register/control-flow analysis. This is the size-less, in-place SDK API;
+ * pokeheartgold/lib/NitroSDK/src/crt0.c:135-188. This is the size-less, in-place SDK API;
  * callers provide a valid stream and enough writable expansion space.
  */
-#include <stdint.h>
+#include "byte_order.h"
 #include <stddef.h>
 #include <stdlib.h>
 #if defined(__APPLE__)
@@ -15,18 +14,12 @@
 #error "Cache maintenance for this platform has not been verified"
 #endif
 
-static uint32_t read_le32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
-        | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
 void MIi_UncompressBackward(void *bottom_arg)
 {
     if (!bottom_arg) return;
     uint8_t *bottom = bottom_arg;
-    uint32_t header = read_le32(bottom - 8);
-    uint32_t expansion = read_le32(bottom - 4);
+    uint32_t header = HG_ReadLE32(bottom - 8);
+    uint32_t expansion = HG_ReadLE32(bottom - 4);
     uint8_t *stop = bottom - (header & UINT32_C(0x00ffffff)); /* r1 */
     uint8_t *input = bottom - (header >> 24);                /* r3 */
     uint8_t *output = bottom + expansion;                   /* r2 */

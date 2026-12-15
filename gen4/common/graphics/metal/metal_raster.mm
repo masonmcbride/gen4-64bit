@@ -1,159 +1,99 @@
-#import "metal_raster.h"
-
+// SPDX-License-Identifier: MIT
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include "../graphics_memory.h"
+#include "hg_ds_graphics_library.h"
 
-#include <limits.h>
-#include <new>
-#include <stdio.h>
-
-/* This file is solely a macOS hardware service. It deliberately has no
- * G3SIM_* exports: those symbols belong to the DS command interpreter and
- * its native adapter, neither of which may be bypassed or fabricated. */
-
-static const char HG_MetalShaderSource[] = R"METAL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct ClipVertex { float4 position; float4 rgba; };
-struct RasterVertex { float4 position [[position]]; float4 rgba; };
-
-vertex RasterVertex hg_vertex(const device ClipVertex *vertices [[buffer(0)]],
-                              uint vertex_id [[vertex_id]]) {
-    RasterVertex out;
-    out.position = vertices[vertex_id].position;
-    out.rgba = vertices[vertex_id].rgba;
-    return out;
+id<MTLLibrary> HG_MetalLibrary(id<MTLDevice> device, NSError **error)
+{
+    dispatch_data_t data = dispatch_data_create(hg_metal_library, sizeof(hg_metal_library),
+        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{});
+    return [device newLibraryWithData:data error:error];
 }
 
-fragment float4 hg_fragment(RasterVertex in [[stage_in]]) {
-    return in.rgba;
-}
-)METAL";
-
-struct HGMetalRaster {
-    uint32_t width;
-    uint32_t height;
+struct HG_Raster : RasterExtent {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLTexture> target;
     id<MTLRenderPipelineState> pipeline;
 };
 
-static void logError(NSString *context, NSError *error)
+static bool failure(NSString *context, NSError *error = nil)
 {
-    fprintf(stderr, "HeartGold Metal: %s%s%s\n",
-            context.UTF8String,
-            error ? ": " : "",
+    fprintf(stderr, "Gen 4 Metal: %s%s%s\n", context.UTF8String, error ? ": " : "",
             error ? error.localizedDescription.UTF8String : "");
+    return false;
 }
 
-extern "C" HGMetalRaster *HG_MetalRasterCreate(uint32_t width, uint32_t height)
+static bool initialize(HG_Raster *raster)
+{
+    id<MTLDevice> device = raster->device = MTLCreateSystemDefaultDevice();
+    if (!device)
+        return failure(@"No Metal device");
+    raster->queue = [device newCommandQueue];
+    if (!raster->queue)
+        return failure(@"Could not create command queue");
+
+    NSError *error = nil;
+    id<MTLLibrary> library = HG_MetalLibrary(device, &error);
+    if (!library)
+        return failure(@"Could not load Metal shader library", error);
+    MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
+    descriptor.vertexFunction = [library newFunctionWithName:@"hg_vertex"];
+    descriptor.fragmentFunction = [library newFunctionWithName:@"hg_fragment"];
+    if (!descriptor.vertexFunction || !descriptor.fragmentFunction)
+        return failure(@"Metal shader entry point missing");
+    descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+    raster->pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+    if (!raster->pipeline)
+        return failure(@"Metal pipeline creation failed", error);
+
+    MTLTextureDescriptor *texture = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+        width:raster->width height:raster->height mipmapped:NO];
+    texture.storageMode = MTLStorageModeShared;
+    texture.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    raster->target = [device newTextureWithDescriptor:texture];
+    return raster->target != nil || failure(@"Metal texture allocation failed");
+}
+
+HG_Raster *HG_RasterCreate(uint32_t width, uint32_t height)
 {
     @autoreleasepool {
-        if (!width || !height || (size_t)width > SIZE_MAX / 4 ||
-            (size_t)height > SIZE_MAX / ((size_t)width * 4))
-            return nullptr;
-        HGMetalRaster *raster = new (std::nothrow) HGMetalRaster{};
-        if (!raster) return nullptr;
-        raster->width = width;
-        raster->height = height;
-        raster->device = MTLCreateSystemDefaultDevice();
-        if (!raster->device) {
-            logError(@"No Metal device", nil);
-            delete raster;
-            return nullptr;
-        }
-        raster->queue = [raster->device newCommandQueue];
-        if (!raster->queue) {
-            logError(@"Could not create command queue", nil);
-            delete raster;
-            return nullptr;
-        }
-        NSError *error = nil;
-        id<MTLLibrary> library = [raster->device newLibraryWithSource:[NSString stringWithUTF8String:HG_MetalShaderSource]
-                                                               options:nil error:&error];
-        if (!library) {
-            logError(@"Metal shader compilation failed", error);
-            delete raster;
-            return nullptr;
-        }
-        id<MTLFunction> vertex = [library newFunctionWithName:@"hg_vertex"];
-        id<MTLFunction> fragment = [library newFunctionWithName:@"hg_fragment"];
-        if (!vertex || !fragment) {
-            logError(@"Metal shader entry point missing", nil);
-            delete raster;
-            return nullptr;
-        }
-        MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
-        descriptor.vertexFunction = vertex;
-        descriptor.fragmentFunction = fragment;
-        descriptor.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
-        raster->pipeline = [raster->device newRenderPipelineStateWithDescriptor:descriptor
-                                                                          error:&error];
-        if (!raster->pipeline) {
-            logError(@"Metal pipeline creation failed", error);
-            delete raster;
-            return nullptr;
-        }
-        MTLTextureDescriptor *texture = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                         width:width height:height mipmapped:NO];
-        texture.storageMode = MTLStorageModeShared; // Apple Silicon unified memory
-        texture.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-        raster->target = [raster->device newTextureWithDescriptor:texture];
-        if (!raster->target) {
-            logError(@"Metal texture allocation failed", nil);
-            delete raster;
-            return nullptr;
-        }
-        return raster;
+        return RasterExtent::create(width, height, initialize);
     }
 }
 
-extern "C" void HG_MetalRasterDestroy(HGMetalRaster *raster)
+void HG_RasterDestroy(HG_Raster *raster)
 {
     delete raster;
 }
 
-extern "C" int HG_MetalRasterDrawClipTriangles(HGMetalRaster *raster,
-                                                  const HGMetalClipVertex *vertices,
-                                                  size_t count,
-                                                  uint8_t *rgba,
-                                                  size_t row_stride)
+int HG_RasterDrawClipTriangles(HG_Raster *raster, const HG_ClipVertex *vertices,
+                               size_t count, uint8_t *rgba, size_t row_stride)
 {
+    if (!raster || !raster->accepts(vertices, count, rgba, row_stride))
+        return 0;
     @autoreleasepool {
-        if (!raster || !rgba || count % 3 || (count && !vertices) ||
-            row_stride < (size_t)raster->width * 4 ||
-            count > SIZE_MAX / sizeof(HGMetalClipVertex))
-            return 0;
-        static_assert(sizeof(HGMetalClipVertex) == 8 * sizeof(float),
-                      "Metal host/vertex shader ABI mismatch");
         id<MTLBuffer> verticesBuffer = nil;
         if (count) {
             verticesBuffer = [raster->device newBufferWithBytes:vertices
                                                          length:count * sizeof(*vertices)
                                                         options:MTLResourceStorageModeShared];
-            if (!verticesBuffer) {
-                logError(@"Metal vertex-buffer allocation failed", nil);
-                return 0;
-            }
+            if (!verticesBuffer)
+                return failure(@"Metal vertex-buffer allocation failed");
         }
         id<MTLCommandBuffer> command = [raster->queue commandBuffer];
-        if (!command) {
-            logError(@"Metal command-buffer allocation failed", nil);
-            return 0;
-        }
+        if (!command)
+            return failure(@"Metal command-buffer allocation failed");
         MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
         pass.colorAttachments[0].texture = raster->target;
         pass.colorAttachments[0].loadAction = MTLLoadActionClear;
         pass.colorAttachments[0].storeAction = MTLStoreActionStore;
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
         id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
-        if (!encoder) {
-            logError(@"Metal render encoder creation failed", nil);
-            return 0;
-        }
+        if (!encoder)
+            return failure(@"Metal render encoder creation failed");
         if (count) {
             [encoder setRenderPipelineState:raster->pipeline];
             [encoder setCullMode:MTLCullModeNone];
@@ -163,10 +103,8 @@ extern "C" int HG_MetalRasterDrawClipTriangles(HGMetalRaster *raster,
         [encoder endEncoding];
         [command commit];
         [command waitUntilCompleted];
-        if (command.status != MTLCommandBufferStatusCompleted) {
-            logError(@"Metal frame did not complete", command.error);
-            return 0;
-        }
+        if (command.status != MTLCommandBufferStatusCompleted)
+            return failure(@"Metal frame did not complete", command.error);
         MTLRegion region = MTLRegionMake2D(0, 0, raster->width, raster->height);
         [raster->target getBytes:rgba bytesPerRow:row_stride fromRegion:region mipmapLevel:0];
         return 1;

@@ -154,7 +154,8 @@ def main(arguments=None):
             raise RuntimeError('Local WFC stack is only partially running; stop or repair it before launching')
         if all(active) and not healthy('http://127.0.0.1:9000/conntest'):
             raise RuntimeError('An existing local WFC listener failed its connection test')
-        ensure_service('wfc', [sys.executable, str(ROOT / 'gen4/heartgold/wireless/local_wfc_server.py'), '--enroll-existing'],
+        ensure_service('wfc', [sys.executable, '-B', str(ROOT / 'gen4/common/wireless/local_wfc.py'),
+                               '--game', 'heartgold', '--enroll-existing'],
                        lambda: all(listening(port) for port in ports) and qr2_bound() and healthy('http://127.0.0.1:9000/conntest'), owned)
         command = [environment['GEN4_EXECUTABLE']] if 'GEN4_EXECUTABLE' in environment else [str(ROOT / 'run_cmd'), 'heartgold']
         if arguments:

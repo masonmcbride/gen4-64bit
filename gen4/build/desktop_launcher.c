@@ -38,12 +38,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR arguments, int
     if (!executable_size || executable_size >= ARRAYSIZE(executable))
         return report_error(L"Could not locate the native game.");
 
-    for (unsigned i = 0; i < ARRAYSIZE(game_environment); ++i) {
-        if (GetEnvironmentVariableW(game_environment[i][0], NULL, 0)) continue;
-        if (!SetEnvironmentVariableW(game_environment[i][0], game_environment[i][1]))
-            return report_error(L"Could not set the game environment.");
-    }
-
     int size = swprintf(command, ARRAYSIZE(command), L"\"%ls\" %ls", executable, arguments);
     if (size < 0 || (size_t)size >= ARRAYSIZE(command))
         return report_error(L"The game command line is too long.");

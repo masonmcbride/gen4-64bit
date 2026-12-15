@@ -24,7 +24,6 @@ extern "C" SIM_config_type *SIM_GetConfigPtr() {
 }
 
 namespace {std::mutex lock; int16_t pending[460];size_t pendingOffset=230; int masterVolume=127;}
-#ifdef GEN4_AUDIO_CAPTURE
 
 namespace {
 struct CaptureUnit {
@@ -110,25 +109,14 @@ extern "C" void HG_SoundSetCaptureRunning(u32 mask, BOOL running)
     updateCaptureStatus();
 }
 
-#else
-extern "C" void HG_SoundSetCaptureRunning(u32 mask, BOOL)
-{
-    if (mask) {
-        fputs("Native sound capture is not implemented\n", stderr);
-        abort();
-    }
-}
-#endif
 extern "C" void HG_SoundLock(){lock.lock();}
 extern "C" void HG_SoundUnlock(){lock.unlock();}
 extern "C" void HG_SoundInitialize()
 {
     pendingOffset=230;
-#ifdef GEN4_AUDIO_CAPTURE
     std::fill(std::begin(capture), std::end(capture), CaptureUnit{});
     output[0] = output[1] = SND_OUTPUT_MIXER;
     HG_SoundBypassChannels = 0;
-#endif
     SIM_GetConfigPtr()->masterVolume=127;
     SND_ExChannelInit();SND_SeqInit();SIM_Audio_Init(44100);
 }
@@ -172,7 +160,6 @@ extern "C" void HG_SoundCommand(const SNDCommand *command)
     case SND_COMMAND_SETUP_CHANNEL_PCM:SND_SetupChannelPcm7(U(0,0,16),(void *)a[1],(SNDWaveFormat)U(3,24,2),(SNDChannelLoop)U(3,26,2),U(3,0,16),U(2,0,22),U(2,24,7),(SNDChannelDataShift)U(2,22,2),U(0,16,16),U(3,16,7));break;
     case SND_COMMAND_SETUP_CHANNEL_PSG:SND_SetupChannelPsg7(a[0],(SNDDuty)a[3],U(1,0,7),(SNDChannelDataShift)U(1,8,2),U(2,8,16),U(2,0,7));break;
     case SND_COMMAND_SETUP_CHANNEL_NOISE:SND_SetupChannelNoise7(a[0],U(1,0,7),(SNDChannelDataShift)U(1,8,2),U(2,8,16),U(2,0,7));break;
-#ifdef GEN4_AUDIO_CAPTURE
     case SND_COMMAND_SETUP_CAPTURE: {
         if (U(2,28,1) != SND_CAPTURE_IN_MIXER || U(2,27,1) != SND_CAPTURE_OUT_NORMAL) {
             fputs("Unsupported native sound capture routing\n", stderr);
@@ -184,7 +171,6 @@ extern "C" void HG_SoundCommand(const SNDCommand *command)
         updateCaptureStatus();
         break;
     }
-#endif
     case SND_COMMAND_MASTER_VOLUME:masterVolume=a[0];break;
     case SND_COMMAND_MASTER_PAN:SND_SetMasterPan7(a[0]);break;
     case SND_COMMAND_SURROUND_DECAY:SNDi_SetSurroundDecay7(a[0]);break;
@@ -202,17 +188,11 @@ extern "C" void HG_SoundCommand(const SNDCommand *command)
     }
     case SND_COMMAND_SHARED_WORK:SNDi_SharedWork=win_SNDi_SharedWork=(SNDSharedWork *)a[0];break;
     case SND_COMMAND_OUTPUT_SELECTOR:
-#ifdef GEN4_AUDIO_CAPTURE
         output[0] = static_cast<SNDOutput>(a[0]);
         output[1] = static_cast<SNDOutput>(a[1]);
         HG_SoundBypassChannels = (a[2] == SND_CHANNEL_OUT_BYPASS ? 1u << 1 : 0)
                                | (a[3] == SND_CHANNEL_OUT_BYPASS ? 1u << 3 : 0);
         break;
-#else
-        // The original mixer implements normal stereo mixer output only.
-        if(a[0]==SND_OUTPUT_MIXER && a[1]==SND_OUTPUT_MIXER && a[2]==SND_CHANNEL_OUT_MIXER && a[3]==SND_CHANNEL_OUT_MIXER)break;
-        [[fallthrough]];
-#endif
     default:fprintf(stderr,"Unsupported native sound command %u (%llu,%llu,%llu,%llu)\n",command->id,a[0],a[1],a[2],a[3]);abort();
     }
 }

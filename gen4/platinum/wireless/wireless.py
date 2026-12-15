@@ -1,123 +1,96 @@
 """Build the ARM7 and Wi-Fi providers from checksum-matched DS images."""
 import argparse
 from bisect import bisect_left
-from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
 from pathlib import Path
 import re
-import shlex
 import struct
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'common/compiler'))
-from source_rules import write_if_changed
+port = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(port / 'assets'), str(port.parent / 'common/compiler'), str(port.parent / 'common/overlays')]
+from cartridge import image_checksums, verified_image
+from assembly import (Block, SourceLayout, compile_region, emit_data, native_block,
+                      pointer_record, storage_blocks, storage_offsets, validate_object)
+from compilation import publish_dependencies
+from nitro_wireless import ack, compile_archive, generate_dwc_http
+from guest_link import MAIN_BASE, place_sections
+from source_rules import (WINDOWS_WIFI, arm_section, cmake_set,
+                          image_manifest, load_catalogue, write_if_changed)
 
 
-def arm7(game, build, out, compiler):
-    checksum, image_path = (game / 'platinum.us/sbins_arm7.sha1').read_text().split()
-    image = build / image_path.removeprefix('*')
-    if hashlib.sha1(image.read_bytes()).hexdigest() != checksum:
-        raise ValueError('ARM7 wireless compilation requires the matching Ichneumon image')
-    sdk_path = image.relative_to(build).parents[2]
-    meson_dirs = json.loads((build / 'meson-info/meson-info.json').read_text())['directories']
-    sdk = Path(meson_dirs['source']).resolve() / sdk_path
-    commands = json.loads((build / 'compile_commands.json').read_text())
+def arm7_inputs(game, commands):
+    sums = image_checksums(game / 'platinum.us/sbins_arm7.sha1')
+    image, = sums
+    sdk_path = Path(image).parents[2]
     rows = [row for row in commands
             if Path(row['output']).is_relative_to(sdk_path)
             and Path(row['output']).parent.name in ('libwm_arm7.a.p', 'libwl_arm7.a.p')
             and row['file'].endswith('.c')]
     originals = [(Path(row['directory']) / row['file']).resolve() for row in rows]
+    return sums, image, rows, originals
+
+
+def wireless_members(game, ds_build, middleware, commands):
+    """Use the DS link map for Download Play and the SDK overlay for settings."""
+    link = (ds_build / 'main.nef.xMAP').read_text()
+    downloads = dict.fromkeys(re.findall(r'\(libmb\.a src_(mb_[a-z_]+)', link))
+    settings = image_manifest(middleware / 'main.lsf')['OVY_13']['objects']
+    sources = {
+        'mb': [f'src/{name}.c' for name in downloads],
+        'wfc_setup': [obj[:-2] + '.c' for obj in settings if obj.startswith('src/wifi_setup/')],
+    }
+    rules = load_catalogue(port / 'wireless/sources.json')
+    for group, members in sources.items():
+        if not members:
+            raise ValueError(f'Empty original wireless archive: {group}')
+        for rule in rules:
+            if not rule.startswith(group + '/'):
+                continue
+            path = rule.removeprefix(group + '/')
+            if path.endswith('.h'):
+                members.append(path)
+            elif path not in members:
+                raise ValueError(f'Adapted member absent from original archive: {rule}')
+        yield from cmake_set(group + '_members', members)
+    _, image, _, originals = arm7_inputs(game, commands)
+    yield from cmake_set('arm7_image', [image])
+    yield from cmake_set('arm7_members', (source.name for source in originals))
+    yield from cmake_set('windows_wifi', WINDOWS_WIFI)
+    yield from cmake_set('wireless_adaptations', (name for name in rules if '/' in name))
+
+
+def arm7(game, build, out, compiler, codegen=None, depfile=None):
+    commands = json.loads((build / 'compile_commands.json').read_text())
+    sums, image_path, rows, originals = arm7_inputs(game, commands)
+    verified_image(build / image_path, sums, image_path)
+    meson_dirs = json.loads((build / 'meson-info/meson-info.json').read_text())['directories']
+    sdk = Path(meson_dirs['source']).resolve() / Path(image_path).parents[2]
     if len(rows) != 62 or len({p.stem for p in originals}) != len(rows) or not all(
             Path(row['directory']).resolve() == build and source.is_relative_to(sdk)
             for row, source in zip(rows, originals)):
         raise ValueError('Platinum ARM7 wireless compiler inputs changed')
 
-    # Only the freestanding compiler's C-library declarations are needed here.
-    # Actual external runtime calls are resolved as separate guest32 providers.
-    headers = out / 'headers'
-    write_if_changed(headers / 'stdio.h', '#pragma once\n#include <stddef.h>\n#include <stdarg.h>\n'
-                     'int printf(const char *, ...);\nint sprintf(char *, const char *, ...);\n'
-                     'int snprintf(char *, size_t, const char *, ...);\n')
-    write_if_changed(headers / 'string.h', '#pragma once\n#include <stddef.h>\n'
-                     'void *memcpy(void *, const void *, size_t);\nvoid *memset(void *, int, size_t);\n'
-                     'int memcmp(const void *, const void *, size_t);\nsize_t strlen(const char *);\n')
-    write_if_changed(headers / 'stdlib.h', '#pragma once\n#include <stddef.h>\nvoid abort(void);\nint abs(int);\n')
-
-    wl_command = sdk / 'include/nitro_wl/ARM7/WlCmd.h'
-    source = wl_command.read_text()
-    if source.count('union _element {') != 1:
-        raise ValueError('Platinum WL anonymous union declaration changed')
-    compatibility_header = headers / wl_command.name
-    write_if_changed(compatibility_header, source.replace('union _element {', 'union {'))
-    vfs = out / 'vfs.json'
-    write_if_changed(vfs, json.dumps({'version': 0, 'use-external-names': False, 'roots': [
-        {'type': 'file', 'name': str(wl_command), 'external-contents': str(compatibility_header)}]}))
-
-    def compile_one(item):
-        row, source = item
-        original_options = [word for word in shlex.split(row['command'])
-                            if word.startswith(('-I', '-D')) and word not in {
-                                '-DSDK_ARM9', '-DSDK_CW_FORCE_EXPORT_SUPPORT',
-                                '-DSP1P3_BUG_FOR_CONDITIONAL_ASM_INSTRUCTIONS'}]
-        flags = ['--target=armv5te-none-eabi', '-ffreestanding', '-fno-builtin', '-fsigned-char',
-                 '-std=gnu89', '-Wno-incompatible-library-redeclaration', '-g', '-O0',
-                 '-Xclang', '-disable-O0-optnone', '-Xclang', '-disable-llvm-passes',
-                 *original_options, '-I' + str(headers), '-ivfsoverlay', vfs,
-                 '-include', 'nitro.h', '-S', '-emit-llvm']
-        result = subprocess.run([compiler, *flags, source, '-o', out / (source.stem + '.ll')],
-                                cwd=build, text=True, capture_output=True)
-        write_if_changed(out / (source.stem + '.log'), result.stderr)
-        if result.returncode:
-            raise RuntimeError(f'ARM7 front end failed for {source.name}. See {out / (source.stem + ".log")}')
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(compile_one, zip(rows, originals)))
-    write_if_changed(out / 'inventory.json', json.dumps({'arm7_sha1': checksum,
+    dependencies = compile_archive(sdk, build, out, compiler, dict(zip(originals, rows)), codegen)
+    write_if_changed(out / 'inventory.json', json.dumps({'arm7_sha1': sums[image_path],
         'members': [str(path.relative_to(sdk)) for path in originals]}, indent=2) + '\n')
-
-
-def ack(args):
-    symbols = subprocess.check_output([args.readelf, '--wide', '--symbols', args.nef], text=True)
-    global_record, = re.findall(r'^\s*\d+:\s+(\w+)\s+(\d+)\s+OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+wmspW$', symbols, re.M)
-    function_record, = re.findall(r'^\s*\d+:\s+(\w+)\s+(\d+)\s+FUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+WMSP_GetBuffer4Callback2Wm9$', symbols, re.M)
-    address, size = int(global_record[0], 16), int(global_record[1])
-    entry, function_size = int(function_record[0], 16), int(function_record[1])
-    image = args.image.read_bytes()
-    sections = struct.unpack('<9I', image[-36:])
-    main, main_size, _, wram, wram_size, _, ext, ext_size, ext_bss = sections
-    if (main, wram, ext) != (0x027e0000, 0x037f8000, 0x06000000) or not (
-            wram <= entry < entry + function_size <= wram + wram_size and
-            ext + ext_size <= address < address + size <= ext + ext_size + ext_bss):
-        raise ValueError('original ARM7 wireless coordinates changed')
-    wram_start = 0x1e8 + main_size
-    start = wram_start + (entry - wram)
-    # The matched code loads this address to read and set the callback flag.
-    routine = image[start:start + function_size + 8]
-    if struct.pack('<I', 0x027fff96) not in routine:
-        raise ValueError('ARM7 WM acknowledgement word changed')
-    abi = {'version': 1, 'calls': {}, 'exports': {}, 'globals': {'wmspW': {'offset': address, 'size': size}}}
-    write_if_changed(args.abi, json.dumps(abi, indent=2) + '\n')
-    write_if_changed(args.native, 'target datalayout = "e-p:64:64"\n')
+    publish_dependencies(depfile or out / 'arm7.d', out / 'inventory.json', dependencies)
 
 
 def backup(args):
-    image = args.input.read_bytes()
-    expected = next(line.split()[0] for line in
-                    (args.game / 'platinum.us/sbins_shared.sha1').read_text().splitlines()
-                    if line.endswith(' *main.sbin'))
-    if hashlib.sha1(image).hexdigest() != expected:
-        raise ValueError('DWC firmware tables require the matching DS main.sbin')
-
-    # Locations from the matching Rev 1 DS link map. These three regions also
-    # match the shared DWC backup provider's tables in the HeartGold reference.
-    tables = {
-        'DWCi_SETTING_NONE': (0x020F9534, bytes.fromhex('00 00 00 00')),
-        'DWCi_util_wifiid_exctable': (0x020F9538, bytes.fromhex('01 02 00 04 03 05 06 07')),
-        'DWCi_util_wifiid_ttable': (0x020F9540, bytes.fromhex('05 09 01 0e 0c 02 0a 00 0b 0d 03 04 08 06 0f 07')),
-    }
-
+    image = verified_image(args.input, image_checksums(args.game / 'platinum.us/sbins_shared.sha1'), 'main.sbin')
+    layout = SourceLayout.read(args.assembly)
+    link = args.input.with_name('main.nef.xMAP').read_text()
+    tables = re.findall(r'^\s*([0-9A-Fa-f]+) (\w+) \.rodata (\w+)\s+\(libdwcbm\.a ', link, re.M)
+    names = {block.symbol for block in layout.blocks if block.section == '.rodata'}
+    if len(tables) != 3 or {name for _, _, name in tables} != names:
+        raise ValueError('Unexpected Platinum DWC backup table count')
+    # Every symbol in the linked SDK must agree on the original section base.
+    addresses = [(name, int(address, 16)) for address, _, name in tables]
+    section = place_sections(layout.raw, layout.labels, addresses)['.rodata']
+    if section['address'] != MAIN_BASE + 0xf9534:
+        raise ValueError('Platinum DWC backup table placement changed')
     source = [
         '#include "dwc/dwc_bm_internal.h"',
         '',
@@ -130,12 +103,12 @@ def backup(args):
         '_Alignas(32) u8 Work[32];',
         '',
     ]
-    for name, (address, original) in tables.items():
-        offset = address - 0x02000000
-        data = image[offset:offset + len(original)]
-        if data != original:
+    for address, extent, name in tables:
+        offset, size = int(address, 16) - MAIN_BASE, int(extent, 16)
+        data = layout.constant(name, '.rodata', int(address, 16) - section['address'], size)
+        if image[offset:offset + size] != data:
             raise ValueError(f'DWC table differs from the shared provider: {name}')
-        source.append(f'const u8 {name}[{len(data)}] = {{' + ', '.join(f'0x{byte:02x}' for byte in data) + '};')
+        source.append(f'const u8 {name}[{size}] = {{' + ', '.join(f'0x{byte:02x}' for byte in data) + '};')
     source.extend([
         '',
         '/* Both SDK releases test the same pair of serialized user IDs. */',
@@ -148,27 +121,8 @@ def backup(args):
     write_if_changed(args.output, '\n'.join(source))
 
 
-DOWNLOAD_ARRAYS = {
-    'gNdBase64Alphabet': ('char', 65, 1),
-    'gNdApInfoTemplate': ('char', 13, 1),
-    'gNdActionList': ('char', 9, 1),
-    'gNdActionCount': ('char', 9, 1),
-    'gNdActionContents': ('char', 13, 1),
-    'gNdPowersOfTen': ('u64', 16, 8),
-    'gNhttpDefaultBoundary': ('char', 20, 1),
-    'gNhttpFormDataHeader': ('char', 38, 1),
-    'gNhttpOctetStreamHeader': ('char', 75, 1),
-    'gNhttpDecimalDivisors': ('u32', 9, 4),
-}
-
-
 def auth(args):
-    checksums = {name.removeprefix('*'): value for value, name in
-                 (line.split() for line in args.checksums.read_text().splitlines())}
-    binary = args.overlay.read_bytes()
-    if hashlib.sha1(binary).hexdigest() != checksums[args.overlay.name]:
-        raise ValueError(f'DWC data requires the matching {args.overlay.name} overlay')
-
+    binary = verified_image(args.overlay, image_checksums(args.checksums))
     if args.wds:
         # The original scan callback addresses these four bytes directly.
         start = 0x0221597c - 0x021d0d80
@@ -179,37 +133,15 @@ def auth(args):
         write_if_changed(args.output, f'#include <nitro/types.h>\nconst u8 platinumWdsKeyPrefix[4] = {{{initializer}}};\n')
         return
 
-    from assembly import parse, raw_layout
-    if not args.assembly:
-        raise ValueError('DWC strings require a matching assembly input')
-    raw, labels, _ = raw_layout(parse(args.assembly))
-
-    symbols = set()
-    for path in args.source:
-        source = re.sub(r'^extern char [^\n]+\n', '', path.read_text(), flags=re.M)
-        symbols.update(re.findall(r'\b(?:sStr|sFmt)_\w+\b', source))
-    const_arrays = DOWNLOAD_ARRAYS if args.download else {}
-    symbols.update(const_arrays)
-    lines = ['/* HTTP constants checked against the original Platinum overlay. */', '#include <nitro/types.h>']
-    for name in sorted(symbols):
-        section, start = labels[name]
-        if name in const_arrays:
-            item_type, count, width = const_arrays[name]
-            end = start + count * width
-        else:
-            item_type, width = 'char', 1
-            end = raw[section].index(b'\x00', start) + 1
-        values = raw[section][start:end]
-        if not values or values not in binary:
-            raise ValueError(f'HeartGold HTTP data absent from matching Platinum overlay: {name}')
-        initializer = ', '.join(hex(int.from_bytes(values[i:i + width], 'little'))
-                                for i in range(0, len(values), width))
-        qualifier = 'const ' if args.download else ''
-        lines.append(f'{qualifier}{item_type} {name}[] = {{{initializer}}};')
-    write_if_changed(args.output, '\n'.join(lines) + '\n')
+    if not (args.assembly and args.state and args.source):
+        raise ValueError('DWC members require their SDK sources, constants and state layout')
+    recipes = load_catalogue(Path(__file__).with_name('sources.json'))
+    generate_dwc_http(args.source, args.output, args.assembly, args.state, binary, download=args.download,
+                      recipes=recipes, description='original Platinum overlay')
 
 
 OVERLAY_BASE = 0x0221F800
+R_ARM_ABS32 = 2
 DWC_ASM = 'lib/NitroDWC/asm'
 # These member ranges match HeartGold OVY_13 byte for byte outside relocated words.
 REGIONS = (
@@ -237,85 +169,114 @@ POINTER_ARRAYS = {
 # Original Platinum addresses and their corresponding native C providers.
 POINTER_RECORDS = {
     'gWifiSetupTextEntryParams': {
-        16: (0x0223DE08, '_WifiSetupConnections_SetSsid'),
-        20: (0x0223DE38, '_WifiSetupConnections_SetWepKey'),
+        16: (0x0223DE08, 'WifiSetupConnections_SetSsid'),
+        20: (0x0223DE38, 'WifiSetupConnections_SetWepKey'),
     },
     'gWifiSetupAddressEntryFuncs': {
-        0: (0x0223DFD0, '_WifiSetupConnections_SetIpAddress'),
-        4: (0x0223DFEC, '_WifiSetupConnections_SetSubnetMask'),
-        8: (0x0223E008, '_WifiSetupConnections_SetGateway'),
-        12: (0x0223E028, '_WifiSetupConnections_SetPrimaryDns'),
-        16: (0x0223E048, '_WifiSetupConnections_SetSecondaryDns'),
+        0: (0x0223DFD0, 'WifiSetupConnections_SetIpAddress'),
+        4: (0x0223DFEC, 'WifiSetupConnections_SetSubnetMask'),
+        8: (0x0223E008, 'WifiSetupConnections_SetGateway'),
+        12: (0x0223E028, 'WifiSetupConnections_SetPrimaryDns'),
+        16: (0x0223E048, 'WifiSetupConnections_SetSecondaryDns'),
     },
     'gWifiSetupConnectionTestParams': {
-        0: (0x0223BF84, '_WifiSetupConnectionTest_Alloc'),
-        4: (0x0223BF98, '_WifiSetupConnectionTest_Free'),
+        0: (0x0223BF84, 'WifiSetupConnectionTest_Alloc'),
+        4: (0x0223BF98, 'WifiSetupConnectionTest_Free'),
     },
-    'gWifiSetupConfig': {0: (0x0225224C, '_gWifiSetupRecordBuffer + 8')},
+    'gWifiSetupConfig': {0: (0x0225224C, 'gWifiSetupRecordBuffer + 8')},
     'gWifiSetupSocket': {
-        12: (0x02226681, '_WifiSetup_SocketAlloc'),
-        16: (0x02226699, '_WifiSetup_SocketFree'),
+        12: (0x02226681, 'WifiSetup_SocketAlloc'),
+        16: (0x02226699, 'WifiSetup_SocketFree'),
     },
     'sWifiSetupLinkSocConfig': {
-        4: (0x02227BC9, '_WifiSetupLink_Alloc'),
-        8: (0x02227BF9, '_WifiSetupLink_Free'),
-        72: (0x022498AC, '_sStr_NINTENDO_DS_2'),
+        4: (0x02227BC9, 'WifiSetupLink_Alloc'),
+        8: (0x02227BF9, 'WifiSetupLink_Free'),
+        72: (0x022498AC, 'sStr_NINTENDO_DS_2'),
     },
     'gWifiSetupTransferSessionParams': {
-        0: (0x02249D28, '_sStr_DwcMoveChildSrl'),
-        4: (0, '0'),
-        8: (0, '0'),
-        12: (0x02249D54, '_sStr_DwcMoveBannerChar'),
-        16: (0x02249D3C, '_sStr_DwcMoveBannerPlt'),
+        0: (0x02249D28, 'sStr_DwcMoveChildSrl'),
+        4: (0, None),
+        8: (0, None),
+        12: (0x02249D54, 'sStr_DwcMoveBannerChar'),
+        16: (0x02249D3C, 'sStr_DwcMoveBannerPlt'),
     },
 }
 
 
 def relocations(readelf, elf):
-    output = subprocess.check_output([readelf, '-Wr', elf], text=True)
-    member = output.split("Relocation section '.relawfc_settings'", 1)[1].split('Relocation section', 1)[0]
-    return sorted((int(offset, 16) - OVERLAY_BASE, kind) for offset, kind in
-                  re.findall(r'^([0-9a-f]+)\s+\S+\s+(R_ARM_\w+)', member, re.M))
+    # Decode only the original settings overlay instead of rendering all ARM9 relocations.
+    headers = subprocess.check_output([readelf, '-SW', elf], text=True)
+    _, stride, data = arm_section(elf, headers, '.relawfc_settings', 'RELA')
+    if stride != 12 or len(data) % stride:
+        raise ValueError('Invalid ARM ELF32 relocation stride')
+    return sorted((address - OVERLAY_BASE, info & 0xff)
+                  for address, info, addend in struct.iter_unpack('<IIi', data))
+
+
+def setup_record(section, address, data, names, pointers, locals_by_address):
+    """Bind verified overlay words to native functions, data and anonymous strings."""
+    labels = {name: (section, 0) for name in names}
+    labels.update({name: (section, pos - address) for pos, name in locals_by_address.items()
+                   if address <= pos < address + len(data)})
+    targets = {i: locals_by_address[t] if isinstance(t, int) else t for i, t in pointers.items()}
+    functions = {t for t in targets.values() if t and t.startswith('WifiSetup')}
+    refs = {(section, i): (t, 4) for i, t in targets.items() if t}
+    layout = SourceLayout('wfc_settings.sbin', tuple(Block(n, section, 0, public=n in names) for n in labels),
+                          {section: data}, labels, refs)
+    records = []
+    if targets:
+        # Anonymous strings after a pointer array belong to the same span,
+        # outside the typed array. Only structured records get tail padding.
+        size = len(data) if names[0] in POINTER_RECORDS else 4 * POINTER_ARRAYS[names[0]]
+        records.append(pointer_record(names[0], 0, size, targets, functions=functions))
+    blocks, _ = compile_region(layout, section, 0, len(data), records,
+                               owner='wfc_settings', requested_owner='wfc_settings', function_targets=functions)
+    alignment = max(8 if targets else 1, min(address & -address, 32))
+    blocks[0]['alignment'] = blocks[0]['explicit_alignment'] = alignment
+    if section == '.rodata':
+        for block in blocks:
+            block['segment'] = '__DATA_CONST' if targets else '__TEXT'
+    return blocks
 
 
 def setup(args):
-    from assembly import parse, raw_layout
-
-    checksums = {name.lstrip('*'): value for value, name in
-                 (line.split() for line in args.checksums.read_text().splitlines())}
-    overlay = args.overlay.read_bytes()
-    if hashlib.sha1(overlay).hexdigest() != checksums['wfc_settings.sbin']:
-        raise ValueError('Wi-Fi setup data requires the matching wfc_settings.sbin')
+    overlay = verified_image(args.overlay, image_checksums(args.checksums), 'wfc_settings.sbin')
     original_relocations = relocations(args.readelf, args.elf)
     offsets = [offset for offset, _ in original_relocations]
     chunks = []
     deferred = 0
+    sources = dict.fromkeys(source for source, _, _ in REGIONS)
+    layouts = {source: SourceLayout.read(args.root / source) for source in sources}
     for source, section, start in REGIONS:
-        sections, labels, references = raw_layout(parse(args.root / source))
+        layout = layouts[source]
+        labels = layout.labels
         if source == 'asm/wifi_setup_data.s':
             # SocConfig is embedded in WifiSetupSocketState. Keep them in one
             # linker atom so the native pointer fields follow the socket state.
+            labels = labels.copy()
             del labels['sWifiSetupSocConfig']
-        raw = sections[section]
+        raw = layout.raw[section]
         end = start + len(raw)
         native_bytes = overlay[start:end]
         first = bisect_left(offsets, start)
         last = bisect_left(offsets, end)
         words = {offset - start for offset, kind in original_relocations[first:last]
-                 if kind == 'R_ARM_ABS32' and offset % 4 == 0 and offset + 4 <= end}
+                 if kind == R_ARM_ABS32 and offset % 4 == 0 and offset + 4 <= end}
         if len(words) != last - first or any(offset not in words or width != 4
-                for (seg, offset), (_, width) in references.items() if seg == section):
+                for (seg, offset), (_, width) in layout.references.items() if seg == section):
             raise ValueError(f'Unexpected Wi-Fi setup relocations in {source} {section}')
         pointer_bytes = {byte for word in words for byte in range(word, word + 4)}
         if len(native_bytes) != len(raw) or any(a != b and i not in pointer_bytes
                 for i, (a, b) in enumerate(zip(raw, native_bytes))):
             raise ValueError(f'Wi-Fi setup data differs between ROMs in {source} {section}')
 
-        starts = sorted({offset for segment, offset in labels.values() if segment == section})
-        limits = dict(zip(starts, starts[1:] + [len(raw)]))
-        for lo in starts:
-            hi = limits[lo]
-            names = [name for name, position in labels.items() if position == (section, lo)]
+        by_offset = {}
+        for name, (segment, offset) in labels.items():
+            if segment == section:
+                by_offset.setdefault(offset, []).append(name)
+        starts = sorted(by_offset)
+        for lo, hi in zip(starts, starts[1:] + [len(raw)]):
+            names = by_offset[lo]
             size = POINTER_ARRAYS.get(names[0], 0)
             record = POINTER_RECORDS.get(names[0], {})
             relative_words = sorted(word - lo for word in words if lo <= word < hi)
@@ -342,13 +303,16 @@ def setup(args):
     # serialized DS pointer is written into the generated native object.
     targets = {value for _, _, _, _, pointers in chunks for value in pointers.values()
                if isinstance(value, int)}
-    valid_targets = {byte for _, address, data, _, pointers in chunks
-                     for byte in range(address, address + len(data))
-                     if all(not address + i <= byte < address + i + 4 for i in pointers)}
+    unresolved = targets.copy()
+    for _, address, data, _, pointers in chunks:
+        for target in targets:
+            pos = target - address
+            if 0 <= pos < len(data) and pos - pos % 4 not in pointers:
+                unresolved.discard(target)
     # The utility's wireless state names target a separate part of the matching
     # overlay's string pool. Their table has an ABS32 relocation for every name.
     state_names = {}
-    for target in sorted(targets - valid_targets):
+    for target in sorted(unresolved):
         start = target - OVERLAY_BASE
         end = overlay.find(b'\0', start, 0x2B700)
         if not (0x2AEB8 <= start < end) or not re.fullmatch(
@@ -356,65 +320,31 @@ def setup(args):
             raise ValueError(f'Unresolved Wi-Fi setup data pointer at {target:#x}')
         state_names[target] = overlay[start:end + 1]
 
-    coff = args.object_format == 'coff'
-    prefix = '' if coff else '_'
-    assembly = ['// Generated from verified Platinum Wi-Fi settings data.']
-    if not coff:
-        assembly.append('.subsections_via_symbols')
-    mutable = '.section .ntrdata,"dw"' if coff else '.data'
-    readonly = '.section .rdata,"dr"' if coff else '.section __TEXT,__const'
+    local = {target: f'Lwfc_data_{target:x}' for target in targets}
     emitted = set()
+    blocks = []
     for section, address, data, names, pointers in chunks:
         if emitted.intersection(names):
             raise ValueError(f'Duplicate Wi-Fi setup labels: {emitted.intersection(names)}')
-        if section == '.rodata':
-            assembly.append('.section __DATA_CONST,__const' if pointers and not coff else readonly)
-        else:
-            assembly.append(mutable)
-        alignment = max(8 if pointers else 1, min(address & -address, 32))
-        assembly.append(f'.balign {alignment}')
-        for name in names:
-            assembly.extend((f'.globl {prefix}{name}', f'{prefix}{name}:'))
-        labels = {target - address for target in targets if address <= target < address + len(data)}
-        start = 0
-        for end in sorted(labels | pointers.keys() | {len(data)}):
-            for index in range(start, end, 16):
-                values = ', '.join(f'{byte:#04x}' for byte in data[index:min(index + 16, end)])
-                assembly.append(f'.byte {values}')
-            if end in labels:
-                assembly.append(f'Lwfc_data_{address + end:x}:')
-            start = end
-            if end in pointers:
-                pointer = pointers[end]
-                target = f'Lwfc_data_{pointer:x}' if isinstance(pointer, int) else pointer.removeprefix('_') if coff else pointer
-                assembly.extend(('.balign 8', f'.quad {target}'))
-                start += 4
-        if names[0] in POINTER_RECORDS:
-            assembly.append('.balign 8')
+        blocks.extend(setup_record(section, address, data, names, pointers, local))
         emitted.update(names)
-    assembly.append(readonly)
     for target, name in state_names.items():
-        values = ', '.join(f'{byte:#04x}' for byte in name)
-        assembly.extend((f'Lwfc_data_{target:x}:', f'.byte {values}'))
-
+        blocks.append(native_block(local[target], '__const', [('bytes', name)], public=False, segment='__TEXT'))
     # The original result and reply are two adjacent-slot records of serialized
     # data. Preserve the interior symbol positions used by the packet parser.
-    donor_data, slots, _ = raw_layout(parse(args.root / 'asm/wifi_setup_data.s'))
+    donor = layouts['asm/wifi_setup_data.s']
     for first, after, expected in [('gWifiSetupResult', 'gWifiSetupReply', 232),
                                    ('gWifiSetupReply', 'gWifiSetupOwnMacAddress', 596)]:
-        section, start = slots[first]
-        _, end = slots[after]
-        if section != '.bss' or end - start != expected or any(donor_data[section][start:end]):
+        offsets = storage_offsets(donor.raw, donor.labels, first, expected)
+        if donor.labels[after] != ('.bss', donor.labels[first][1] + expected):
             raise ValueError(f'Original Wi-Fi settings record changed: {first}')
-        assembly.extend((mutable, '.balign 8'))
-        members = sorted((offset, name) for name, (owner, offset) in slots.items()
-                         if owner == section and start <= offset < end)
-        for (offset, name), (next_offset, _) in zip(members, members[1:] + [(end, '')]):
-            assembly.append(f'.globl {prefix}{name}')
-            if offset != start and not coff:
-                assembly.append(f'.alt_entry _{name}')
-            assembly.extend((f'{prefix}{name}:', f'.space {next_offset - offset}'))
-    write_if_changed(args.output, '\n'.join(assembly) + '\n')
+        blocks.extend(storage_blocks(offsets, expected, section='__data', alternate_entries=True))
+    symbols = set(local.values())
+    if args.validate:
+        validate_object(args.validate, blocks, local_symbols=symbols)
+        return
+    write_if_changed(args.output, emit_data(blocks, args.object_format, resettable=True,
+                                            local_symbols=symbols, subsections=True))
     print(f'Wi-Fi setup data: {len(emitted)} symbols, {deferred} require function or structure layouts')
 
 
@@ -429,21 +359,25 @@ def main():
         sub.set_defaults(task=task)
         return sub
 
-    command(arm7, 'game', 'build', 'out', 'compiler')
-    command(ack, 'readelf', 'nef', 'image', 'abi', 'native')
-    command(backup, 'input', 'game', 'output')
+    driver = command(arm7, 'game', 'build', 'out', 'compiler')
+    driver.add_argument('--codegen', type=Path)
+    driver.add_argument('--depfile', type=Path)
+    command(ack, 'readelf', 'nef', 'image', 'abi', 'native').add_argument('--layouts', type=Path)
+    command(backup, 'input', 'game', 'output', 'assembly')
     common = ('checksums', 'overlay', 'output')
     nas = command(auth, *common)
     nas.add_argument('--assembly', type=Path)
+    nas.add_argument('--state', type=Path)
     nas.add_argument('--source', type=Path, nargs='+', default=[])
     catalogue = nas.add_mutually_exclusive_group()
     catalogue.add_argument('--download', action='store_true')
     catalogue.add_argument('--wds', action='store_true')
     wifi = command(setup, *common, 'root', 'elf', 'readelf')
+    wifi.add_argument('--validate', type=Path)
     wifi.add_argument('--object-format', choices=('macho', 'coff'), default='macho')
     args = parser.parse_args()
     if args.task == arm7:
-        arm7(args.game.resolve(), args.build.resolve(), args.out.resolve(), args.compiler.resolve())
+        arm7(args.game.resolve(), args.build.resolve(), args.out.resolve(), args.compiler.resolve(), args.codegen, args.depfile)
     else:
         args.task(args)
 

@@ -11,10 +11,16 @@ extern int32_t guest32_NdEngine_Base64Encode(void *,uint32_t,uint32_t,int32_t);
 extern int32_t guest32_NdEngine_Base64Decode(void *,uint32_t,uint32_t,int32_t);
 static void put(void *ram,uint32_t address,uint32_t value){memcpy(g32_resolve(ram,address,4,0),&value,4);}
 int main(int argc,char **argv){
+    assert(!g32_valid_ds_static_end(0x01ffffff));
+    assert(g32_valid_ds_static_end(0x02000000));
+    assert(g32_valid_ds_static_end(0x023ff000));
+    assert(!g32_valid_ds_static_end(0x023ff001));
     /* Full physical window, including its first and last bytes. */
     void *whole=g32_create_ds(G32_MAIN_RAM_BASE+G32_MAIN_RAM_SIZE-4096);assert(whole);
     uint8_t *first=g32_resolve(whole,G32_MAIN_RAM_BASE,1,0);
     uint8_t *last=g32_resolve(whole,G32_MAIN_RAM_BASE+G32_MAIN_RAM_SIZE-1,1,0);
+    assert(g32_resolve(whole,0x027ff000,4096,0)==last-4095);
+    assert(g32_resolve(whole,0x027fffff,1,0)==last);
     *first=17;*last=29;assert(last-first==G32_MAIN_RAM_SIZE-1);
     assert(g32_encode(whole,first,1,0)==G32_MAIN_RAM_BASE);
     assert(g32_encode(whole,last,1,0)==G32_MAIN_RAM_BASE+G32_MAIN_RAM_SIZE-1);

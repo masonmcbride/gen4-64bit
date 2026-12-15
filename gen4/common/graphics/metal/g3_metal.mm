@@ -8,22 +8,12 @@
 #include <mutex>
 #include <thread>
 #include <unistd.h>
-#include "g2_metal.h"
-#include "graphics_memory.h"
-#include "resolution.h"
-#include "lighting_capture.h"
+#include "../graphics_memory.h"
 #include "tinygrad_runtime.h"
 #include <chrono>
 #include <cmath>
-#include "desktop_metal.h"
-#include "startup.h"
+#include "../../runtime/desktop.h"
 
-extern "C" {
-extern volatile uint32_t s_reg_G3X_EDGE_COLOR_0, s_reg_G3X_EDGE_COLOR_1;
-extern volatile uint32_t s_reg_G3X_EDGE_COLOR_2, s_reg_G3X_EDGE_COLOR_3;
-extern volatile uint16_t s_reg_G3X_DISP3DCNT, s_reg_G3X_CLRIMAGE_OFFSET;
-}
-struct MetalRegisters { HG_G3Registers ds; uint32_t edges[8], control, image_offset; };
 struct ComposeParameters { uint32_t has3d,scale; };
 struct LightingParameters {
     uint32_t surfaces,triangles,samples,active,shadowSamples;
@@ -31,12 +21,9 @@ struct LightingParameters {
     uint32_t padding[2];
 };
 static_assert(sizeof(LightingParameters)==32);
-static_assert(sizeof(MetalRegisters)==344,"Metal register layout");
 #include "hg_ds_graphics_shader.h"
-#include "hg_ds_graphics_library.h"
 
 namespace {
-constexpr size_t vertexCapacity=6144*8,drawCapacity=2048,vramBytes=0xa4000;
 constexpr size_t screenBytes=256*384*4;
 struct Arena {
     void *cpu=nullptr;
@@ -44,6 +31,12 @@ struct Arena {
     HG_GraphicsArenaKind kind=HG_VERTEX_ARENA;
     id<MTLBuffer> view;
     id<MTLCommandBuffer> consumer;
+
+    bool allocate(size_t bytes) {
+        const size_t page = getpagesize();
+        size = (bytes + page - 1) / page * page;
+        return posix_memalign(&cpu, page, size) == 0;
+    }
 };
 struct Slot {
     // Persistent compatibility snapshots. Native GX uses shared arenas instead.
@@ -67,7 +60,7 @@ bool completed(id<MTLCommandBuffer> command) {
     }
     return true;
 }
-struct Renderer {
+struct Renderer : HG_FrameState<Arena> {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLRenderPipelineState> raster,litRaster,wire,present,directPresent;
@@ -87,14 +80,9 @@ struct Renderer {
     const uint8_t *layerAddresses[18]={},*vramAddress=nullptr;
     id<MTLCommandBuffer> sharedReads,composition;
     Slot slots[3];
-    Arena arenas[4];
     unsigned next=0,last=0;
-    HG_Resolution resolution;
-    uint64_t submitted=0,measuredSubmission=0;
-    bool ready=false,frameOpen=false;
-    std::thread::id frameOwner;
-    HG_GraphicsMemoryStats stats={};
-    std::mutex mutex;
+    uint64_t measuredSubmission=0;
+    bool ready=false;
 
     id<MTLBuffer> buffer(size_t bytes) {
         id<MTLBuffer> b=[device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
@@ -116,10 +104,6 @@ struct Renderer {
             options:MTLResourceStorageModeShared deallocator:nil];
         if(b)++stats.shared_views;
         return b;
-    }
-    Arena *arena(const void *address) {
-        for(auto &a:arenas)if(a.cpu && a.cpu==address)return &a;
-        return nullptr;
     }
     bool finishReads() {
         if(!completed(sharedReads))return false;
@@ -179,9 +163,7 @@ struct Renderer {
         }
         queue=[device newCommandQueue];
         NSError *error=nil;
-        dispatch_data_t libraryData=dispatch_data_create(hg_metal_library,sizeof(hg_metal_library),
-            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{});
-        id<MTLLibrary> lib=[device newLibraryWithData:libraryData error:&error];
+        id<MTLLibrary> lib = HG_MetalLibrary(device, &error);
         if(!lib){NSLog(@"Native Metal shader: %@",error);device=nil;return false;}
         HG_StartupMark("gpu_library");
         MTLRenderPipelineDescriptor *p=[MTLRenderPipelineDescriptor new];
@@ -217,7 +199,7 @@ struct Renderer {
         }
         for(auto &s:slots) {
             if(&s==&slots[0])HG_StartupMark("gpu_pipelines");
-            s.registers=buffer(sizeof(MetalRegisters));
+            s.registers=buffer(sizeof(HG_G3State));
             auto *t=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:256 height:192 mipmapped:NO];
             t.storageMode=MTLStorageModeShared;t.usage=MTLTextureUsageShaderWrite|MTLTextureUsageShaderRead;
             s.target=texture(t);
@@ -350,7 +332,7 @@ struct Renderer {
         return true;
     }
     int encodeMaterializedPresentation(id<MTLCommandBuffer> command,id<MTLTexture> destination,bool oracle=false) {
-        if(!command||!destination||!outputTexture||frameOpen)return 0;
+        if(!command||!destination||!outputTexture||frameOwner!=std::thread::id{})return 0;
         if(!displayOutput) {
             displayOutput=buffer(screenBytes*resolution.scale*resolution.scale);
             if(!displayOutput)return 0;
@@ -408,16 +390,9 @@ Renderer &renderer() {
     // CPU geometry arenas can exist without initializing a Metal device.
     static Renderer instance;return instance;
 }
-bool validFrame(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
-                const uint8_t *vram,size_t bytes,const HG_G3Registers *regs) {
-    if((vc&&!v)||(dc&&!d)||!vram||bytes!=vramBytes||!regs||vc>vertexCapacity||dc>drawCapacity)return false;
-    for(size_t i=0;i<dc;++i)
-        if((((d[i].polygon>>16)&31)&&d[i].count%3)||d[i].first>vc||d[i].count>vc-d[i].first)return false;
-    return true;
-}
 int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
            const uint8_t *vram,size_t bytes,const HG_G3Registers *regs,bool shared) {
-    if(!validFrame(v,vc,d,dc,vram,bytes,regs))return 0;
+    if(!g3::validFrame(v,vc,d,dc,vram,bytes,regs))return 0;
     @autoreleasepool {
         Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
         if(!r.initialize())return 0;
@@ -442,9 +417,9 @@ int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
         } else {
             // Only compatibility/readback callers require copied snapshots.
             // The normal native path never reserves duplicate upload storage.
-            if(!s.vertices)s.vertices=r.buffer(vertexCapacity*sizeof(G3NativeVertex));
-            if(!s.draws)s.draws=r.buffer(drawCapacity*sizeof(HG_G3Draw));
-            if(!s.vram)s.vram=r.buffer(vramBytes);
+            if(!s.vertices)s.vertices=r.buffer(g3::arenaBytes(HG_VERTEX_ARENA));
+            if(!s.draws)s.draws=r.buffer(g3::arenaBytes(HG_DRAW_ARENA));
+            if(!s.vram)s.vram=r.buffer(g3::vramBytes);
             vertices=s.vertices;draws=s.draws;texture=s.vram;
             if(!vertices||!draws||!texture)return 0;
             if(vc){std::memcpy(vertices.contents,v,vc*sizeof(*v));r.stats.vertex_copy_bytes+=vc*sizeof(*v);}
@@ -459,11 +434,8 @@ int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
                 }
             }
         }
-        auto *state=(MetalRegisters *)s.registers.contents;
-        if(&state->ds!=regs)state->ds=*regs;
-        const uint32_t edge[]={s_reg_G3X_EDGE_COLOR_0,s_reg_G3X_EDGE_COLOR_1,s_reg_G3X_EDGE_COLOR_2,s_reg_G3X_EDGE_COLOR_3};
-        for(unsigned i=0;i<4;++i){state->edges[i*2]=edge[i]&65535;state->edges[i*2+1]=edge[i]>>16;}
-        state->control=s_reg_G3X_DISP3DCNT;state->image_offset=s_reg_G3X_CLRIMAGE_OFFSET;
+        auto *state=(HG_G3State *)s.registers.contents;
+        state->capture(regs);
         // Native raster remains authoritative for hardware-visible readback.
         // Compatibility submissions retain their native-resolution contract.
         // No antialiasing, averaging, or reconstruction filter is applied.
@@ -557,77 +529,81 @@ int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
         [command commit];r.last=r.next;r.next=(r.next+1)%3;++r.submitted;return 1;
     }
 }
-const uint8_t *endFrame(bool present,id<MTLTexture> offscreen) {
+HG_G2Scanline *begin2d(Renderer &r, const uint8_t *const layers[18]) {
+    if (!layers || r.frameOwner != std::thread::id{} || !r.initialize() || !completed(r.composition) ||
+        !r.initializeComposition(layers)) return nullptr;
+    r.frameOwner = std::this_thread::get_id();
+    return (HG_G2Scanline *)r.lines.contents;
+}
+
+const uint8_t *end2d(Renderer &r, bool present, id<MTLTexture> offscreen = nil) {
+    if (r.frameOwner != std::this_thread::get_id()) return nullptr;
+    r.frameOwner = {};
+    const auto cpuStart=std::chrono::steady_clock::now();
+    id<MTLCommandBuffer> command=[r.queue commandBuffer];
+    if(!command)return nullptr;
+    Slot &scene=r.slots[r.last];
+    id<MTLTexture> source=scene.scale>1?(scene.highNeedsResolve?r.enhancedResolved:scene.highColor):scene.target;
+
+    auto compose=[&](unsigned scale,id<MTLBuffer> output,NSUInteger offset) {
+        id<MTLTexture> input=scale==1?scene.target:source;
+        auto *parameters=(ComposeParameters *)((uint8_t *)r.parameters.contents+offset);
+        *parameters={uint32_t(r.submitted!=0),scale};
+        id<MTLComputeCommandEncoder> enc=[command computeCommandEncoder];if(!enc)return false;
+        [enc setComputePipelineState:r.compose];[enc setBuffer:r.arguments offset:0 atIndex:0];
+        [enc setBuffer:r.output offset:0 atIndex:4];
+        [enc setBuffer:r.lines offset:0 atIndex:1];[enc setBuffer:output offset:0 atIndex:2];
+        [enc setBuffer:r.parameters offset:offset atIndex:3];[enc setTexture:input atIndex:0];
+        for(auto view:r.layerViews)[enc useResource:view usage:MTLResourceUsageRead];
+        [enc dispatchThreads:MTLSizeMake(256*scale,384*scale,1) threadsPerThreadgroup:MTLSizeMake(16,8,1)];[enc endEncoding];return true;
+    };
+    // Native output serves diagnostics/capture and logical UI reuse.
+    // Presentation keeps enhanced samples through the final blend.
+    if(!compose(1,r.output,0))return nullptr;
+    *(ComposeParameters *)((uint8_t *)r.parameters.contents+256)={uint32_t(r.submitted!=0),r.resolution.scale};
+    r.presentationTexture=source;
+
+    id<CAMetalDrawable> drawable=present?HG_RuntimeNextMetalDrawable(r.device):nil;
+    id<MTLTexture> destination=drawable?drawable.texture:offscreen;
+    if(destination && !r.encodePresentation(command,destination))return nullptr;
+    if(drawable){[command presentDrawable:drawable];++r.stats.presented_frames;}
+    r.composition=command;[command commit];
+    // One handoff at the frame boundary protects the borrowed SDK layers;
+    // there are no per-polygon waits or CPU framebuffer transfers.
+    if(!completed(command))return nullptr;
+    // GPU command intervals can overlap, even on one ordered queue.
+    // Report their elapsed span rather than double-counting overlap. A
+    // frame reusing the previous scene must not count its old timestamps.
+    bool newScene=r.submitted && r.submitted!=r.measuredSubmission;
+    r.measuredSubmission=r.submitted;
+    r.stats.scene_gpu_ms=newScene?1000*(scene.command.GPUEndTime-scene.command.GPUStartTime):0;
+    r.stats.composition_gpu_ms=1000*(command.GPUEndTime-command.GPUStartTime);
+    double first=newScene?std::min(scene.command.GPUStartTime,command.GPUStartTime):command.GPUStartTime;
+    double last=newScene?std::max(scene.command.GPUEndTime,command.GPUEndTime):command.GPUEndTime;
+    r.stats.gpu_frame_ms=std::max(0.,1000*(last-first));
+
+    r.stats.cpu_frame_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-cpuStart).count();
+    r.sharedReads=nil; // This command follows the 3D consumer on the same queue.
+    return (const uint8_t *)r.output.contents;
+}
+
+const uint8_t *endFrame(bool present, id<MTLTexture> offscreen) {
     @autoreleasepool {
-        Renderer &r=renderer();std::unique_lock<std::mutex> lock(r.mutex);
-        if(!r.frameOpen||r.frameOwner!=std::this_thread::get_id())return nullptr;
-        const auto cpuStart=std::chrono::steady_clock::now();
-        r.frameOpen=false;
-        id<MTLCommandBuffer> command=[r.queue commandBuffer];
-        if(!command)return nullptr;
-        Slot &scene=r.slots[r.last];
-        id<MTLTexture> source=scene.scale>1?(scene.highNeedsResolve?r.enhancedResolved:scene.highColor):scene.target;
-
-        auto compose=[&](unsigned scale,id<MTLBuffer> output,NSUInteger offset) {
-            id<MTLTexture> input=scale==1?scene.target:source;
-            auto *parameters=(ComposeParameters *)((uint8_t *)r.parameters.contents+offset);
-            *parameters={uint32_t(r.submitted!=0),scale};
-            id<MTLComputeCommandEncoder> enc=[command computeCommandEncoder];if(!enc)return false;
-            [enc setComputePipelineState:r.compose];[enc setBuffer:r.arguments offset:0 atIndex:0];
-            [enc setBuffer:r.output offset:0 atIndex:4];
-            [enc setBuffer:r.lines offset:0 atIndex:1];[enc setBuffer:output offset:0 atIndex:2];
-            [enc setBuffer:r.parameters offset:offset atIndex:3];[enc setTexture:input atIndex:0];
-            for(auto view:r.layerViews)[enc useResource:view usage:MTLResourceUsageRead];
-            [enc dispatchThreads:MTLSizeMake(256*scale,384*scale,1) threadsPerThreadgroup:MTLSizeMake(16,8,1)];[enc endEncoding];return true;
-        };
-        // Native output serves diagnostics/capture and logical UI reuse.
-        // Presentation keeps enhanced samples through the final blend.
-        if(!compose(1,r.output,0))return nullptr;
-        *(ComposeParameters *)((uint8_t *)r.parameters.contents+256)={uint32_t(r.submitted!=0),r.resolution.scale};
-        r.presentationTexture=source;
-
-        id<CAMetalDrawable> drawable=present?HG_RuntimeNextMetalDrawable(r.device):nil;
-        id<MTLTexture> destination=drawable?drawable.texture:offscreen;
-        if(destination && !r.encodePresentation(command,destination))return nullptr;
-        if(drawable){[command presentDrawable:drawable];++r.stats.presented_frames;}
-        r.composition=command;[command commit];
-        // One handoff at the frame boundary protects the borrowed SDK layers;
-        // there are no per-polygon waits or CPU framebuffer transfers.
-        if(!completed(command))return nullptr;
-        // GPU command intervals can overlap, even on one ordered queue.
-        // Report their elapsed span rather than double-counting overlap. A
-        // frame reusing the previous scene must not count its old timestamps.
-        bool newScene=r.submitted && r.submitted!=r.measuredSubmission;
-        r.measuredSubmission=r.submitted;
-        r.stats.scene_gpu_ms=newScene?1000*(scene.command.GPUEndTime-scene.command.GPUStartTime):0;
-        r.stats.composition_gpu_ms=1000*(command.GPUEndTime-command.GPUStartTime);
-        double first=newScene?std::min(scene.command.GPUStartTime,command.GPUStartTime):command.GPUStartTime;
-        double last=newScene?std::max(scene.command.GPUEndTime,command.GPUEndTime):command.GPUEndTime;
-        r.stats.gpu_frame_ms=std::max(0.,1000*(last-first));
-
-
-        r.stats.cpu_frame_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-cpuStart).count();
-        r.sharedReads=nil; // This command follows the 3D consumer on the same queue.
-        const auto *pixels=(const uint8_t *)r.output.contents;
-        lock.unlock();if(present)HG_RuntimeFinishMetalFrame(pixels);
+        auto &r = renderer();
+        std::unique_lock lock(r.mutex);
+        const uint8_t *pixels = end2d(r, present, offscreen);
+        lock.unlock();
+        if (present && pixels) HG_RuntimeFinishMetalFrame(pixels);
         return pixels;
     }
 }
 }
 
-extern "C" void *HG_GraphicsAllocateArena(size_t bytes,HG_GraphicsArenaKind kind) {
-    if(kind!=HG_VERTEX_ARENA&&kind!=HG_DRAW_ARENA)return nullptr;
-    size_t capacity=kind==HG_VERTEX_ARENA?vertexCapacity*sizeof(G3NativeVertex):drawCapacity*sizeof(HG_G3Draw);
-    if(!bytes||bytes>capacity)return nullptr;
-    Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
-    unsigned begin=kind==HG_VERTEX_ARENA?0:2;
-    for(unsigned i=begin;i<begin+2;++i)if(!r.arenas[i].cpu) {
-        void *memory=nullptr;size_t pages=getpagesize(),size=(capacity+pages-1)/pages*pages;
-        if(posix_memalign(&memory,pages,size))return nullptr;
-        r.arenas[i].cpu=memory;r.arenas[i].size=size;r.arenas[i].kind=kind;++r.stats.arenas;return memory;
-    }
-    return nullptr;
+extern "C" void *HG_GraphicsAllocateArena(size_t bytes, HG_GraphicsArenaKind kind)
+{
+    return renderer().allocate(bytes, kind);
 }
+
 extern "C" void HG_GraphicsReleaseArena(void *) { /* Fixed process-lifetime storage. */ }
 extern "C" int HG_GraphicsWaitArena(const void *address) {
     Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
@@ -640,7 +616,7 @@ extern "C" HG_G3Registers *HG_G3BeginSharedRegisters() {
     @autoreleasepool {
         Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
         if(!r.initialize()||!r.finishReads()||!completed(r.slots[r.next].command))return nullptr;
-        return &((MetalRegisters *)r.slots[r.next].registers.contents)->ds;
+        return &((HG_G3State *)r.slots[r.next].registers.contents)->ds;
     }
 }
 extern "C" HG_GraphicsMemoryStats HG_GraphicsGetMemoryStats() {
@@ -653,9 +629,11 @@ extern "C" int HG_G3Submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,
 extern "C" int HG_G3SubmitShared(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,const uint8_t *vram,size_t bytes,const HG_G3Registers *regs) {
     return submit(v,vc,d,dc,vram,bytes,regs,true);
 }
-extern "C" uint64_t HG_G3SubmittedFrames() {
-    Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);return r.submitted;
+extern "C" uint64_t HG_G3SubmittedFrames()
+{
+    return renderer().frameCount();
 }
+
 extern "C" int HG_G3Readback(uint8_t *rgba,size_t stride) {
     if(!rgba||stride<1024||stride>SIZE_MAX/192)return 0;
     @autoreleasepool {
@@ -667,12 +645,10 @@ extern "C" int HG_G3Readback(uint8_t *rgba,size_t stride) {
     }
 }
 extern "C" HG_G2Scanline *HG_G2BeginFrame(const uint8_t *const layers[18]) {
-    if(!layers)return nullptr;
     @autoreleasepool {
-        Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
-        if(r.frameOpen||!r.initialize()||!completed(r.composition)||!r.initializeComposition(layers))return nullptr;
-        r.frameOwner=std::this_thread::get_id();r.frameOpen=true;
-        return (HG_G2Scanline *)r.lines.contents;
+        auto &r = renderer();
+        std::lock_guard lock(r.mutex);
+        return begin2d(r, layers);
     }
 }
 extern "C" const uint8_t *HG_G2EndFrame(int present) {return endFrame(present!=0,nil);}
@@ -681,13 +657,11 @@ int HG_G2EncodePresentation(id<MTLCommandBuffer> command,id<MTLTexture> destinat
     Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);return r.encodePresentation(command,destination);
 }
 extern "C" int HG_G2Compose(const uint8_t *const layers[18],const HG_G2Scanline lines[192],uint8_t *rgba,size_t stride) {
-    if(!lines||!rgba||stride<1024||stride>SIZE_MAX/384)return 0;
-    HG_G2Scanline *shared=HG_G2BeginFrame(layers);if(!shared)return 0;
-    if(shared!=lines)std::memcpy(shared,lines,sizeof(HG_G2Scanline)*192);
-    const uint8_t *pixels=HG_G2EndFrame(0);if(!pixels)return 0;
-    for(unsigned y=0;y<384;++y)std::memcpy(rgba+y*stride,pixels+y*1024,1024);
-    Renderer &r=renderer();std::lock_guard<std::mutex> lock(r.mutex);
-    r.stats.scanline_copy_bytes+=sizeof(HG_G2Scanline)*192;r.stats.output_copy_bytes+=screenBytes;return 1;
+    @autoreleasepool {
+        auto &r = renderer();
+        std::lock_guard lock(r.mutex);
+        return HG_ComposeFrame(r, layers, lines, rgba, stride);
+    }
 }
 
 int HG_G2EncodeReferencePresentation(id<MTLCommandBuffer> command,id<MTLTexture> destination) {

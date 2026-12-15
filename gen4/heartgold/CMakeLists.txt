@@ -1,238 +1,212 @@
 cmake_minimum_required(VERSION 3.30)
 project(gen4_heartgold LANGUAGES C CXX)
-if(WIN32)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/../build/cmake/CMakeLists.txt")
-    target_include_directories(nitro_config INTERFACE "${PROJECT_SOURCE_DIR}")
-    return()
-endif()
-set(hg_source_catalogue "${PROJECT_SOURCE_DIR}/compiler/data/catalogue.json.gz")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_source_catalogue}")
-find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/compiler/native_image_graph.py" --task catalogue
-    OUTPUT_VARIABLE hg_source_catalogue_json COMMAND_ERROR_IS_FATAL ANY)
-include_directories("${PROJECT_BINARY_DIR}/native-sdk")
-if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
-    add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>)
-endif()
+
+function(hg_unicode_text target directory)
+    set(generator "${PROJECT_SOURCE_DIR}/assets/asset_manifest.py")
+    set(charmap "${game_source}/charmap.txt")
+    set(header "${directory}/hg_unicode_map.inc")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND "${Python3_EXECUTABLE}" -B "${generator}" --task unicode_map
+            --input "${charmap}" --output "${header}"
+        DEPENDS "${generator}" "${charmap}" ${gen4_source_tools} VERBATIM)
+    add_custom_target(hg_unicode_map DEPENDS "${header}")
+    add_dependencies(${target} hg_unicode_map)
+    target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/os/unicode_text.cpp")
+    target_include_directories(${target} PRIVATE "${directory}")
+endfunction()
+
+set(hg_compiler_dir "${PROJECT_SOURCE_DIR}/compiler")
 include("${PROJECT_SOURCE_DIR}/../common/compiler/native_sources.cmake")
-set(hg_tests "${gen4_tests}/heartgold")
-include("${gen4_tests}/checks.cmake")
-
-# --- 4. Source roots ---------------------------------------------------------
 file(REAL_PATH "${gen4_upstream}/pokeheartgold" game_source)
-file(REAL_PATH "${gen4_upstream}/libntr" ntr_source)
-# Select a native renderer at build time; pinned upstream stays pristine.
-set(HEARTGOLD_AUDIO_RENDERER original CACHE STRING "Audio renderer: original or enhanced")
-set_property(CACHE HEARTGOLD_AUDIO_RENDERER PROPERTY STRINGS original enhanced)
-set(hg_audio_source "${ntr_source}/libraries/sim/src/sim_audio.cpp")
-set(hg_enhanced_audio_source "${PROJECT_BINARY_DIR}/native-sdk/sim_audio_enhanced.cpp")
-set(hg_sdk_rules "${PROJECT_SOURCE_DIR}/compiler/data/sdk.json")
-gen4_generate_source("${hg_sdk_rules}" audio "${hg_audio_source}" "${hg_enhanced_audio_source}")
-if(HEARTGOLD_AUDIO_RENDERER STREQUAL "enhanced")
-    set(hg_audio_source "${hg_enhanced_audio_source}")
-    set_source_files_properties("${hg_audio_source}" PROPERTIES COMPILE_OPTIONS "-O2")
-elseif(NOT HEARTGOLD_AUDIO_RENDERER STREQUAL "original")
-    message(FATAL_ERROR "HEARTGOLD_AUDIO_RENDERER must be original or enhanced")
-endif()
-message(STATUS "Audio renderer: ${HEARTGOLD_AUDIO_RENDERER}")
-gen4_macos_sdk(heartgold "${hg_audio_source}" OVERLAY_RULES "${hg_sdk_rules}")
-target_compile_definitions(gen_fx_consts PRIVATE HG_GAME_REVISION="${HEARTGOLD_COMMIT}")
-target_include_directories(nitro_config INTERFACE "${PROJECT_SOURCE_DIR}")
-target_include_directories(hg_desktop PRIVATE os)
-target_sources(ntr_sim_state PRIVATE wireless/native_wireless.c)
-gen4_network(native_host heartgold)
-find_library(HG_METAL_FRAMEWORK Metal REQUIRED)
-target_sources(native_host PRIVATE wireless/mb_native.c wireless/local_plaza_join.mm)
-set_source_files_properties(wireless/local_plaza_join.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-find_library(HG_APPKIT_FRAMEWORK AppKit REQUIRED)
-find_library(HG_CORETEXT_FRAMEWORK CoreText REQUIRED)
-set(hg_unicode_map "${PROJECT_BINARY_DIR}/native-sdk/hg_unicode_map.inc")
-add_custom_command(OUTPUT "${hg_unicode_map}"
-    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/assets/unicode_map.py"
-        --charmap "${gen4_upstream}/pokeheartgold/charmap.txt" --output "${hg_unicode_map}"
-    DEPENDS assets/unicode_map.py ${game_source}/charmap.txt VERBATIM)
-add_custom_target(hg_unicode_map DEPENDS "${hg_unicode_map}")
-add_dependencies(native_host hg_unicode_map)
-target_sources(native_host PRIVATE os/unicode_text.mm)
-set_source_files_properties(os/unicode_text.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-target_compile_features(native_host PRIVATE cxx_std_17)
-target_link_libraries(native_host PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_CORETEXT_FRAMEWORK}")
-add_executable(test_unicode_text "${hg_tests}/test_unicode_text.mm")
-set(hg_distribution_fixtures "${PROJECT_SOURCE_DIR}/../../profile/test-fixtures/heartgold/distributions")
-set(hg_unicode_fixture "${PROJECT_BINARY_DIR}/native-sdk/unicode_game_fixture.c")
-add_custom_command(OUTPUT "${hg_unicode_fixture}"
-    COMMAND "${Python3_EXECUTABLE}" -B "${hg_tests}/unicode_game_fixture.py" "${hg_unicode_fixture}"
-    DEPENDS "${hg_tests}/unicode_game_fixture.py" "${hg_tests}/test_radio_distribution.py" "${PROJECT_SOURCE_DIR}/wireless/radio/encode_distribution.py" assets/unicode_map.py
-        compiler/native_sources.py compiler/native_image_graph.py compiler/data/catalogue.json.gz
-        ${game_source}/src/font_data.c ${game_source}/src/application/main_menu/wonder_card_album.c
-        ${game_source}/src/naming_screen.c
-        ${game_source}/src/text.c ${game_source}/src/string_control_code.c ${game_source}/charmap.txt VERBATIM)
-target_sources(test_unicode_text PRIVATE "${hg_unicode_fixture}")
-target_compile_options(test_unicode_text PRIVATE -fobjc-arc -UNDEBUG)
-target_compile_features(test_unicode_text PRIVATE cxx_std_17)
-target_include_directories(test_unicode_text PRIVATE os)
-target_link_libraries(test_unicode_text PRIVATE native_host)
-set_property(TARGET test_unicode_text PROPERTY EXCLUDE_FROM_ALL TRUE)
-add_dependencies(gen4_checks test_unicode_text)
-gen4_archive_check(native_unicode_text unicode "$<TARGET_FILE:test_unicode_text>"
-    "${PROJECT_BINARY_DIR}/tests/unicode-glyphs.png" "${hg_distribution_fixtures}")
-set_tests_properties(native_unicode_text PROPERTIES TIMEOUT 30)
-target_sources(hg_desktop PRIVATE os/trainer_input.mm)
-add_executable(test_trainer_input "${hg_tests}/test_trainer_input.mm")
-target_compile_options(test_trainer_input PRIVATE -fobjc-arc -UNDEBUG)
-target_link_libraries(test_trainer_input PRIVATE hg_desktop)
-gen4_check(game native_trainer_input COMMAND test_trainer_input)
-set_tests_properties(native_trainer_input PROPERTIES TIMEOUT 20)
+if(WIN32)
+    include("${PROJECT_SOURCE_DIR}/../build/cmake/CMakeLists.txt")
+    target_include_directories(nitro_config INTERFACE "${PROJECT_SOURCE_DIR}")
+else()
+    set(hg_source_catalogue "${hg_compiler_dir}/data/catalogue.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_source_catalogue}")
+    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    include_directories("${PROJECT_BINARY_DIR}/native-sdk")
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>)
+    endif()
+    if(DEFINED HEARTGOLD_TRACE_BUILD AND NOT DEFINED GEN4_TRACE_BUILD)
+        set(GEN4_TRACE_BUILD "${HEARTGOLD_TRACE_BUILD}")
+    endif()
 
-# --- 8. SDK correctness tests ------------------------------------------------
-gen4_shared_checks(heartgold)
-add_executable(test_audio_event_timing "${hg_tests}/test_audio_event_timing.cpp")
-set_source_files_properties("${hg_tests}/test_audio_event_timing.cpp" PROPERTIES
-    OBJECT_DEPENDS "${hg_enhanced_audio_source}")
-target_include_directories(test_audio_event_timing PRIVATE "${PROJECT_BINARY_DIR}/native-sdk"
-    "${ntr_source}/libraries/sim/include" "${ntr_source}/libraries/sim7/include")
-target_link_libraries(test_audio_event_timing PRIVATE nitro_sdk)
-target_compile_options(test_audio_event_timing PRIVATE -O2 -UNDEBUG)
-gen4_check(audio audio_event_timing COMMAND test_audio_event_timing)
+    set(hg_tests "${gen4_tests}/heartgold")
+    include("${gen4_tests}/checks.cmake")
+    gen4_macos_sdk(heartgold HeartGold OVERLAY_MODE fs-overlay-resident
+        SOURCE_AUDIT "${PROJECT_SOURCE_DIR}/compiler/native_sources.py")
+    target_compile_definitions(gen_fx_consts PRIVATE HG_GAME_REVISION="${HEARTGOLD_COMMIT}")
+    target_include_directories(nitro_config INTERFACE "${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(hg_desktop PRIVATE GEN4_INPUT_HOOKS)
+    gen4_network(native_host heartgold)
+    target_sources(native_host PRIVATE wireless/local_plaza_join.cpp
+        "${game_source}/tools/nitrogfx/cJSON.c")
+    set_source_files_properties(wireless/local_plaza_join.cpp PROPERTIES
+        COMPILE_OPTIONS "-iquote${game_source}/tools/nitrogfx")
+    find_library(HG_CORETEXT_FRAMEWORK CoreText REQUIRED)
+    hg_unicode_text(native_host "${PROJECT_BINARY_DIR}/native-sdk")
+    set_source_files_properties(os/unicode_text.cpp PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(native_host PUBLIC "${APPKIT}" "${HG_CORETEXT_FRAMEWORK}")
+    target_sources(hg_desktop PRIVATE os/trainer_input.mm)
 
-add_executable(test_native_desktop "${hg_tests}/test_native_desktop.mm")
-target_compile_options(test_native_desktop PRIVATE -fobjc-arc -UNDEBUG)
-target_link_libraries(test_native_desktop PRIVATE nitro_sdk)
-gen4_check(startup native_desktop COMMAND test_native_desktop)
-set_tests_properties(native_desktop PROPERTIES TIMEOUT 20)
-add_executable(test_native_nvram_compact "${gen4_tests}/test_native_nvram_compact.c" "${gen4_common}/firmware/nvram.c")
-target_compile_definitions(test_native_nvram_compact PRIVATE HG_NVRAM_UNIT_TEST)
-target_include_directories(test_native_nvram_compact PRIVATE "${gen4_tests}" "${gen4_common}/firmware")
-target_compile_options(test_native_nvram_compact PRIVATE -UNDEBUG)
-gen4_check(storage native_nvram_compact COMMAND test_native_nvram_compact)
+    # Original ARM7 loader and native hardware transport.
+    set(wvr_arm7_source "${PROJECT_BINARY_DIR}/native/wvr-arm7/wvr_arm7.c")
+    add_custom_command(OUTPUT "${wvr_arm7_source}"
+        BYPRODUCTS "${PROJECT_BINARY_DIR}/native/wvr-arm7/wmsp_internal.h"
+            "${PROJECT_BINARY_DIR}/native/wvr-arm7/wl_init_layout.h"
+        COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/wireless/wl_arm7_guest32.py" --task native_wvr_arm7
+            "${game_source}/sub/lib/src/wvr_driver.c" "${wvr_arm7_source}"
+        DEPENDS "${PROJECT_SOURCE_DIR}/wireless/wl_arm7_guest32.py" "${gen4_nitro_wireless}"
+            ${gen4_source_tools}
+            "${game_source}/sub/lib/src/wvr_driver.c"
+            "${game_source}/sub/include/wmsp_internal.h"
+            "${game_source}/sub/include/wl_internal.h"
+        VERBATIM)
+    target_sources(ntr_sim_state PRIVATE "${wvr_arm7_source}")
 
-find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-include("${PROJECT_SOURCE_DIR}/compiler/heartgold.cmake")
-hg_platform()
-option(HEARTGOLD_TRACE_BUILD "Record individual Make rule wall intervals" OFF)
-if(HEARTGOLD_TRACE_BUILD)
-    foreach(kind COMPILE LINK CUSTOM)
-        string(TOLOWER "${kind}" trace_kind)
-        set_property(GLOBAL PROPERTY RULE_LAUNCH_${kind}
-            "\"${Python3_EXECUTABLE}\" -B \"${gen4_root}/gen4/build/trace_build.py\" ${trace_kind}")
-    endforeach()
-endif()
-add_executable(test_os "${hg_tests}/test_os.c")
-target_compile_options(test_os PRIVATE -UNDEBUG)
-target_link_libraries(test_os PRIVATE nitro_sdk)
-gen4_check(sdk os_init COMMAND test_os)
-set_tests_properties(os_init PROPERTIES TIMEOUT 10)
-add_executable(test_heap "${hg_tests}/test_heap.c"
-    "${game_source}/lib/NitroSystem/src/fnd_expheap.c"
-    "${game_source}/lib/NitroSystem/src/fnd_heapcommon.c"
-    "${game_source}/lib/NitroSystem/src/fnd_list.c")
-target_link_libraries(test_heap PRIVATE nitro_sdk)
-target_compile_options(test_heap PRIVATE "-idirafter${game_source}/lib/include"
-    -fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_heap PRIVATE -fsanitize=address,undefined)
-add_dependencies(test_heap fx_constants)
-gen4_check(sdk nitrosystem_heap COMMAND test_heap)
-# The game build selects the guarded native heap adaptation for this test.
-set_tests_properties(nitrosystem_heap PROPERTIES TIMEOUT 30)
-add_executable(uncompress_reference "${game_source}/tools/asmdiff/ntruncompbw.c")
-set_property(TARGET uncompress_reference PROPERTY EXCLUDE_FROM_ALL TRUE)
-add_dependencies(gen4_checks uncompress_reference)
-add_executable(test_uncompress "${hg_tests}/test_uncompress.c" "${gen4_common}/runtime/mi.c")
-target_link_libraries(test_uncompress PRIVATE nitro_sdk)
-target_compile_options(test_uncompress PRIVATE -O2 -fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_uncompress PRIVATE -fsanitize=address,undefined)
-add_dependencies(test_uncompress fx_constants)
-gen4_check(sdk backward_decompression COMMAND test_uncompress $<TARGET_FILE:uncompress_reference>)
-set_tests_properties(backward_decompression PROPERTIES TIMEOUT 20 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-
-# A game build always includes the complete source-owned image graph.
-option(HEARTGOLD_NATIVE_OVERLAYS "Build the original native overlay integration" ON)
-
-# --- 9. Original HeartGold (default), with its native build adaptations --------
-option(HEARTGOLD_BUILD_GAME "Build original HeartGold and its assets" ON)
-if(HEARTGOLD_BUILD_GAME)
+    set_source_files_properties("${wvr_arm7_source}" PROPERTIES
+        INCLUDE_DIRECTORIES "${gen4_common}/runtime")
+    option(HEARTGOLD_BUILD_GAME "Build original HeartGold and its assets" ON)
+    option(HEARTGOLD_NATIVE_OVERLAYS "Build the original native overlay integration" ON)
+    if(NOT HEARTGOLD_BUILD_GAME)
+        gen4_heartgold_checks()
+        return()
+    endif()
     if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
         message(FATAL_ERROR "The production game requires Ninja. Use a fresh Ninja build directory.")
     endif()
     if(NOT HEARTGOLD_NATIVE_OVERLAYS)
         message(FATAL_ERROR "heartgold requires the complete native image graph; HEARTGOLD_NATIVE_OVERLAYS must be ON")
     endif()
-    find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-    set(HG_GAME_SOURCES ON)
-    include("${PROJECT_SOURCE_DIR}/compiler/heartgold.cmake")
-    set(HEARTGOLD_GUEST32_LLVM_DIR "" CACHE PATH "LLVM 23 configuration required by the production game build")
-    # Homebrew removes old versioned Cellar paths during patch upgrades.
-    # Rediscover LLVM when an otherwise reusable cache points at that removal.
-    if(NOT HEARTGOLD_GUEST32_LLVM_DIR OR
-       NOT EXISTS "${HEARTGOLD_GUEST32_LLVM_DIR}/LLVMConfig.cmake")
-        find_program(hg_llvm_config NAMES llvm-config)
-        if(NOT hg_llvm_config)
-            find_program(hg_brew NAMES brew)
-            if(hg_brew)
-                execute_process(COMMAND "${hg_brew}" --prefix llvm
-                    OUTPUT_VARIABLE hg_llvm_prefix OUTPUT_STRIP_TRAILING_WHITESPACE
-                    RESULT_VARIABLE hg_llvm_missing ERROR_QUIET)
-                if(NOT hg_llvm_missing)
-                    find_program(hg_llvm_config NAMES llvm-config HINTS "${hg_llvm_prefix}/bin")
-                endif()
-            endif()
-        endif()
-        if(NOT hg_llvm_config)
-            message(FATAL_ERROR "The production game requires LLVM 23. Run ./build.sh to install its build dependencies.")
-        endif()
-        execute_process(COMMAND "${hg_llvm_config}" --cmakedir
-            OUTPUT_VARIABLE hg_llvm_cmake OUTPUT_STRIP_TRAILING_WHITESPACE
-            COMMAND_ERROR_IS_FATAL ANY)
-        set(HEARTGOLD_GUEST32_LLVM_DIR "${hg_llvm_cmake}" CACHE PATH
-            "LLVM 23 configuration required by the production game build" FORCE)
-    endif()
-    include("${CMAKE_CURRENT_LIST_DIR}/compiler/guest32.cmake")
-    include("${CMAKE_CURRENT_LIST_DIR}/overlays/overlays.cmake")
-    add_dependencies(gen4_checks heartgold_startup_ready heartgold_cartridge)
-    gen4_profile_test()
 endif()
 
-# Geometry arithmetic is independently sanitizer-tested without the renderer.
-add_executable(test_g3_native_math "${hg_tests}/test_g3_native_math.c"
-    "${native_sdk}/g3_math.c")
-target_include_directories(test_g3_native_math PRIVATE "${ntr_source}/include")
-target_compile_options(test_g3_native_math PRIVATE -UNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=all)
-target_link_options(test_g3_native_math PRIVATE -fsanitize=address,undefined)
-gen4_check(graphics native_g3_math COMMAND test_g3_native_math)
-add_executable(test_g3_raster_rules "${gen4_tests}/test_g3_raster_rules.cpp")
-target_link_libraries(test_g3_raster_rules PRIVATE nitro_sdk)
-target_compile_options(test_g3_raster_rules PRIVATE -UNDEBUG)
-gen4_check(graphics native_g3_raster_rules COMMAND test_g3_raster_rules)
-set_tests_properties(native_g3_raster_rules PROPERTIES TIMEOUT 30)
-add_executable(test_g3_resolve "${hg_tests}/test_g3_resolve.mm")
-target_link_libraries(test_g3_resolve PRIVATE nitro_sdk)
-target_include_directories(test_g3_resolve PRIVATE "${PROJECT_BINARY_DIR}/native")
-target_compile_features(test_g3_resolve PRIVATE cxx_std_17)
-target_compile_options(test_g3_resolve PRIVATE -fobjc-arc -UNDEBUG)
-gen4_check(graphics native_g3_tiled_resolve COMMAND test_g3_resolve)
-set_tests_properties(native_g3_tiled_resolve PROPERTIES TIMEOUT 30)
-add_executable(graphics_replay graphics/graphics_replay.cpp)
-target_link_libraries(graphics_replay PRIVATE nitro_sdk)
-target_compile_features(graphics_replay PRIVATE cxx_std_17)
-add_executable(test_metal_presentation "${hg_tests}/test_metal_presentation.mm")
-target_link_libraries(test_metal_presentation PRIVATE nitro_sdk)
-target_compile_features(test_metal_presentation PRIVATE cxx_std_17)
-target_compile_options(test_metal_presentation PRIVATE -fobjc-arc -UNDEBUG)
-gen4_check(graphics native_metal_presentation COMMAND test_metal_presentation)
-set_tests_properties(native_metal_presentation PROPERTIES TIMEOUT 30)
-add_executable(test_raytraced_lighting "${hg_tests}/test_raytraced_lighting.mm")
-target_link_libraries(test_raytraced_lighting PRIVATE nitro_sdk)
-target_compile_features(test_raytraced_lighting PRIVATE cxx_std_17)
-target_compile_options(test_raytraced_lighting PRIVATE -fobjc-arc -UNDEBUG)
-gen4_check(graphics native_raytraced_lighting COMMAND test_raytraced_lighting)
-set_tests_properties(native_raytraced_lighting PROPERTIES TIMEOUT 60
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/../.."
-    ENVIRONMENT "HEARTGOLD_LIGHTING=raytraced;HEARTGOLD_RENDER_SCALE=2;HEARTGOLD_LIGHTING_SAMPLES=8;HEARTGOLD_SHADOW_SAMPLES=32;HEARTGOLD_SHADOW_ANGLE=3")
-gen4_check(graphics native_metal_native_scale COMMAND test_metal_presentation native)
-set_tests_properties(native_metal_native_scale PROPERTIES TIMEOUT 30 ENVIRONMENT "HEARTGOLD_RENDER_SCALE=1")
+include("${hg_compiler_dir}/native_generation.cmake")
 
-gen4_check(game native_transition_timing
-    COMMAND "${Python3_EXECUTABLE}" "${hg_tests}/test_transition_timing.py")
-set_tests_properties(native_transition_timing PROPERTIES TIMEOUT 60
-    ENVIRONMENT "SDKROOT=${CMAKE_OSX_SYSROOT}")
+# Main and the independent archives must see the same SDK declarations.
+function(hg_compile_member target)
+    if(WIN32)
+        target_link_libraries(${target} PRIVATE heartgold_engine_config)
+    else()
+        target_compile_definitions(${target} PRIVATE "$<TARGET_PROPERTY:heartgold_main,COMPILE_DEFINITIONS>")
+        target_include_directories(${target} PRIVATE "$<TARGET_PROPERTY:heartgold_main,INCLUDE_DIRECTORIES>")
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:C,CXX>:$<TARGET_PROPERTY:heartgold_main,COMPILE_OPTIONS>>")
+        target_link_libraries(${target} PRIVATE nitro_config)
+        add_dependencies(${target} fx_constants ${ARGN})
+    endif()
+    add_dependencies(${target} heartgold_native_headers)
+endfunction()
+
+# GF_ASSERT expressions include required resource-registration calls.
+set(game_definitions ENGLISH PM_KEEP_ASSERTS HG_USE_ORIGINAL_WM
+    HG_GAME_REVISION="${HEARTGOLD_COMMIT}" OS_IE_VBLANK=OS_IE_V_BLANK OS_IE_HBLANK=OS_IE_H_BLANK)
+if(GEN4_GAME STREQUAL "soulsilver")
+    list(APPEND game_definitions SOULSILVER)
+else()
+    list(APPEND game_definitions HEARTGOLD)
+endif()
+set(host_includes "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/os")
+set(game_includes "${native_root}/include" "${native_root}/lib/include" "${native_root}/src"
+    "${game_source}/src" "${game_source}/include" "${game_source}/include/library" "${game_source}/files")
+set(sdk_includes "-idirafter${game_source}/lib/include" "-idirafter${game_source}/lib/NitroSDK/include")
+set(graphics "${PROJECT_SOURCE_DIR}/graphics/callbacks.c" "${gen4_common}/graphics/g2d/resource_native.c")
+
+add_library(heartgold_main STATIC ${game_sources})
+if(WIN32)
+    add_library(heartgold_engine_config INTERFACE)
+    target_link_libraries(heartgold_engine_config INTERFACE nitro_config)
+    # The original player names the SDK volume table by its DS address.
+    target_compile_definitions(heartgold_engine_config INTERFACE ${game_definitions} _0210D750=SNDi_DecibelTable)
+    target_include_directories(heartgold_engine_config INTERFACE ${host_includes} "${PROJECT_SOURCE_DIR}/wireless"
+        ${game_includes} "${native_binary}/files" "${gen4_common}/runtime")
+    target_compile_options(heartgold_engine_config INTERFACE ${sdk_includes}
+        "-include${hg_native_overlay_header}" "-ivfsoverlay${hg_pokemon_vfs}"
+        -mno-ms-bitfields -fsigned-char -Wno-error=incompatible-pointer-types)
+
+    add_library(heartgold_main_data OBJECT ${hg_main_data_sources})
+    target_sources(heartgold_main PRIVATE $<TARGET_OBJECTS:heartgold_main_data>)
+    hg_compile_member(heartgold_main)
+    add_library(heartgold_windows_runtime STATIC)
+    hg_resident_runtime(heartgold_windows_runtime)
+    target_link_libraries(heartgold_windows_runtime PRIVATE heartgold_engine_config)
+    set(nnsys_data "${native_root}/lib/asm/nnsys_tables.c")
+    gen4_source_job(sdk "" g3-coff-tables "${game_source}/lib/asm/nnsys_data.s" "${nnsys_data}")
+    target_sources(heartgold_windows_runtime PRIVATE "${nnsys_data}")
+    target_compile_definitions(heartgold_windows_runtime PRIVATE HG_NATIVE_NNSYS_DATA)
+    gen4_sound_storage(heartgold_windows_runtime "${native_root}" coff-storage)
+    target_sources(heartgold_main PRIVATE ${graphics})
+    target_include_directories(heartgold_main PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/native-sdk")
+    hg_unicode_text(heartgold_main "${native_root}/text")
+
+    target_sources(heartgold_main PRIVATE ${hg_voice_chat})
+    include("${PROJECT_SOURCE_DIR}/overlays/overlays.cmake")
+    return()
+endif()
+
+add_library(heartgold_runtime STATIC "${game_source}/lib/NitroWiFi/src/stubsmd5.c")
+hg_resident_runtime(heartgold_runtime)
+target_include_directories(heartgold_runtime PRIVATE "${game_source}/include/library")
+target_compile_options(heartgold_runtime PRIVATE "-iquote${game_source}/include")
+target_link_libraries(heartgold_runtime PUBLIC nitro_config PRIVATE ntr_dgt ntr_math)
+target_include_directories(heartgold_runtime PUBLIC "${PROJECT_SOURCE_DIR}/os")
+
+add_custom_target(heartgold_runtime_sources DEPENDS ${msl_runtime})
+add_dependencies(heartgold_runtime heartgold_runtime_sources heartgold_overlay_native_sources)
+
+target_sources(heartgold_main PRIVATE ${hg_voice_chat} ${graphics})
+target_include_directories(heartgold_runtime BEFORE PRIVATE "${native_root}/lib/include")
+# main.lsf:677 assigns the complete original WM request member to resident.
+# Audit the complete member without admitting widened ARM7 wire records into
+# the resident link. A guest32 WM boundary is required before admission.
+add_library(heartgold_wm_requests_audit OBJECT EXCLUDE_FROM_ALL "${native_root}/${hg_wm_requests}")
+hg_compile_member(heartgold_wm_requests_audit heartgold_overlay_native_sources)
+target_link_libraries(heartgold_main PUBLIC heartgold_runtime)
+target_link_libraries(heartgold_main PRIVATE nitro_sdk)
+
+target_compile_definitions(heartgold_main PRIVATE ${game_definitions})
+target_include_directories(heartgold_main PRIVATE ${host_includes} ${game_includes} "${native_binary}/generated/files")
+target_compile_options(heartgold_main PRIVATE
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-include${hg_native_overlay_header}>"
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-ivfsoverlay${hg_pokemon_vfs}>"
+    ${sdk_includes})
+add_dependencies(heartgold_main fx_constants heartgold_native_headers)
+foreach(source src/field_transition_tasks.c src/wifi_plaza/wifi_plaza_player_info.c)
+    set_property(SOURCE "${game_source}/${source}" APPEND PROPERTY COMPILE_OPTIONS
+        -include "${native_root}/lib/NitroDWC/src/tree-iterator4.h")
+endforeach()
+set_property(SOURCE "${game_source}/src/colosseum.c" APPEND PROPERTY COMPILE_OPTIONS
+    -include "${game_source}/lib/include/cw/function_target.h")
+
+set(hg_asset_source "${PROJECT_SOURCE_DIR}")
+set(hg_asset_build "${PROJECT_BINARY_DIR}")
+include("${hg_asset_source}/assets/assets.cmake")
+
+add_dependencies(heartgold_main ${heartgold_compile_asset_targets})
+gen4_game(heartgold)
+add_library(heartgold_training OBJECT os/ev_input.c)
+hg_compile_member(heartgold_training ${heartgold_compile_asset_targets})
+target_sources(heartgold PRIVATE $<TARGET_OBJECTS:heartgold_training>)
+add_dependencies(heartgold assets)
+target_link_libraries(heartgold PRIVATE heartgold_main nitro_sdk)
+# Typed native storage for the sound labels owned by the original main image.
+add_library(heartgold_sound_storage STATIC)
+gen4_sound_storage(heartgold_sound_storage "${native_root}" native-storage)
+target_link_libraries(heartgold_sound_storage PRIVATE nitro_sdk)
+# Original nitro_link_order.json places the empty alias_d750 section immediately
+# before SND_util's snd_decibel section: both names identify the same s16[128].
+# Use the already emitted SDK table, preserving one owner and identical addresses.
+target_link_options(heartgold_sound_storage INTERFACE
+    "LINKER:-alias,_SNDi_DecibelTable,__0210D750")
+target_include_directories(heartgold_sound_storage PRIVATE "${native_root}/lib/include")
+target_compile_options(heartgold_sound_storage PRIVATE "-idirafter${game_source}/lib/include")
+add_dependencies(heartgold_sound_storage heartgold_native_headers fx_constants)
+target_link_libraries(heartgold_main PUBLIC heartgold_sound_storage)
+
+gen4_heartgold_checks()
+include("${hg_compiler_dir}/guest32.cmake")
+include("${PROJECT_SOURCE_DIR}/overlays/overlays.cmake")
+add_dependencies(gen4_checks heartgold_cartridge)
+gen4_heartgold_game_checks()
+gen4_startup_checks(heartgold HeartGold native_game_startup)

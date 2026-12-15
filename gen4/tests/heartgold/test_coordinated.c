@@ -5,6 +5,9 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <nitro/os/common/systemCall.h>
 #include <string.h>
 #include "ntr_native.h"
 #include "library/nitrocrypto_rc4.h"
@@ -31,7 +34,7 @@ _Static_assert(offsetof(CTRDGTaskInfo, callback) == sizeof(CTRDG_TASK_FUNC), "ta
 _Static_assert(offsetof(CTRDGTaskInfo, result) == 2*sizeof(CTRDG_TASK_FUNC), "task result order");
 _Static_assert(sizeof(OSThreadQueue) == 2*sizeof(OSThread *), "selected infinity queue ABI");
 static u32 task_callback(CTRDGTaskInfo *info) { return info->result + info->data[0]; }
-int main(void) {
+static void check_coordinated(void) {
     extern const u8 __upper_mapC[128];
     for (unsigned c=0;c<128;c++)
         assert(__upper_mapC[c] == (c>='a' && c<='z' ? c-'a'+'A' : c));
@@ -133,4 +136,95 @@ int main(void) {
     const u8 wiki_cipher[]={0x10,0x21,0xbf,0x04,0x20}; assert(!memcmp(wiki,wiki_cipher,5));
     CRYPTO_RC4Encrypt(&zero,NULL,0,NULL);CRYPTORC4Context initial;memset(&initial,0,sizeof(initial));CRYPTO_RC4Init(&initial,"Key",3);assert(!memcmp(&zero,&initial,sizeof(zero)));
     CRYPTO_RC4Encrypt(&zero,NULL,0xffffffffU,NULL);assert(!memcmp(&zero,&initial,sizeof(zero)));
+}
+
+/* Run the independent reference implementations against the same byte pattern. */
+static void fill_pattern(unsigned char *data, size_t size) {
+    for (size_t i = 0; i < size; ++i) data[i] = i * 73 + i / 7;
+}
+
+typedef struct { unsigned i, j; unsigned char s[256]; } Reference;
+static void initialize(Reference *r, const unsigned char *key, unsigned n) {
+    r->i=r->j=0;
+    for (unsigned i=0;i<256;i++) r->s[i]=i;
+    unsigned j=0;
+    for (unsigned i=0;i<256;i++) {
+        j=(j+r->s[i]+key[i%n])&255;
+        unsigned char t=r->s[i];r->s[i]=r->s[j];r->s[j]=t;
+    }
+}
+static void encrypt(Reference *r, const unsigned char *in, unsigned n, unsigned char *out) {
+    while(n--) {
+        r->i=(r->i+1)&255;r->j=(r->j+r->s[r->i])&255;
+        unsigned char t=r->s[r->i];r->s[r->i]=r->s[r->j];r->s[r->j]=t;
+        *out++=*in++ ^ r->s[(r->s[r->i]+r->s[r->j])&255];
+    }
+}
+static void state(const unsigned char *storage, const Reference *r) {
+    CRYPTORC4FastContext c;memcpy(&c,storage,sizeof c);
+    assert(c.i==r->i<<24);
+    /* ARM r6 retains carry bytes below the permutation index. */
+    assert((c.j>>24)==r->j);
+    for(unsigned i=0;i<256;i++) assert(c.s[i]==(u32)r->s[i]<<24);
+}
+static void check_rc4(void) {
+    unsigned char key[16],input[1056],expected[1056];
+    for(unsigned i=0;i<16;i++)key[i]=i*37+11;
+    fill_pattern(input, sizeof input);
+    unsigned char *allocation=malloc(4096);assert(allocation);
+    assert((uintptr_t)allocation>UINT32_MAX);
+    for(unsigned k=1;k<=16;k++)for(unsigned n=0;n<=1025;n++) {
+        CRYPTORC4FastContext initial;Reference r;
+        CRYPTO_RC4FastInit(&initial,key,k);initialize(&r,key,k);
+        memset(allocation,0xa5,4096);
+        /* Deliberately unaligned byte context, as permitted by the native ABI. */
+        unsigned char *ctx=allocation+1,*out=allocation+1100;
+        memcpy(ctx,&initial,sizeof initial);
+        CRYPTO_RC4FastEncrypt(ctx,input,n,out);encrypt(&r,input,n,expected);
+        assert(!memcmp(out,expected,n));state(ctx,&r);
+        assert(allocation[0]==0xa5 && ctx[sizeof initial]==0xa5);
+        assert(out[-1]==0xa5 && out[n]==0xa5);
+        /* Stateful continuation, exact alias and valid backward overlap. */
+        for(unsigned overlap=0;overlap<=1;overlap++) {
+            memcpy(out+overlap,input,31);
+            CRYPTO_RC4FastEncrypt(ctx,out+overlap,31,out);
+            encrypt(&r,input,31,expected);
+            assert(!memcmp(out,expected,31));state(ctx,&r);
+        }
+    }
+    free(allocation);
+    puts("PASS RC4 native high pointers, state, boundaries, overlap and red zones");
+}
+
+static uint16_t reference(uint32_t seed,const unsigned char *data,unsigned size)
+{
+    uint16_t state=seed;
+    for(unsigned i=0;i<size;i++){
+        state^=data[i];
+        for(unsigned bit=0;bit<8;bit++)
+            state=(state>>1)^((state&1)?0xa001:0);
+    }
+    return state;
+}
+static int check_crc16(void)
+{
+    unsigned char *data=malloc(1026);assert(data && (uintptr_t)data>UINT32_MAX);
+    fill_pattern(data, 1026);
+    const uint32_t seeds[]={0,1,0x8000,0xffff,0x1234ffff};
+    assert(SVC_GetCRC16(0,"123456789",9)==0xbb3d);
+    for(unsigned s=0;s<sizeof seeds/sizeof *seeds;s++)for(unsigned n=0;n<=1025;n++){
+        assert(SVC_GetCRC16(seeds[s],data,n)==reference(seeds[s],data,n));
+        unsigned half=n/2;
+        assert(SVC_GetCRC16(SVC_GetCRC16(seeds[s],data,half),data+half,n-half)==reference(seeds[s],data,n));
+    }
+    free(data);return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) return 2;
+    if (!strcmp(argv[1], "crc16")) return check_crc16();
+    if (!strcmp(argv[1], "rc4")) check_rc4();
+    else if (!strcmp(argv[1], "abi")) check_coordinated();
+    else return 2;
+    return 0;
 }

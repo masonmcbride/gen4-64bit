@@ -15,7 +15,7 @@
 NetCheckState gDwcNetCheckState;
 static NetCheckWork work;
 static int started, route, checkState, checkError, starts, aborts, destroys;
-static int joinAuthorization=1;
+static int joinAuthorization=1, busy;
 int HG_LocalPlazaJoinPoll(void) { return joinAuthorization; }
 void HG_LocalPlazaJoinReset(void) {}
 int HG_NetIsStarted(void) { return started; }
@@ -24,7 +24,12 @@ static void *allocate(uintptr_t name, uint32_t size) { return malloc(size); }
 static void release(uintptr_t name, void *p, uint32_t size) { free(p); }
 int DWCi_NetCheck_Start(NetCheckCallbacks *callbacks) {
     assert(callbacks->alloc == allocate && callbacks->free == release);
+    if (busy) {
+        assert(gDwcNetCheckState.work == &work);
+        return 4;
+    }
     assert(!gDwcNetCheckState.work);
+    assert(!gDwcNetCheckState.http);
     gDwcNetCheckState.work = &work;
     starts++; return 0;
 }
@@ -82,6 +87,21 @@ int main(void) {
     assert(!HG_NativeACProcess() && starts==previousStarts+1);
     assert(HG_NativeACStatus()!=5); // JWT authorization is not network/lobby success.
     assert(HG_NativeACDestroy());
+    /* Another user of the SDK may already own the connection test. */
+    int releases = destroys;
+    busy = 1;
+    gDwcNetCheckState.work = &work;
+    assert(HG_NativeACCreate(allocate, release));
+    assert(HG_NativeACProcess() == -1);
+    assert(HG_NativeACDestroy() && destroys == releases && gDwcNetCheckState.work == &work);
+    gDwcNetCheckState.work = NULL;
+    busy = 0;
+    assert(HG_NativeACCreate(allocate, release) && !HG_NativeACProcess());
+    NetCheckWork replacement;
+    gDwcNetCheckState.work = &replacement;
+    assert(HG_NativeACProcess() == -1 && HG_NativeACPhase() != 9);
+    assert(HG_NativeACDestroy() && destroys == releases && gDwcNetCheckState.work == &replacement);
+    gDwcNetCheckState.work = NULL;
     puts("PASS native host attachment: route alone cannot report connected; HTTP success, failure, cancellation and disconnect");
     return 0;
 }

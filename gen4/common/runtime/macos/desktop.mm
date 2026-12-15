@@ -4,17 +4,10 @@
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <GameController/GameController.h>
-#include "desktop_metal.h"
-#ifdef GEN4_PLATINUM
-#define GAME_TITLE "Platinum"
-#else
-#define GAME_TITLE "HeartGold"
-#include "trainer_input.h"
-#include "unicode_text.h"
-#endif
-#include "startup.h"
+#include "../desktop.h"
 #include <ntr_host.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -37,19 +30,23 @@
 - (void)useController:(GCController *)controller;
 - (void)updateController;
 @end
+static std::array<GCControllerButtonInput *, HG_BUTTON_COUNT> controllerKeys(GCExtendedGamepad *pad)
+{
+    return {pad.buttonA, pad.buttonB, pad.buttonOptions, pad.buttonMenu,
+            pad.dpad.right, pad.dpad.left, pad.dpad.up, pad.dpad.down,
+            pad.rightShoulder, pad.leftShoulder, pad.buttonY, pad.buttonX};
+}
+
 static void watchGamepadButtons(HGScreen *target,GCExtendedGamepad *pad)
 {
-    if(!pad)return;
-    GCControllerButtonInput *inputs[]={pad.buttonA,pad.buttonB,pad.buttonOptions,pad.buttonMenu,
-        pad.dpad.right,pad.dpad.left,pad.dpad.up,pad.dpad.down,
-        pad.rightShoulder,pad.leftShoulder,pad.buttonY,pad.buttonX};
-    const unsigned short masks[]={1,2,4,8,16,32,64,128,256,512,1024,2048};
+    if (!pad) return;
+    auto inputs = controllerKeys(pad);
     __weak HGScreen *view=target;
     __weak GCExtendedGamepad *watched=pad;
     const uint64_t generation=target.controllerGeneration;
-    for(unsigned i=0;i<12;++i) {
+    for (unsigned i = 0; i < inputs.size(); ++i) {
         if(!target){inputs[i].pressedChangedHandler=nil;continue;}
-        unsigned short mask=masks[i];
+        unsigned short mask = 1u << i;
         inputs[i].pressedChangedHandler=^(GCControllerButtonInput *,float,BOOL pressed) {
             HGScreen *current=view;
             if(pressed && current.window.isKeyWindow &&
@@ -61,44 +58,28 @@ static void watchGamepadButtons(HGScreen *target,GCExtendedGamepad *pad)
 }
 static unsigned short gamepadButtons(GCExtendedGamepad *pad)
 {
-    if(!pad)return 0;
-    unsigned short bits=0;
-    if(pad.buttonA.pressed)bits|=1;       // Cross: DS A / confirm
-    if(pad.buttonB.pressed)bits|=2;       // Circle: DS B / back
-    if(pad.buttonOptions.pressed)bits|=4; // Create: Select
-    if(pad.buttonMenu.pressed)bits|=8;    // Options: Start
-    if(pad.dpad.right.pressed || pad.leftThumbstick.xAxis.value>0.35f)bits|=16;
-    if(pad.dpad.left.pressed || pad.leftThumbstick.xAxis.value< -0.35f)bits|=32;
-    if(pad.dpad.up.pressed || pad.leftThumbstick.yAxis.value>0.35f)bits|=64;
-    if(pad.dpad.down.pressed || pad.leftThumbstick.yAxis.value< -0.35f)bits|=128;
-    if(pad.rightShoulder.pressed)bits|=256;
-    if(pad.leftShoulder.pressed)bits|=512;
-    if(pad.buttonY.pressed)bits|=1024;    // Triangle: DS X / menu
-    if(pad.buttonX.pressed)bits|=2048;    // Square: DS Y / registered item
+    if (!pad) return 0;
+    auto inputs = controllerKeys(pad);
+    uint16_t bits = HG_StickMask(pad.leftThumbstick.xAxis.value, pad.leftThumbstick.yAxis.value);
+    for (unsigned i = 0; i < inputs.size(); ++i)
+        if (inputs[i].pressed) bits |= 1u << i;
     return bits;
 }
+
 static unsigned short button(unsigned short key)
 {
-    switch(key) {
-    case 6:return 1; case 7:return 2; // Z / X: A / B
-    case 36:return 8; case 48:return 4; // Return / Tab: Start / Select
-    case 124:return 16;case 123:return 32;case 126:return 64;case 125:return 128;
-    case 14:return 256;case 12:return 512; // E / Q: R / L
-    case 1:return 1024;case 0:return 2048; // S / A: X / Y
-    default:return 0;
-    }
+    // Z, X, Tab, Return, arrow keys, E, Q, S, A.
+    static const uint16_t keys[HG_BUTTON_COUNT] = {6, 7, 48, 36, 124, 123, 126, 125, 14, 12, 1, 0};
+    return HG_KeyMask(key, keys);
 }
+
 @implementation HGScreen
 - (BOOL)isFlipped { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (void)keyDown:(NSEvent *)event {
-#ifndef GEN4_PLATINUM
-    if ((event.modifierFlags & NSEventModifierFlagCommand) && HG_NameActive()) {
-        if (event.keyCode == 32) { HG_NameEdit(); return; }
-        if (event.keyCode == 9) { HG_NamePaste(); return; }
-    }
-#endif
+    if ((event.modifierFlags & NSEventModifierFlagCommand) &&
+        gameInput.command && gameInput.command(event.keyCode)) return;
     unsigned short pressed=button(event.keyCode);
     self.pendingButtons |= pressed & ~self.buttons;
     self.buttons |= pressed;
@@ -285,11 +266,7 @@ extern "C" uint16_t HG_RuntimePollInput(uint16_t *x,uint16_t *y,int *touch)
         uint16_t buttons=screen.buttons|screen.pendingButtons|screen.controllerButtons|screen.pendingControllerButtons;
         screen.pendingButtons=0;
         screen.pendingControllerButtons=0;
-#ifdef GEN4_PLATINUM
-        return buttons;
-#else
-        return HG_TrainerPollInput(buttons);
-#endif
+        return gameInput.filter ? gameInput.filter(buttons, *touch) : buttons;
     }
 }
 extern "C" void HG_RuntimePresent(const uint8_t *rgba)

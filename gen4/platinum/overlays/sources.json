@@ -2,13 +2,12 @@
   "include/applications/bag/main.h": {
     "sha256": "1af7c29d427cef01cb7268707f6bd1331b4188168ed25952a4ce10013fe019ec",
     "output_sha256": "a463bfcfbd9739f8ea4aa058c3a689cf98eb15b6d6664da2398e6b03403b5bed",
-    "edits": [
-      [
-        6,
-        1,
-        "uPtr BagApplication_GetItemActionFunc(enum ItemAction action);\n"
-      ]
-    ]
+    "edits": []
+  },
+  "include/applications/party_menu/context_menu.h": {
+    "sha256": "01edc4aa9d60be25ff9d312754fa7986c7e7f2297aa8205d1a49e45550965812",
+    "output_sha256": "c42064d0af746fd75de4cf6523f0151f3d9f7ae4bdeb0321f8757520babbb47b",
+    "edits": []
   },
   "include/battle/healthbox.h": {
     "sha256": "bde9e28d407d7a5c39868cbed028be794692198d3c70b8891a9f47903018042c",
@@ -97,42 +96,20 @@
       ]
     ]
   },
+  "include/item_use_functions.h": {
+    "sha256": "b32668c9a11786d0b63e246d7a65dd145fcf5d0304119a877cc6e3555c47d1f9",
+    "output_sha256": "949d3ccba8fc209772f1a035f8ab05610f053b85d36e6ee8ae58cce1e6c73aad",
+    "edits": []
+  },
   "include/list_menu.h": {
     "sha256": "360485afc99474af30b2189dfd371855cb65b623f6be218839b92f0fae888e1b",
     "output_sha256": "6783b536957b58d54899a99c26d0b86bf6ca420deb43ca142f957a9116a3fd05",
-    "edits": [
-      [
-        97,
-        1,
-        "uPtr ListMenu_ProcessInput(ListMenu *menu);\n"
-      ],
-      [
-        101,
-        1,
-        "uPtr ListMenu_TestInput(ListMenu *menu, ListMenuTemplate *template, u16 listPos, u16 cursorPos, u16 updateCursor, u16 input, u16 *outListPos, u16 *outCursorPos);\n"
-      ],
-      [
-        106,
-        2,
-        "uPtr ListMenu_GetIndexOfChoice(ListMenu *menu, u16 choice);\nuPtr ListMenu_GetAttribute(ListMenu *menu, u8 attribute);\n"
-      ]
-    ]
+    "edits": []
   },
   "include/menu.h": {
     "sha256": "637b6c9a5b793029bb4b3abcdc950fa257d131b72c1671569ddc4fe731029a24",
     "output_sha256": "645f491f8b6bd9bb19b35cb3d6cd852860ae3cb5b17f8d48cd13ed3e42719edf",
-    "edits": [
-      [
-        56,
-        3,
-        "uPtr Menu_ProcessInput(Menu *menu);\nuPtr Menu_ProcessInputWithSound(Menu *menu, u16 sdatID);\nuPtr Menu_ProcessExternalInput(Menu *menu, u8 input);\n"
-      ],
-      [
-        63,
-        2,
-        "uPtr Menu_ProcessInputAndHandleExit(Menu *menu, u32 heapID);\nuPtr Menu_ProcessExternalInputAndHandleExit(Menu *menu, u8 input, u32 heapID);\n"
-      ]
-    ]
+    "edits": []
   },
   "include/overlay062/ov62_02234A10.h": {
     "sha256": "e1365659349dfe5e4f0c70e530acd3d4e2f97a01b3fd88bcda4b43b73593b5a9",
@@ -178,6 +155,22 @@
       ]
     ]
   },
+  "include/pch/global_pch.h": {
+    "sha256": "352a52bfe30bebb72c23dc2a353e0a8643453e5ca7c1554f265aa01b80070e45",
+    "edits": [
+      [
+        19,
+        1,
+        "#define XtOffset(pointer_type, field) offsetof(__typeof__(*(pointer_type)0), field)\n"
+      ],
+      [
+        28,
+        1,
+        "#define ALIGN_PTR(ptr, alignment) ((void *)(((uPtr)(ptr) + (alignment - 1)) / (alignment) * (alignment)))\n"
+      ]
+    ],
+    "output_sha256": "acb67d1d7e3ee5e7e64c77994f4eb9bfc6bf812881a331ab298d8f4cd6b9c92d"
+  },
   "include/poffin.h": {
     "sha256": "a91675f6cf428934e70046fb0d70c97b70af69a7d79fc6ba53292133c480c3a8",
     "output_sha256": "30c7b21f41b2e000223fdcc2959a81ad42bea8a30d80e13d6d33de55b511b7a3",
@@ -218,29 +211,12 @@
   "include/string_list.h": {
     "sha256": "e0a0bcbe3ddf36e40658e6a55e7297ec258d42c8a53ff113c2c26130c16a14b6",
     "output_sha256": "2e584a4970405e03eaa5c174e1b7ae9ec02aa3fb781e565f9fb6387b19e11098",
-    "edits": [
-      [
-        11,
-        1,
-        "        uPtr index;\n"
-      ],
-      [
-        18,
-        2,
-        "void StringList_AddFromMessageBank(StringList *list, const MessageLoader *loader, u32 bankEntry, uPtr index);\nvoid StringList_AddFromString(StringList *list, const String *string, uPtr index);\n"
-      ]
-    ]
+    "edits": []
   },
   "include/underground/menus.h": {
     "sha256": "aa1941b0c2ba7e925a8d785ad7b1396440a911c84e7a620e24799a67420d72eb",
     "output_sha256": "7fe6679051754fa35b106b9441e53b969756341f32b0e521db15ba0eeb1757d8",
-    "edits": [
-      [
-        80,
-        1,
-        "    uPtr startMenuInput;\n"
-      ]
-    ]
+    "edits": []
   },
   "lib/crypto/src/bignum.c": {
     "sha256": "31b25da25916b56281cf4c80e05c6e3dd196e205845464e1edaf3f3a985cb51a",
@@ -523,74 +499,19 @@
         "\n#if defined(_WIN32) && !defined(_NITRO)\n    #define GSI_WIN32\n#endif\n"
       ],
       [
-        26,
-        1,
-        "#elif defined(GSI_WIN32)\n"
-      ],
-      [
         105,
         1,
         "    #include <strings.h>\n"
       ],
       [
-        148,
-        1,
-        "    #if defined(GSI_WIN32) || defined(_PS2)\n"
-      ],
-      [
-        164,
-        1,
-        "    #if defined(GSI_WIN32)\n"
-      ],
-      [
-        171,
-        1,
-        "#if defined(GSI_WIN32)\n"
-      ],
-      [
-        240,
+        238,
         0,
-        "#if defined(_WIN32) && !defined(_NITRO)\n    #define GSI_WIN32\n#endif\n\n"
+        "#endif\n\n#if defined(_WIN32) && !defined(_NITRO)\n    #define GSI_WIN32\n"
       ],
       [
-        277,
-        1,
-        "#elif defined(GSI_WIN32)\n"
-      ],
-      [
-        296,
-        1,
-        "#if defined(GSI_WIN32) && !defined(_XBOX)\n"
-      ],
-      [
-        376,
-        1,
-        "#if defined(GSI_WIN32) && !defined(UNDER_CE)\n"
-      ],
-      [
-        396,
-        1,
-        "#if !defined(GSI_WIN32) && !defined(_NITRO)\n"
-      ],
-      [
-        442,
-        1,
-        "#if !defined(GSI_WIN32)\n"
-      ],
-      [
-        446,
-        1,
-        "#if defined(GSI_WIN32)\n"
-      ],
-      [
-        481,
-        1,
-        "#elif !defined(GSI_WIN32)\n"
-      ],
-      [
-        561,
+        562,
         0,
-        "\n    #if defined(_WIN32)\n        #define socket GSI_Nitro_socket\n        #define closesocket GSI_Nitro_closesocket\n        #define shutdown GSI_Nitro_shutdown\n        #define bind GSI_Nitro_bind\n        #define connect GSI_Nitro_connect\n        #define listen GSI_Nitro_listen\n        #define accept GSI_Nitro_accept\n        #define recv GSI_Nitro_recv\n        #define recvfrom GSI_Nitro_recvfrom\n        #define send GSI_Nitro_send\n        #define sendto GSI_Nitro_sendto\n        #define getsockopt GSI_Nitro_getsockopt\n        #define setsockopt GSI_Nitro_setsockopt\n        #define getsockname GSI_Nitro_getsockname\n        #define inet_addr GSI_Nitro_inet_addr\n    #endif\n"
+        "    #if defined(_WIN32)\n        #define socket GSI_Nitro_socket\n        #define closesocket GSI_Nitro_closesocket\n        #define shutdown GSI_Nitro_shutdown\n        #define bind GSI_Nitro_bind\n        #define connect GSI_Nitro_connect\n        #define listen GSI_Nitro_listen\n        #define accept GSI_Nitro_accept\n        #define recv GSI_Nitro_recv\n        #define recvfrom GSI_Nitro_recvfrom\n        #define send GSI_Nitro_send\n        #define sendto GSI_Nitro_sendto\n        #define getsockopt GSI_Nitro_getsockopt\n        #define setsockopt GSI_Nitro_setsockopt\n        #define getsockname GSI_Nitro_getsockname\n        #define inet_addr GSI_Nitro_inet_addr\n    #endif\n\n"
       ]
     ]
   },
@@ -607,26 +528,16 @@
         201,
         1,
         "            if (!DWCi_NativeInetLinkReady()) {\n"
+      ]
+    ],
+    "exclude_windows": [
+      [
+        "DWC_EnableHotspot",
+        "DWC_CheckWiFiStation"
       ],
       [
-        423,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        432,
-        0,
-        "#endif\n"
-      ],
-      [
-        458,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        495,
-        0,
-        "#endif\n"
+        "DWC_TestInetAsync",
+        "DWC_TestInetProcess"
       ]
     ]
   },
@@ -710,24 +621,20 @@
     "output_sha256": "8b03e71c23f6416119148bffc0086eadfd35c75fae35ee79b708d6a1dceb4263",
     "edits": [
       [
-        222,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        245,
-        0,
-        "#endif\n"
-      ],
-      [
-        246,
+        249,
         12,
         ""
       ],
       [
-        259,
+        262,
         42,
         ""
+      ]
+    ],
+    "exclude_windows": [
+      [
+        "qr2_init_socketW",
+        "qr2_init_socketW"
       ]
     ]
   },
@@ -756,23 +663,7 @@
   "sdk/NitroSystem-071126.1/include/nnsys/snd/heap.h": {
     "sha256": "7854785a6dee5ee20df833f15b9832e7da966ff483e1966a834d24c0ba150f76",
     "output_sha256": "63fa47085489658a15faf1e89b643fa5222ff7504f0eef69a3b61df1a875a17f",
-    "edits": [
-      [
-        0,
-        0,
-        "#include <stdint.h>\n\n"
-      ],
-      [
-        16,
-        1,
-        "typedef void (*NNSSndHeapDisposeCallback)(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
-      ],
-      [
-        22,
-        1,
-        "void * NNS_SndHeapAlloc(NNSSndHeapHandle heap, u32 size, NNSSndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2);\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroSystem-071126.1/include/nnsys/snd/sndarc.h": {
     "sha256": "185f86ef4f757bcdcda7ef7895d0becc5e170bc121a1af51b8ae78d949f9986f",
@@ -788,13 +679,7 @@
   "sdk/NitroSystem-071126.1/include/nnsys/snd/sndarc_loader.h": {
     "sha256": "1ed8fdb60108df52449bd70caddea44932c190cd6b7825e888f17b16f7d0cab0",
     "output_sha256": "e56fd029cd3f145d5e3e2871544f7db80068411de374e94befca48bcf89f29d6",
-    "edits": [
-      [
-        37,
-        1,
-        "void * NNSi_SndArcLoadFile(u32 fileId, NNSSndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2, NNSSndHeapHandle heap);\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroSystem-071126.1/libraries/fnd/include/heapcommoni.h": {
     "sha256": "ab561a2b78e6944cef68f7268083b9ed4ba028489302fe385361393696338156",
@@ -1014,17 +899,7 @@
         "#include \"resource_native.h\"\n\n"
       ],
       [
-        70,
-        12,
-        "    *ppAnimBank = HG_ResourceView(pNanrFile, (u32)'ABNK');\n    return *ppAnimBank != NULL;\n"
-      ],
-      [
-        86,
-        12,
-        "    *ppAnimBank = HG_ResourceView(pNanrFile, (u32)'ABNK');\n    return *ppAnimBank != NULL;\n"
-      ],
-      [
-        102,
+        82,
         49,
         "    HG_ResourceRequireNative(pData);\n"
       ]
@@ -1040,22 +915,12 @@
         "#include \"resource_native.h\"\n\n"
       ],
       [
-        48,
-        27,
-        "    *ppCharData = HG_ResourceView(pNcgrFile, (u32)'CHAR');\n    return *ppCharData != NULL;\n"
-      ],
-      [
-        79,
+        54,
         18,
         "    HG_ResourceRequireNative(pCharData);\n"
       ],
       [
-        101,
-        27,
-        "    *ppCharData = HG_ResourceView(pNcgrFile, (u32)'CHAR');\n    return *ppCharData != NULL;\n"
-      ],
-      [
-        162,
+        112,
         9,
         "    HG_ResourceRequireNative(pCharData);\n"
       ]
@@ -1071,17 +936,7 @@
         "#include \"resource_native.h\"\n\n"
       ],
       [
-        41,
-        32,
-        "    *ppPltData = HG_ResourceView(pNclrFile, (u32)'PLTT');\n    return *ppPltData != NULL;\n"
-      ],
-      [
-        77,
-        31,
-        "    *ppPltCmpInfo = HG_ResourceView(pNclrFile, (u32)'PCMP');\n    return *ppPltCmpInfo != NULL;\n"
-      ],
-      [
-        119,
+        60,
         6,
         "    HG_ResourceRequireNative(pPlttData);\n"
       ]
@@ -1095,11 +950,6 @@
         0,
         0,
         "#include \"resource_native.h\"\n\n"
-      ],
-      [
-        9,
-        44,
-        "    *ppRes = HG_ResourceView(pNftrFile, (u32)'FINF');\n    return *ppRes != NULL;\n"
       ]
     ]
   },
@@ -1113,12 +963,7 @@
         "#include \"resource_native.h\"\n\n"
       ],
       [
-        18,
-        28,
-        "    *ppMCBank = HG_ResourceView(pNmcrFile, (u32)'MCBK');\n    return *ppMCBank != NULL;\n"
-      ],
-      [
-        62,
+        36,
         24,
         "    HG_ResourceRequireNative(pMCellData);\n"
       ]
@@ -1134,12 +979,7 @@
         "#include \"resource_native.h\"\n\n"
       ],
       [
-        31,
-        28,
-        "    *ppCellBank = HG_ResourceView(pNcerFile, (u32)'CEBK');\n    return *ppCellBank != NULL;\n"
-      ],
-      [
-        80,
+        54,
         30,
         "    HG_ResourceRequireNative(pCellData);\n"
       ]
@@ -1153,11 +993,6 @@
         0,
         0,
         "#include <simulator/g3_handler.h>\n\n"
-      ],
-      [
-        147,
-        1,
-        "    G3Native_FifoWrite(op);\n"
       ]
     ]
   },
@@ -1169,56 +1004,6 @@
         0,
         0,
         "#include <simulator/g3_handler.h>\n\n"
-      ],
-      [
-        728,
-        3,
-        "        G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MODE, G3OP_MTX_PUSH, G3OP_MTX_IDENTITY, G3OP_NOP));\n        G3Native_FifoWrite((u32)GX_MTXMODE_PROJECTION);\n        G3Native_FifoWrite(0);\n"
-      ],
-      [
-        759,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_POP, G3OP_MTX_MODE, G3OP_MTX_LOAD_4x3, G3OP_NOP));\n"
-      ],
-      [
-        767,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MULT_4x3, G3OP_MTX_SCALE, G3OP_NOP, G3OP_NOP));\n"
-      ],
-      [
-        772,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_POP, G3OP_MTX_MODE, G3OP_MTX_LOAD_4x3, G3OP_NOP));\n"
-      ],
-      [
-        780,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MULT_4x3, G3OP_MTX_SCALE, G3OP_NOP, G3OP_NOP));\n"
-      ],
-      [
-        876,
-        3,
-        "        G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MODE, G3OP_MTX_PUSH, G3OP_MTX_IDENTITY, G3OP_NOP));\n        G3Native_FifoWrite((u32)GX_MTXMODE_PROJECTION);\n        G3Native_FifoWrite(0);\n"
-      ],
-      [
-        920,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_POP, G3OP_MTX_MODE, G3OP_MTX_LOAD_4x3, G3OP_NOP));\n"
-      ],
-      [
-        928,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MULT_4x3, G3OP_MTX_SCALE, G3OP_NOP, G3OP_NOP));\n"
-      ],
-      [
-        933,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_POP, G3OP_MTX_MODE, G3OP_MTX_LOAD_4x3, G3OP_NOP));\n"
-      ],
-      [
-        941,
-        1,
-        "            G3Native_FifoWrite(GX_PACK_OP(G3OP_MTX_MULT_4x3, G3OP_MTX_SCALE, G3OP_NOP, G3OP_NOP));\n"
       ]
     ]
   },
@@ -1264,19 +1049,14 @@
         "#define ROUNDUP(value, align) (((uintptr_t)(value) + ((align) - 1)) & ~((uintptr_t)(align) - 1))\n"
       ],
       [
-        17,
-        4,
-        "    uintptr_t data1;\n    uintptr_t data2;\n    _Alignas(HEAP_ALIGN) u32 buffer[0];\n"
+        19,
+        2,
+        "    _Alignas(HEAP_ALIGN) u32 buffer[0];\n"
       ],
       [
         42,
         1,
         "    startAddress = (void *)ROUNDUP(startAddress, _Alignof(NNSSndHeap));\n"
-      ],
-      [
-        108,
-        1,
-        "void * NNS_SndHeapAlloc (NNSSndHeapHandle heap, u32 size, NNSSndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2)\n"
       ]
     ]
   },
@@ -1301,11 +1081,6 @@
     "output_sha256": "9b07ebfda1de7c98d4bb01a3c1c4817f9a77796a961ff16add33202d9cf5439f",
     "edits": [
       [
-        29,
-        1,
-        "static void PlayerHeapDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
-      ],
-      [
         356,
         0,
         "#ifndef SDK_PORT\n"
@@ -1314,125 +1089,18 @@
         365,
         0,
         "#endif\n"
-      ],
-      [
-        916,
-        1,
-        "static void PlayerHeapDisposeCallback (void * mem, u32, uintptr_t, uintptr_t)\n"
       ]
     ]
   },
   "sdk/NitroSystem-071126.1/libraries/snd/src/sndarc.c": {
     "sha256": "439518c35195bbe7ec24abffb7d364dba837ff33dca46998a9b233cbdb2673a6",
     "output_sha256": "fbbc17d10b07915b9c6929cbbf325f8f2bd8fbee92c34b579ec0bca8d4cd72d7",
-    "edits": [
-      [
-        43,
-        3,
-        "static void InfoDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void FatDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void SymbolDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
-      ],
-      [
-        157,
-        1,
-        "        arc->info = (NNSSndArcInfo *)NNS_SndHeapAlloc(heap, arc->header.infoSize, InfoDisposeCallback, (uintptr_t)arc, 0);\n"
-      ],
-      [
-        165,
-        1,
-        "        arc->fat = (NNSSndArcFat *)NNS_SndHeapAlloc(heap, arc->header.fatSize, FatDisposeCallback, (uintptr_t)arc, 0);\n"
-      ],
-      [
-        174,
-        1,
-        "            arc->symbol = (NNSSndArcSymbol *)NNS_SndHeapAlloc(heap, arc->header.symbolDataSize, SymbolDisposeCallback, (uintptr_t)arc, 0);\n"
-      ],
-      [
-        771,
-        1,
-        "static void InfoDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        784,
-        1,
-        "static void FatDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        808,
-        1,
-        "static void SymbolDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroSystem-071126.1/libraries/snd/src/sndarc_loader.c": {
     "sha256": "0feb91560f39a7137ba00116e744dad763625f5621f6846acfe62fdc0bdfa04d",
     "output_sha256": "b6c3f2f82430d21983324588994cd3d31f9568e79bc7523e6702a6f10f8815ba",
-    "edits": [
-      [
-        27,
-        5,
-        "static void SeqDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void BankDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void WaveArcDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void WaveArcTableDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\nstatic void SingleWaveDisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
-      ],
-      [
-        262,
-        1,
-        "void * NNSi_SndArcLoadFile (u32 fileId, NNSSndHeapDisposeCallback callback, uintptr_t data1, uintptr_t data2, NNSSndHeapHandle heap)\n"
-      ],
-      [
-        293,
-        1,
-        "            bSetAddr ? (uintptr_t)NNS_SndArcGetCurrent() : 0,\n"
-      ],
-      [
-        315,
-        1,
-        "            bSetAddr ? (uintptr_t)NNS_SndArcGetCurrent() : 0,\n"
-      ],
-      [
-        337,
-        1,
-        "            bSetAddr ? (uintptr_t)NNS_SndArcGetCurrent() : 0,\n"
-      ],
-      [
-        359,
-        1,
-        "            bSetAddr ? (uintptr_t)NNS_SndArcGetCurrent() : 0,\n"
-      ],
-      [
-        399,
-        1,
-        "            bSetAddr ? (uintptr_t)NNS_SndArcGetCurrent() : 0,\n"
-      ],
-      [
-        447,
-        1,
-        "static void SeqDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        456,
-        1,
-        "static void BankDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        468,
-        1,
-        "static void WaveArcDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        480,
-        1,
-        "static void WaveArcTableDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        492,
-        1,
-        "static void SingleWaveDisposeCallback (void * mem, u32 size, uintptr_t data1, uintptr_t data2)\n"
-      ],
-      [
-        537,
-        1,
-        "        (uintptr_t)waveArc,\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroSystem-071126.1/libraries/snd/src/sndarc_stream.c": {
     "sha256": "f3d6f86c685f4994cb1b7bb72a1ea52816d4a3105de543fa9d2d6a59010e3827",
@@ -1447,21 +1115,6 @@
         133,
         1,
         "static u8 sDecodeBufferArea[BLOCK_SIZE] __attribute__((aligned(32)));\n"
-      ],
-      [
-        150,
-        1,
-        "static void DisposeCallback(void * mem, u32 size, uintptr_t data1, uintptr_t data2);\n"
-      ],
-      [
-        276,
-        1,
-        "            buffer = NNS_SndHeapAlloc(heap, bufSize, DisposeCallback, (uintptr_t)player, 0);\n"
-      ],
-      [
-        1001,
-        1,
-        "static void DisposeCallback (void * mem, u32, uintptr_t data1, uintptr_t)\n"
       ],
       [
         1280,
@@ -1488,7 +1141,7 @@
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/soc.c": {
     "sha256": "cca97021577811657a17add2123f3de9b9c258578f40fb93357dfe9ea5d06003",
-    "output_sha256": "d9400b9b68b9cafc84de6366809708753cbdfe67faa022cc22461697efd61446",
+    "output_sha256": "0dc0b3ddcc9958f37dbe7d9c0f479a420e85e2a8439f7c9b663240c720561c36",
     "edits": [
       [
         0,
@@ -1498,7 +1151,7 @@
       [
         2,
         0,
-        "\n#include \"native_network.h\"\n\n_Static_assert(sizeof(SOCSockAddrIn) == sizeof(HG_NetAddress), \"SOC IPv4 address ABI\");\n_Static_assert(offsetof(SOCSockAddrIn, len) == offsetof(HG_NetAddress, length), \"SOC address length offset\");\n_Static_assert(offsetof(SOCSockAddrIn, family) == offsetof(HG_NetAddress, family), \"SOC address family offset\");\n_Static_assert(offsetof(SOCSockAddrIn, port) == offsetof(HG_NetAddress, port), \"SOC address port offset\");\n_Static_assert(offsetof(SOCSockAddrIn, addr) == offsetof(HG_NetAddress, ip), \"SOC IPv4 offset\");\n_Static_assert(sizeof(SOCPollFD) == sizeof(HG_NetPollFd), \"SOC poll ABI\");\n_Static_assert(offsetof(SOCPollFD, fd) == offsetof(HG_NetPollFd, fd), \"SOC poll handle offset\");\n_Static_assert(offsetof(SOCPollFD, events) == offsetof(HG_NetPollFd, events), \"SOC poll events offset\");\n_Static_assert(offsetof(SOCPollFD, revents) == offsetof(HG_NetPollFd, revents), \"SOC poll result offset\");\n_Static_assert(SOC_PF_INET == 2 && SOC_SOCK_STREAM == 1 && SOC_SOCK_DGRAM == 2, \"SOC socket constants\");\n_Static_assert(SOC_MSG_PEEK == 2 && SOC_MSG_DONTWAIT == 4, \"SOC message flags\");\n_Static_assert(SOC_F_GETFL == 3 && SOC_F_SETFL == 4 && SOC_O_NONBLOCK == 4, \"SOC fcntl ABI\");\n_Static_assert(SOC_POLLRDNORM == 1 && SOC_POLLWRNORM == 8 && SOC_POLLERR == 0x20 &&\n               SOC_POLLHUP == 0x40 && SOC_POLLNVAL == 0x80, \"SOC poll flags\");\n_Static_assert(SOC_EAGAIN == -6 && SOC_EINPROGRESS == -26 && SOC_EINVAL == -28 &&\n               SOC_ENETRESET == -39 && SOC_ENOMEM == -49 && SOC_ENOTCONN == -56 &&\n               SOC_ETIMEDOUT == -76, \"SOC transport errors\");\n\n/* Native handles are positive integers owned by the HeartGold transport. */\nstatic HG_NetAddress SOCi_TransportAddress(const void *addr)\n{\n    HG_NetAddress result = {0};\n    if (addr) {\n        MI_CpuCopy8(addr, &result, sizeof(result));\n    }\n    return result;\n}\n"
+        "\n#include \"native_network.h\"\n\nHG_CHECK_SOC_LAYOUT(SOCSockAddrIn, len, addr, SOCPollFD);\n_Static_assert(SOC_PF_INET == 2 && SOC_SOCK_STREAM == 1 && SOC_SOCK_DGRAM == 2, \"SOC socket constants\");\n_Static_assert(SOC_MSG_PEEK == 2 && SOC_MSG_DONTWAIT == 4, \"SOC message flags\");\n_Static_assert(SOC_F_GETFL == 3 && SOC_F_SETFL == 4 && SOC_O_NONBLOCK == 4, \"SOC fcntl ABI\");\n_Static_assert(SOC_POLLRDNORM == 1 && SOC_POLLWRNORM == 8 && SOC_POLLERR == 0x20 &&\n               SOC_POLLHUP == 0x40 && SOC_POLLNVAL == 0x80, \"SOC poll flags\");\n_Static_assert(SOC_EAGAIN == -6 && SOC_EINPROGRESS == -26 && SOC_EINVAL == -28 &&\n               SOC_ENETRESET == -39 && SOC_ENOMEM == -49 && SOC_ENOTCONN == -56 &&\n               SOC_ETIMEDOUT == -76, \"SOC transport errors\");\n"
       ],
       [
         9,
@@ -1508,12 +1161,12 @@
       [
         21,
         7,
-        "    HG_NetAddress address = SOCi_TransportAddress(sockAddr);\n    return HG_NetBind(s, &address);\n"
+        "    return HG_NetBind(s, sockAddr);\n"
       ],
       [
         32,
         7,
-        "    HG_NetAddress address = SOCi_TransportAddress(sockAddr);\n    return HG_NetConnect(s, &address);\n"
+        "    return HG_NetConnect(s, sockAddr);\n"
       ],
       [
         43,
@@ -1553,7 +1206,7 @@
       [
         80,
         14,
-        "    HG_NetAddress address = SOCi_TransportAddress(sockTo);\n    return HG_NetSend(s, buf, len, flags, sockTo ? &address : NULL);\n"
+        "    return HG_NetSend(s, buf, len, flags, sockTo);\n"
       ],
       [
         98,
@@ -1577,18 +1230,8 @@
       ],
       [
         163,
-        6,
-        "    if (!sockAddr) {\n        return SOC_EINVAL;\n"
-      ],
-      [
-        170,
-        6,
-        "    HG_NetAddress address;\n    int result = HG_NetGetSockName(s, &address);\n    if (result >= 0) {\n        MI_CpuCopy8(&address, sockAddr, sizeof(address));\n"
-      ],
-      [
-        177,
-        7,
-        "    return result;\n"
+        21,
+        "    return HG_NetGetSockName(s, sockAddr);\n"
       ],
       [
         188,
@@ -1596,89 +1239,85 @@
         "    return HG_NetIsStarted() ? (long)HG_NetHostAddress() : 0;\n"
       ],
       [
-        192,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        210,
-        0,
-        "#endif\n"
-      ],
-      [
-        213,
+        216,
         1,
         "    return HG_NetListen(s, backlog);\n"
       ],
       [
-        218,
+        221,
         10,
         "    HG_NetAddress peer;\n    int result = HG_NetAccept(s, sockAddr ? &peer : NULL);\n    if (result >= 0 && sockAddr) {\n        SOCSockAddrIn *addr = sockAddr;\n        addr->port = peer.port;\n        addr->addr.addr = peer.ip;\n"
       ],
       [
-        229,
+        232,
         1,
         ""
       ],
       [
-        235,
+        238,
         48,
         "    return HG_NetFcntl(s, cmd, mode);\n"
       ],
       [
-        287,
+        290,
         19,
         "    return config ? HG_NetStart() : SOC_EINVAL;\n"
       ],
       [
-        310,
+        313,
         1,
         "    HG_NetStop();\n    return 0;\n"
       ],
       [
-        324,
+        327,
         8,
         "    return inp && HG_NetParseIPv4(cp, &inp->addr);\n"
       ],
       [
-        357,
+        360,
         1,
         ""
       ],
       [
-        359,
+        362,
         1,
         ""
       ],
       [
-        363,
+        366,
         4,
         "    if (!dst || !HG_NetParseIPv4(src, &addr)) {\n"
       ],
       [
-        369,
+        372,
         2,
         ""
       ],
       [
-        372,
+        375,
         1,
         ""
       ],
       [
-        384,
+        387,
         2,
         ""
       ],
       [
-        388,
+        391,
         30,
-        "    HG_NetPollFd native[128];\n    if (nfds > sizeof(native) / sizeof(native[0]) || (nfds && !fds) ||\n        (timeout > INT64_MAX && timeout != (OSTick)SOC_INFTIM)) {\n        return SOC_EINVAL;\n"
+        "    if (timeout > INT64_MAX && timeout != (OSTick)SOC_INFTIM) {\n        return SOC_EINVAL;\n"
       ],
       [
-        419,
+        422,
         2,
-        "    if (nfds) {\n        MI_CpuCopy8(fds, native, nfds * sizeof(native[0]));\n    }\n    int result = HG_NetPoll(native, nfds, timeout == (OSTick)SOC_INFTIM ? -1 : (s64)timeout);\n    if (result >= 0 && nfds) {\n        MI_CpuCopy8(native, fds, nfds * sizeof(native[0]));\n    }\n    return result;\n"
+        "    return HG_NetPoll(fds, nfds, timeout == (OSTick)SOC_INFTIM ? -1 : (s64)timeout);\n"
+      ]
+    ],
+    "exclude_windows": [
+      [
+        "SOC_SetResolver",
+        "SOC_GetResolver"
       ]
     ]
   },
@@ -1687,19 +1326,15 @@
     "output_sha256": "373ac0315878d28a8a0edd761d53d48de72f31bbebed0f526e3c10db76812cba",
     "edits": [
       [
-        4,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        80,
+        82,
         1,
         "                SOCLiUDPSendSocket = 0;\n"
-      ],
+      ]
+    ],
+    "exclude_windows": [
       [
-        98,
-        0,
-        "#endif\n"
+        "SOCL_Cleanup",
+        "SOCL_CalmDown"
       ]
     ]
   },
@@ -1713,19 +1348,15 @@
         "SOCLSocket * SOCLi_StartupSocket(const SOCLSocketParam * param);\n"
       ],
       [
-        11,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        86,
+        88,
         1,
         "SOCLSocket * SOCLi_StartupSocket (const SOCLSocketParam * param)\n"
-      ],
+      ]
+    ],
+    "exclude_windows": [
       [
-        211,
-        0,
-        "#endif\n"
+        "SOCL_CreateSocket",
+        "SOCLi_InitCommandPipe"
       ]
     ]
   },
@@ -1739,19 +1370,15 @@
         "#include <nitroWiFi/soc.h>\n"
       ],
       [
-        7,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        106,
-        0,
-        "#endif\n"
-      ],
-      [
-        109,
+        112,
         12,
         "    return (SOCLInAddr)SOC_NtoHl((u32)SOC_GetHostID());\n"
+      ]
+    ],
+    "exclude_windows": [
+      [
+        "SOCL_Resolve",
+        "SOCL_GetRemote"
       ]
     ]
   },
@@ -1763,16 +1390,12 @@
         13,
         1,
         ""
-      ],
+      ]
+    ],
+    "exclude_windows": [
       [
-        25,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        162,
-        0,
-        "#endif\n"
+        "SOCL_Startup",
+        "SOCL_LinkIsOn"
       ]
     ]
   },
@@ -1840,45 +1463,17 @@
   "src/applications/bag/main.c": {
     "sha256": "a47021f1417b84b3663626cb3e88d51cbe295b2fe1fd8dc2dc1544bf3714f845",
     "output_sha256": "f5d8e773e1f65c149b516ba78340ffd4150220963cf0189eeb716824deb9c627",
-    "edits": [
-      [
-        321,
-        12,
-        "static const uPtr sItemActionFuncs[] = {\n    [ITEM_ACTION_USE] = (uPtr)ItemActionFunc_Use,\n    [ITEM_ACTION_WALK] = (uPtr)ItemActionFunc_Use,\n    [ITEM_ACTION_CHECK] = (uPtr)ItemActionFunc_Use,\n    [ITEM_ACTION_PLANT] = (uPtr)ItemActionFunc_Use,\n    [ITEM_ACTION_OPEN] = (uPtr)ItemActionFunc_Use,\n    [ITEM_ACTION_TRASH] = (uPtr)ItemActionFunc_Trash,\n    [ITEM_ACTION_REGISTER] = (uPtr)ItemActionFunc_Register,\n    [ITEM_ACTION_DESELECT] = (uPtr)ItemActionFunc_Deselect,\n    [ITEM_ACTION_GIVE] = (uPtr)ItemActionFunc_Give,\n    [ITEM_ACTION_CHECK_TAG] = (uPtr)ItemActionFunc_CheckTag,\n    [ITEM_ACTION_CONFIRM] = (uPtr)ItemActionFunc_Confirm,\n"
-      ],
-      [
-        2014,
-        1,
-        "    uPtr selectedOption = Menu_ProcessInput(controller->menu);\n"
-      ],
-      [
-        2064,
-        1,
-        "uPtr BagApplication_GetItemActionFunc(enum ItemAction action)\n"
-      ]
-    ]
+    "edits": []
   },
   "src/applications/capsule_menu/graphics.c": {
     "sha256": "66b5fbfaf4b4685bbf2668d01f87b5ca05688d7b1b1481f8e0abbbce1db61da8",
     "output_sha256": "ce8661b5b9986952aa1fa5fd3fb0b5c1c3913209da6775fc6b77cac572193c2f",
-    "edits": [
-      [
-        446,
-        1,
-        "        StringList_AddFromString(appMan->graphicsMan.stringList, string, (uPtr)gSealListMenuEntries[stringIDs[i]].func);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/applications/capsule_menu/manager.c": {
     "sha256": "0abf2def3c379ba7e6e4e6a433cd3c7b6a9805127118e0d08e20573b354d9b3b",
     "output_sha256": "ae0fb5da55a0a136206635f13c5d2c0a88bd02fbf2647b50021d712c7ab8f4c3",
-    "edits": [
-      [
-        408,
-        1,
-        "        uPtr result = Menu_ProcessInput(appMan->graphicsMan.menu);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/applications/options_menu.c": {
     "sha256": "6211b0fbe5128eb290b0955fdaf9fb52b60b9d5678987925d096915226bd09c3",
@@ -1891,6 +1486,16 @@
       ]
     ]
   },
+  "src/applications/party_menu/context_menu.c": {
+    "sha256": "ce2c52a72bf7fbdf1da944e3df06b923dc352988e93498fa925a0812d649964c",
+    "output_sha256": "12622ae8f7260d13f6e3c3b881c5c24838ecc945fa3aefc86aaf60250252ad5d",
+    "edits": []
+  },
+  "src/applications/party_menu/main.c": {
+    "sha256": "91fc9995bcf7b7e66b07d296d83caab7ac6faa85281a72cc730949e598d7e507",
+    "output_sha256": "f4924a561ebe81f72bbfedecb2c733d75fac944727daf52b2dd826acaba403cf",
+    "edits": []
+  },
   "src/applications/pc_boxes/application_manager.c": {
     "sha256": "09c4d7fd32fa3ed2b984c597d382e686d5ea73a1b4f001f01d605e961ce60d73",
     "output_sha256": "b4f8cd4260ad962fb210cc1e26b4c33bd53f605639f9fcb929f879f014f1e54f",
@@ -1902,21 +1507,26 @@
       ]
     ]
   },
+  "src/applications/pc_boxes/icon_helper.c": {
+    "sha256": "8229ffae5b447990013df0bec562d5a1f089b71e2f8c0253b9547bbe64b91e8c",
+    "edits": [],
+    "output_sha256": "d30a30c0efd146047223860709d19e3d49eafbc3bc5400ba6fd64fa1ec60524b"
+  },
+  "src/applications/pokemon_summary_screen/main.c": {
+    "sha256": "aa97a9c8b352cb9d8831ec142a12e3e931a3086df7cb08c8078fa0b274a12c8b",
+    "edits": [
+      [
+        1546,
+        1,
+        "        mon = (Pokemon *)((u8 *)summaryScreen->data->monData + Pokemon_GetStructSize() * monIndex);\n"
+      ]
+    ],
+    "output_sha256": "2c7c1c8e86133e078e07c53df1848cb8115bf2e8edc2926ecdec9a32c1e1a018"
+  },
   "src/applications/poketch/poketch_graphics.c": {
     "sha256": "11c457900fc320455063ed8b927cbc6b55a31139a1189f76605ae91396dced53",
     "output_sha256": "d6bddd61cc28b7d06dc7ee2d39d8018185ab2b90ff5c16c91f85108597963871",
-    "edits": [
-      [
-        249,
-        1,
-        "    { TASK_SETUP_BACKGROUND,   PoketchGraphics_SetupBackgroundTask,        0 },\n"
-      ],
-      [
-        255,
-        13,
-        "    { TASK_UP_HALF_PRESSED,    PoketchGraphics_UpBtnHalfPressed_Task,      0 },\n    { TASK_UP_PRESSED,         PoketchGraphics_UpBtnPressed_Task,          0 },\n    { TASK_UP_RELEASED,        PoketchGraphics_UpBtnReleased_Task,         0 },\n    { TASK_DOWN_HALF_PRESSED,  PoketchGraphics_DownBtnHalfPressed_Task,    0 },\n    { TASK_DOWN_PRESSED,       PoketchGraphics_DownBtnPressed_Task,        0 },\n    { TASK_DOWN_RELEASED,      PoketchGraphics_DownBtnReleased_Task,       0 },\n    { TASK_LOAD_APP_COUNTER,   PoketchGraphics_LoadAppCounterTask,         0 },\n    { TASK_UPDATE_APP_COUNTER, PoketchGraphics_UpdateAppCounterDigitsTask, 0 },\n    { TASK_UNLOAD_APP_COUNTER, PoketchGraphics_UnloadAppCounterAnimTask,   0 },\n    { TASK_UNUSED_3,           PoketchGraphics_UnusedTask_3,               0 },\n    { TASK_UNUSED_4,           PoketchGraphics_UnusedTask_4,               0 },\n    { TASK_FREE_TILEMAP,       PoketchGraphics_FreeTilemapBufferTask,      0 },\n    { POKETCH_EMPTY_TASK,      NULL,                                       0 }\n"
-      ]
-    ]
+    "edits": []
   },
   "src/applications/rowan_intro/rowan_intro_app.c": {
     "sha256": "90ced14fe564396420da56a7b1e7b8148a9353a95a4831692f3a5e4dd183cbba",
@@ -1929,30 +1539,15 @@
       ]
     ]
   },
+  "src/applications/trade_room/application.c": {
+    "sha256": "e557b9cf65e8bc61f9e575b9d32c61d04e89f958d98dc7c8a1e434d635b143da",
+    "edits": [],
+    "output_sha256": "9d9ef8757aa49629533dfc6ca79b5d615b25f27888d66b77c372924188cd4366"
+  },
   "src/battle/battle_controller.c": {
     "sha256": "6ced31eb829c0845c552eadb4a3c0411cb6f516a49abb3370d801c8a08e4a294",
     "output_sha256": "80081325565735af419ec99d164f55d20d9ae645e62aae580d29bd4611ae4602",
     "edits": [
-      [
-        1035,
-        1,
-        "    BattleController_SetMoveAnimation(battleSys, battleCtx, &animation, 0, 0, battleCtx->attacker, battleCtx->defender, move);\n"
-      ],
-      [
-        1052,
-        1,
-        "    BattleController_SetMoveAnimation(battleSys, battleCtx, &animation, 0, 0, attacker, defender, move);\n"
-      ],
-      [
-        1278,
-        1,
-        "    BattleController_SetMoveAnimation(battleSys, battleCtx, &animation, 1, secondaryAnimID, battler, battler, 0);\n"
-      ],
-      [
-        1295,
-        1,
-        "    BattleController_SetMoveAnimation(battleSys, battleCtx, &animation, 1, secondaryAnimID, attacker, defender, 0);\n"
-      ],
       [
         1694,
         1,
@@ -1968,13 +1563,7 @@
   "src/battle/battle_controller_player.c": {
     "sha256": "7dddcce9b06c951c9a3d6384559e0898ab547d3d28d3fc386b74983410421613",
     "output_sha256": "09e4325be0f24598f2b8ef123d6b689fb02dbce6c9dabd952f286cabfab15d2f",
-    "edits": [
-      [
-        603,
-        1,
-        "                BattleController_EmitShowYesNoMenu(battleSys, battleCtx, i, 955, 0, 0, 0);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/battle/battle_display.c": {
     "sha256": "abafa62915b30fb49636a40ed4885633daf20d2c0b94c9793ac55227a08d1a71",
@@ -1986,179 +1575,14 @@
         "        BattleMessage_Print(battleSys, msgLoader, &battleMsg, 0);\n"
       ],
       [
-        1783,
-        1,
-        "                    0,\n"
-      ],
-      [
-        1838,
-        1,
-        "                    0,\n"
-      ],
-      [
-        1856,
-        1,
-        "                BattleController_SetMoveAnimation(monEncounterData->battleSys, NULL, &moveAnim, 1, 11, monEncounterData->battler, monEncounterData->battler, 0);\n"
-      ],
-      [
-        1933,
-        1,
-        "                0,\n"
-      ],
-      [
-        1949,
-        1,
-        "                BattleController_SetMoveAnimation(monEncounterData->battleSys, NULL, &moveAnim, 1, 11, monEncounterData->battler, monEncounterData->battler, 0);\n"
-      ],
-      [
-        2089,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2104,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2136,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2151,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2188,
-        1,
-        "                BattleController_SetMoveAnimation(monShowData->battleSys, NULL, &moveAnim, 1, 11, monShowData->battler, monShowData->battler, 0);\n"
-      ],
-      [
-        2332,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2347,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2378,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2393,
-        1,
-        "                    0,\n"
-      ],
-      [
-        2427,
-        1,
-        "                BattleController_SetMoveAnimation(monShowData->battleSys, NULL, &moveAnim, 1, 11, monShowData->battler, monShowData->battler, 0);\n"
-      ],
-      [
-        2449,
-        1,
-        "            BattleController_SetMoveAnimation(monShowData->battleSys, NULL, &moveAnim, 1, 15, monShowData->battler, monShowData->battler, 0);\n"
-      ],
-      [
-        2462,
-        1,
-        "        BattleController_SetMoveAnimation(monShowData->battleSys, NULL, &moveAnim, 1, 16, monShowData->battler, monShowData->battler, 0);\n"
-      ],
-      [
-        2486,
-        1,
-        "            BattleController_SetMoveAnimation(monReturnData->battleSys, NULL, &moveAnim, 1, 15, monReturnData->battler, monReturnData->battler, 0);\n"
-      ],
-      [
-        2499,
-        1,
-        "        BattleController_SetMoveAnimation(monReturnData->battleSys, NULL, &moveAnim, 1, 16, monReturnData->battler, monReturnData->battler, 0);\n"
-      ],
-      [
         3612,
         1,
         "        BattleContext_Set(moveSelectMenuData->battleSys, battleCtx, 11, moveSelectMenuData->battler, BattleSystem_Defender(moveSelectMenuData->battleSys, battleCtx, moveSelectMenuData->battler, moveSelectMenuData->moves[action - 1], 1, 0));\n"
       ],
       [
-        4066,
-        1,
-        "        BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 1, 9, bagMenuData->battler, bagMenuData->battler, 0);\n"
-      ],
-      [
-        4075,
-        1,
-        "        BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 1, 9, battler, battler, 0);\n"
-      ],
-      [
-        4084,
-        1,
-        "            BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 0, 0, bagMenuData->battler, bagMenuData->battler, 54);\n"
-      ],
-      [
-        4087,
-        1,
-        "            BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 0, 0, bagMenuData->battler, bagMenuData->battler, 116);\n"
-      ],
-      [
-        4090,
-        1,
-        "            BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 1, 12, bagMenuData->battler, bagMenuData->battler, 0);\n"
-      ],
-      [
-        4142,
-        1,
-        "        BattleController_SetMoveAnimation(bagMenuData->battleSys, NULL, &moveAnim, 1, 14, battler, battler, 0);\n"
-      ],
-      [
         4174,
         1,
         "            HealthBox_DrawInfo(healthbox, 0, HEALTHBOX_INFO_STATUS);\n"
-      ],
-      [
-        4784,
-        1,
-        "            BattleController_SetMoveAnimation(setMoveAnimationData->battleSys, NULL, &moveAnim, 1, 15, setMoveAnimationData->battler, setMoveAnimationData->battler, 0);\n"
-      ],
-      [
-        4798,
-        1,
-        "        BattleController_SetMoveAnimation(setMoveAnimationData->battleSys, NULL, &moveAnim, 1, 16, setMoveAnimationData->battler, setMoveAnimationData->battler, 0);\n"
-      ],
-      [
-        4831,
-        1,
-        "            BattleController_SetMoveAnimation(setMoveAnimationData->battleSys, NULL, &moveAnim, 1, 15, setMoveAnimationData->battler, setMoveAnimationData->battler, 0);\n"
-      ],
-      [
-        4845,
-        1,
-        "        BattleController_SetMoveAnimation(setMoveAnimationData->battleSys, NULL, &moveAnim, 1, 16, setMoveAnimationData->battler, setMoveAnimationData->battler, 0);\n"
-      ],
-      [
-        4974,
-        1,
-        "            BattleController_SetMoveAnimation(faintingSequenceData->battleSys, NULL, &moveAnim, 1, 15, faintingSequenceData->battler, faintingSequenceData->battler, 0);\n"
-      ],
-      [
-        4988,
-        1,
-        "        BattleController_SetMoveAnimation(faintingSequenceData->battleSys, NULL, &moveAnim, 1, 16, faintingSequenceData->battler, faintingSequenceData->battler, 0);\n"
-      ],
-      [
-        5136,
-        1,
-        "            BattleController_SetMoveAnimation(toggleVanishData->battleSys, NULL, &moveAnim, 1, 15, toggleVanishData->battler, toggleVanishData->battler, 0);\n"
-      ],
-      [
-        5150,
-        1,
-        "        BattleController_SetMoveAnimation(toggleVanishData->battleSys, NULL, &moveAnim, 1, 16, toggleVanishData->battler, toggleVanishData->battler, 0);\n"
       ]
     ]
   },
@@ -2180,11 +1604,6 @@
         3880,
         1,
         "                                    battleCtx->damage = BattleSystem_ApplyTypeChart(battleSys, battleCtx, move, 0, j, battler, battleCtx->damage, &effectiveness);\n"
-      ],
-      [
-        6709,
-        1,
-        "        && BattleContext_Get(battleSys, battleCtx, BATTLECTX_TOTAL_TURNS, 0)\n"
       ]
     ]
   },
@@ -2192,26 +1611,6 @@
     "sha256": "f2c52daefdee16c2777cc46ec90f0e43fbf75116d1e287a547b480f893fb4e0c",
     "output_sha256": "f4e38818e6902cc2b9b880edeaaebbcd84f9eed43f2b6b05dfce02e6e6668c83",
     "edits": [
-      [
-        453,
-        2,
-        "    G2_SetWnd0InsidePlane(GX_WND_PLANEMASK_NONE, 0);\n    G2_SetWndOutsidePlane(GX_WND_PLANEMASK_NONE, 0);\n"
-      ],
-      [
-        722,
-        2,
-        "    dto->leveledUpMonsMask = BattleContext_Get(battleSys, battleSys->battleCtx, BATTLECTX_LEVEL_UP_MONS, 0);\n    dto->battleRecords.totalTurns += BattleContext_Get(battleSys, battleSys->battleCtx, BATTLECTX_TOTAL_TURNS, 0);\n"
-      ],
-      [
-        726,
-        1,
-        "    dto->totalTurnsElapsed = BattleContext_Get(battleSys, battleSys->battleCtx, BATTLECTX_TOTAL_TURNS, 0);\n"
-      ],
-      [
-        903,
-        2,
-        "    G2_SetWnd0InsidePlane(GX_WND_PLANEMASK_NONE, 0);\n    G2_SetWndOutsidePlane(GX_WND_PLANEMASK_NONE, 0);\n"
-      ],
       [
         1689,
         1,
@@ -2224,89 +1623,28 @@
     "output_sha256": "b064847f9058204c333a5122ca2a5a4dc20148df2d68b6faf5a3eea1a208f7ee",
     "edits": [
       [
-        555,
-        1,
-        "            BattleController_EmitShowPokemon(battleSys, i, 0, 0);\n"
-      ],
-      [
-        565,
-        1,
-        "                BattleController_EmitShowPokemon(battleSys, i, 0, 0);\n"
-      ],
-      [
-        581,
-        1,
-        "                BattleController_EmitShowPokemon(battleSys, i, 0, 0);\n"
-      ],
-      [
-        599,
-        1,
-        "        BattleController_EmitShowPokemon(battleSys, battleCtx->attacker, 0, 0);\n"
-      ],
-      [
-        614,
-        1,
-        "        BattleController_EmitShowPokemon(battleSys, battleCtx->defender, 0, 0);\n"
-      ],
-      [
-        629,
-        1,
-        "        BattleController_EmitShowPokemon(battleSys, battleCtx->switchedMon, 0, 0);\n"
-      ],
-      [
-        2324,
-        1,
-        "    SysTask_Start(BattleScript_GetExpTask, battleCtx->taskData, 0);\n"
-      ],
-      [
-        2581,
-        1,
-        "    SysTask_Start(BattleScript_CatchMonTask, battleCtx->taskData, 0);\n"
-      ],
-      [
-        8170,
-        1,
-        "    BattleController_EmitShowYesNoMenu(battleSys, battleCtx, BATTLER_US, 0, type, 0, 0);\n"
-      ],
-      [
         8538,
         1,
         "    BattleSystem_UseBagItem(battleSys, battler, battleCtx->selectedPartySlot[battler], 0, battleCtx->msgItemTemp);\n"
-      ],
-      [
-        10070,
-        1,
-        "        BattleController_EmitShowYesNoMenu(data->battleSys, data->battleCtx, expBattler, BattleStrings_Text_MakeItForgetAnotherMoveYesNo, 1, 0, 0);\n"
-      ],
-      [
-        10112,
-        1,
-        "        BattleController_EmitShowYesNoMenu(data->battleSys, data->battleCtx, expBattler, BattleStrings_Text_ShouldPokemonGiveUpOnLearningMove, 2, data->tmpData[GET_EXP_MOVE], 0);\n"
-      ],
-      [
-        10630,
-        1,
-        "        BattleController_EmitShowYesNoMenu(data->battleSys, data->battleCtx, 0, BattleStrings_Text_GiveANicknameToTheCaughtPokemonYesNo, 5, 0, v15);\n"
       ]
     ]
+  },
+  "src/battle/battle_subscreen.c": {
+    "sha256": "6d3b06f114e2c003a2a35126632e73e6de27d0d8437cb41bf7d1a6eb8c5142c8",
+    "edits": [],
+    "output_sha256": "e454bb61fafb95005a0c6cf23dd6093080a712ecd36f0288770e9ee7392bfac4"
   },
   "src/battle/battle_system.c": {
     "sha256": "28f177624a9701c93c0fd1eb4fb8daffa99c862ccbbc3a714a3a6615b6fe2c1b",
     "output_sha256": "b1f776d0fe8dabe748e2352cf51e63747dd3359d4bf6b9c1e04545d2fe723405",
-    "edits": [
-      [
-        862,
-        1,
-        "    return BattleContext_Get(battleSys, battleSys->battleCtx, BATTLECTX_SAFARI_ESCAPE_COUNT, 0);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/battle/healthbox.c": {
     "sha256": "a98434f84152121ae9851fd7601386d11e2caf56ab101b6bcab4ab4ca9d2fa97",
-    "output_sha256": "163868ce9bde8e1f15144f9dca7b41729b227171ae9abf61340c83be924168e2",
+    "output_sha256": "657daeeb996af6a5418440621fc9ba4eaea2e1e6b047c3c858fdbb6710b75378",
     "edits": [
       [
-        1665,
+        1666,
         1,
         "        return 0;\n"
       ]
@@ -2344,6 +1682,32 @@
       ]
     ]
   },
+  "src/comm_manager.c": {
+    "sha256": "f7ee9862b3e2e482a8c90fb0423c3c3a2a050084c8a2f63478957ef91c432d1e",
+    "output_sha256": "23ff6f5e1e14e36db1eeb5a964f1bd6cbf02ccfb5deef73b2ee451e6bc42e0ce",
+    "edits": []
+  },
+  "src/communication_system.c": {
+    "sha256": "d188c3eb22ac5740331267c9bd16639e1910e0458799785eb1f0069c894918d0",
+    "edits": [
+      [
+        140,
+        1,
+        "static uPtr Unk_021C07C8 = 0;\n"
+      ],
+      [
+        163,
+        1,
+        "        Unk_021C07C8 = (uPtr)Heap_Alloc(HEAP_ID_COMMUNICATION, sizeof(CommunicationSystem) + 32);\n"
+      ]
+    ],
+    "output_sha256": "96d200f5684d69ed7bb020c135163b50a06e305de2d9c8bf6940df1cf04636e3"
+  },
+  "src/cutscenes/end_credits/common.c": {
+    "sha256": "76cb5596b3f0ad5495d8560f25ebb3dbe723673ff903a0a749c6cc43ebc9fb9e",
+    "edits": [],
+    "output_sha256": "66d131dab41e83f400317b579b4585b12f18ed2c1d7ab9bbfb31e5fba8236617"
+  },
   "src/cutscenes/spear_pillar/screen_capture.c": {
     "sha256": "c967186a3821a0d50187f79ce5ee2362066869dcd319bf84c05869cde1d18a69",
     "output_sha256": "748884524e998245b33455f2592f059f3cb9f26a030167c74a8479973e8d7d80",
@@ -2358,28 +1722,7 @@
   "src/evolution.c": {
     "sha256": "8f8d8d2570e3204c69b3a13c76ae70537f63d334fc970a0d2e5052db7f90d701",
     "output_sha256": "108e790bdce7188f17d2644967edaca9e29db2f5197104363a6d369e272180be",
-    "edits": [
-      [
-        322,
-        1,
-        "            PokemonSprite_InitAnim(evolutionData->monSprites[0], 0);\n"
-      ],
-      [
-        426,
-        1,
-        "            PokemonSprite_InitAnim(evolutionData->monSprites[1], 0);\n"
-      ],
-      [
-        686,
-        1,
-        "            PokemonSprite_InitAnim(evolutionData->monSprites[0], 0);\n"
-      ],
-      [
-        915,
-        2,
-        "    G2_SetWnd0InsidePlane(GX_WND_PLANEMASK_BG0 | GX_WND_PLANEMASK_BG1 | GX_WND_PLANEMASK_BG2 | GX_WND_PLANEMASK_BG3 | GX_WND_PLANEMASK_OBJ, 0);\n    G2_SetWndOutsidePlane(GX_WND_PLANEMASK_BG1 | GX_WND_PLANEMASK_OBJ, 0);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/game_opening/ov77_021D6C70.c": {
     "sha256": "f96235d50e771e18da592edf667dd551ef9f09956c54866cb72b3567386c3cb5",
@@ -2474,6 +1817,11 @@
       ]
     ]
   },
+  "src/gts_application/application.c": {
+    "sha256": "c3231fa5304298fefb32709de5d1ef2ce9f5e29e593a82fb225a943563ab8fe0",
+    "edits": [],
+    "output_sha256": "34928b5b3ce80b31c6c05a8c55921e5325353cf6e489163e517a733c9ebb935a"
+  },
   "src/gts_application/screens/deposit.c": {
     "sha256": "b0f5af27640d3d5712122ccb9573e4bf570beb08b08b892dadd37871920ea5a9",
     "output_sha256": "6f4853900498dfd0706a1386bfeddbcc69c367381229464ab6502a703ef79c30",
@@ -2556,56 +1904,15 @@
       ]
     ]
   },
+  "src/item_use_functions.c": {
+    "sha256": "eeb65e37802efcc5603ac17afcd58d49871cbc8d737c9d45f6ed7b11c1f74b17",
+    "output_sha256": "0ad8db63e7f8fbdea643e6e7d58992cad5ea4db7857f239c9d69e659d0cbc46e",
+    "edits": []
+  },
   "src/list_menu.c": {
     "sha256": "ec1bdfd77ccd731c537d47cad078857c12a0d1dfd2fff1bd1d42a365e2362bbc",
     "output_sha256": "e3fd628421f043a9d4bf86188e19938421eb62c59cf8ea0a84e997ebcced63f6",
-    "edits": [
-      [
-        58,
-        1,
-        "uPtr ListMenu_ProcessInput(ListMenu *menu)\n"
-      ],
-      [
-        153,
-        1,
-        "uPtr ListMenu_TestInput(ListMenu *menu, ListMenuTemplate *template, u16 listPos, u16 cursorPos, u16 updateCursor, u16 input, u16 *outListPos, u16 *outCursorPos)\n"
-      ],
-      [
-        210,
-        1,
-        "uPtr ListMenu_GetIndexOfChoice(ListMenu *menu, u16 choice)\n"
-      ],
-      [
-        215,
-        1,
-        "uPtr ListMenu_GetAttribute(ListMenu *menu, u8 attribute)\n"
-      ],
-      [
-        217,
-        1,
-        "    uPtr result;\n"
-      ],
-      [
-        221,
-        1,
-        "        result = (uPtr)menu->template.cursorCallback;\n"
-      ],
-      [
-        225,
-        1,
-        "        result = (uPtr)menu->template.printCallback;\n"
-      ],
-      [
-        289,
-        1,
-        "        result = (uPtr)menu->template.window;\n"
-      ],
-      [
-        293,
-        1,
-        "        result = (uPtr)menu->template.parent;\n"
-      ]
-    ]
+    "edits": []
   },
   "src/main_menu/gba_migrator.c": {
     "sha256": "39154edc5b28fce05c646fac0927381b5a4920f02d94b375d7d4b7d870acb9a8",
@@ -2638,6 +1945,11 @@
         "        .textEntryID = 0,\n"
       ]
     ]
+  },
+  "src/main_menu/mystery_gift_app.c": {
+    "sha256": "e3c1c63e884de960e9321a3baa924849f085a4da61a5b3d7345a318fef85d60f",
+    "output_sha256": "a03249349367099d866818a290713e1e7fac20827135b6899c0d3cece99045ae",
+    "edits": []
   },
   "src/main_menu/ov97_02232DC8.c": {
     "sha256": "d2c2c1961b9321ef452a043bab0a7329e7ae85ae18d2b9c8db8661a581f516cf",
@@ -2690,56 +2002,63 @@
       ]
     ]
   },
+  "src/main_menu/ov97_02233408.c": {
+    "sha256": "81eae5044d132f063beae0fdae85ab3539d429b17da3146ea40dfde9c7648aed",
+    "edits": [
+      [
+        315,
+        1,
+        "        ov97_02233630(v2, v0->unk_0C.unk_00_0 + v0->unk_0C.unk_00_8 - sizeof(UnkStruct_ov97_02233674), (void *)((u8 *)param0 + sizeof(UnkStruct_ov97_02233674)));\n"
+      ]
+    ],
+    "output_sha256": "d92b3e8fd9f02b1986177f4d127f59606d8d07abfd09cd8511276b41fec6e9b2"
+  },
+  "src/main_menu/ov97_02238534.c": {
+    "sha256": "aef3b3611957eb6b9b550ea600894539a9b175b6d865301d457202c4802c8d19",
+    "edits": [
+      [
+        462,
+        1,
+        "    Unk_ov97_022403F8 = ALIGN_PTR(param2, 32);\n"
+      ]
+    ],
+    "output_sha256": "43227927fed410b978cef7690e3a562f89acd6f4890c6de9ed033d44598d0acb"
+  },
   "src/main_menu/ov97_02238D74.c": {
     "sha256": "f9afbe93a6376fce78546b4f24fe6939f633fdf3ae42f7919179501f203f88f1",
-    "output_sha256": "e03fef7a4115f6ba204d090381c593d0960c8c95396ce02183b0a6dc28301a30",
+    "output_sha256": "13de1ba74d0bc3731c0dba04fdb73d508be3bcc5ded276d0d54ec1c5fac9fcc5",
     "edits": [
+      [
+        5,
+        0,
+        "#include <stdint.h>\n"
+      ],
       [
         22,
         1,
         "static int Unk_ov97_02240408;\n"
+      ],
+      [
+        30,
+        2,
+        "    if (param1 > UINT32_MAX - sizeof(void *) - 31) return NULL;\n    void *base = Heap_Alloc(HEAP_ID_MYSTERY_GIFT_APP, param1 + sizeof(void *) + 31);\n    if (!base) return NULL;\n"
+      ],
+      [
+        33,
+        10,
+        "    void **block = ALIGN_PTR((u8 *)base + sizeof(void *), 32);\n    block[-1] = base;\n    return block;\n"
+      ],
+      [
+        48,
+        8,
+        "    if (param1) Heap_Free(((void **)param1)[-1]);\n"
       ]
     ]
   },
   "src/main_menu/wonder_cards_app.c": {
     "sha256": "de556de39f2fd7f9d06cf8e972a70ed0f775d186d3f09c45bff8af1ad2759655",
-    "output_sha256": "a18fdebdbc6868d98262358edc4e4d470b75452610e604246a2929ff8c9fda0b",
+    "output_sha256": "bb9a942f4d8fb5b1db832d405c956978f99ba2af7074269eec0fa4da31b44840",
     "edits": [
-      [
-        346,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        360,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        388,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        430,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        444,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        458,
-        1,
-        "        .entryID = 0,\n"
-      ],
-      [
-        543,
-        1,
-        "        .entryID = 0,\n"
-      ],
       [
         1657,
         1,
@@ -2750,52 +2069,11 @@
   "src/menu.c": {
     "sha256": "6483bc4c3106e1a245e7f49a25eb1ed71cd6a0cf3bd5a6f037dd77edbc465f45",
     "output_sha256": "2216092003ca8d4811cd902d6073947f555b814de0d3039aacf69c848cc51e31",
-    "edits": [
-      [
-        66,
-        1,
-        "uPtr Menu_ProcessInput(Menu *menu)\n"
-      ],
-      [
-        72,
-        1,
-        "        return menu->template.choices[menu->cursorPos].index;\n"
-      ],
-      [
-        115,
-        1,
-        "uPtr Menu_ProcessInputWithSound(Menu *menu, u16 sdatID)\n"
-      ],
-      [
-        164,
-        1,
-        "uPtr Menu_ProcessExternalInput(Menu *menu, u8 input)\n"
-      ],
-      [
-        380,
-        1,
-        "uPtr Menu_ProcessInputAndHandleExit(Menu *menu, u32 heapID)\n"
-      ],
-      [
-        382,
-        1,
-        "    uPtr result = Menu_ProcessInput(menu);\n"
-      ],
-      [
-        390,
-        1,
-        "uPtr Menu_ProcessExternalInputAndHandleExit(Menu *menu, u8 input, u32 heapID)\n"
-      ],
-      [
-        392,
-        1,
-        "    uPtr result = Menu_ProcessExternalInput(menu, input);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/nintendo_wfc/main.c": {
     "sha256": "d260db4916c5c2c9bf118d1e82610f72ce84e57c0ab59015d0f31d9fc9d061f1",
-    "output_sha256": "3f91f4c843889844b1db12df1159a8dbdb6529476f469bf8a2d6fa31f13c3814",
+    "output_sha256": "a7b3815d2332239917faf4c06527ea4fa2b8d84f0f3a189061bc590e0973cb13",
     "edits": [
       [
         673,
@@ -2806,6 +2084,11 @@
         690,
         1,
         "    NintendoWFCFree(0, buffer, size - 4);\n"
+      ],
+      [
+        1210,
+        1,
+        "        sNintendoWFCManager->friendConnStatus[currentFriendIdx] = DWC_GetFriendStatusData(&sNintendoWFCManager->friends[currentFriendIdx], (void *)(((uPtr)sNintendoWFCManager->friendStatusesBuffer) + sNintendoWFCManager->friendStatusSize * currentFriendIdx), &dummy);\n"
       ]
     ]
   },
@@ -2828,29 +2111,12 @@
   "src/overlay005/fishing.c": {
     "sha256": "8327f877fbf3929c1ffd33d263ab60f0495cc188041ac8218b1c317c93097a20",
     "output_sha256": "922b7eba33938ebe2394314aa8d9e51b5266c349b0adf16edc938613094de3b7",
-    "edits": [
-      [
-        103,
-        2,
-        "static BOOL (*const sFishingActions[])(FishingTask *, PlayerAvatar *, MapObject *);\nstatic const int sRodTypeHookTimingWindow[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021EB1A0.c": {
     "sha256": "b2bf25eaf13f81c1a83293e21262e305a482302b20f548b1ce725dfeeb66488e",
     "output_sha256": "c444dc54a76fb5c3e5444f9b3b8c38c30a4d0c0c93d36a083ca5485e43951531",
-    "edits": [
-      [
-        97,
-        3,
-        "static void (*const Unk_ov5_021FF3D4[])(MapObject *, Billboard *, UnkStruct_ov5_021EB2EC *, int);\nstatic void (*const Unk_ov5_021FF420[])(MapObject *, Billboard *, UnkStruct_ov5_021EB2EC *, int);\nstatic void (*const Unk_ov5_021FF3F8[])(MapObject *, Billboard *, UnkStruct_ov5_021EBA0C *, int);\n"
-      ],
-      [
-        1138,
-        1,
-        "static void (*const Unk_ov5_021FF31C[])(MapObject *, Billboard *, UnkStruct_ov5_021EBA0C *, int);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021ECE40.c": {
     "sha256": "5a1acc959be622e379b43b1800a42bfb4a6e48652b5b77f01a3aaba1ed815893",
@@ -2871,101 +2137,47 @@
   "src/overlay005/ov5_021F134C.c": {
     "sha256": "08a6b8d3cdd847a7e3f2c075c27f4d1c11a75d3835ec91372f1310e6ce9c1e27",
     "output_sha256": "5b8444d781d230dcc58b3e918446ba0c52a988409b34b18b24660aaf51bf4db4",
-    "edits": [
-      [
-        60,
-        2,
-        "static const VecFx32 Unk_ov5_022002E4[];\nstatic const fx32 Unk_ov5_02200284[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F2D20.c": {
     "sha256": "cd125c37ee2d9ae1525d0f180708f03e6a662b8ab0892a8734caa4c219b0472a",
     "output_sha256": "2e2dcb6cb2ccca16a326aad1d47a9467cd9ecba63045d3d1a9daff5a7856e9cd",
-    "edits": [
-      [
-        80,
-        4,
-        "static const BillboardAnim Unk_ov5_02200540[];\nstatic const BillboardAnim Unk_ov5_02200558[];\nstatic const BillboardAnim Unk_ov5_02200528[];\nstatic const BillboardAnim Unk_ov5_02200570[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F3284.c": {
     "sha256": "93c1572ded22a4a84b588d2289d3833202ffcc5cbb9ff90c770d7645377dc904",
     "output_sha256": "cb998eeb8a1f55d58ec776f278a682c84c68acb7b958eb27800c72080d351ed6",
-    "edits": [
-      [
-        41,
-        1,
-        "static const BillboardAnim Unk_ov5_0220059C[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F348C.c": {
     "sha256": "f4397ad22a54131986e20e3c36d7c3f3bc71e30c4b265b34bdeb086517cedb7a",
     "output_sha256": "d342b4614a375660b4b405d62e59633c5b66e75e5012d325716b6129bcd2e27b",
-    "edits": [
-      [
-        43,
-        1,
-        "static const BillboardAnim Unk_ov5_022005D8[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F37A8.c": {
     "sha256": "fde28749053d37f3a3bef98d70dc6c64be07dff58f903d726f7e49df15c99415",
     "output_sha256": "7b0aa71298eade94538b977a2f2b35f5a3fd57cb01eb7c7427ae29483bae8c7f",
-    "edits": [
-      [
-        46,
-        1,
-        "static const BillboardAnim Unk_ov5_02200634[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F3A50.c": {
     "sha256": "54b4c1b5da2897bc5c862b1811080511100ea4e17d513bcfb27ea1c258aae284",
     "output_sha256": "6ee92ff55412e9fd057f51174140293bd881b6447a13b849ca1ef1022a6ab285",
-    "edits": [
-      [
-        46,
-        1,
-        "static const BillboardAnim Unk_ov5_02200660[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F3E74.c": {
     "sha256": "82527348cc2f59e0a6240cf20fc96e79142e3148f0100136ac1d0b2353ef5e35",
     "output_sha256": "289a4be4abad3a74a38c18792dbc8be5712e49844c581df256d5aa6ea97521b5",
-    "edits": [
-      [
-        41,
-        1,
-        "static const BillboardAnim Unk_ov5_022006B0[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F5A10.c": {
     "sha256": "fb2530bbfbe185c6dc2328d10866038804c73f3544dbf7075004bdfffd6e8b10",
     "output_sha256": "5a2456f37e9a892f39e544fe382939649fde536063447baf105b974c1538f196",
-    "edits": [
-      [
-        71,
-        1,
-        "static const BillboardAnim Unk_ov5_02200BC0[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/ov5_021F600C.c": {
     "sha256": "dd818e62eb23d239c5e38e97cfb1879349b7ba4493aee5766eca69250511b816",
     "output_sha256": "aea56ea868fe9597b53e37c93bcacf0f3aa1272fa4361daed6d8a92271e26e38",
-    "edits": [
-      [
-        40,
-        1,
-        "static const BillboardAnim Unk_ov5_02200BEC[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay005/resource_heap.c": {
     "sha256": "50226e6e644cf08dc59f3bdea96952c89b98d6ebeb7b5d7bea4cfa4c6c304d68",
@@ -2992,13 +2204,7 @@
   "src/overlay006/hm_cut_in.c": {
     "sha256": "d29fac67e01515079bf5d2b0c92fe20b723c6a9b071c4a3edba40d518a4c3e97",
     "output_sha256": "09355c06a882a9a75d344fc9092311c969a1a8c9940bc5e765c6b531e84aae92",
-    "edits": [
-      [
-        352,
-        1,
-        "static int (*const *const FlyLandingAnimFuncCollections[])(FlyLandingEnvExtended *);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/overlay006/ov6_022465FC.c": {
     "sha256": "00a83b9f0f77790e292162a7a0e10f9ad87efa116822a41b7363ffde0bbf5950",
@@ -3059,6 +2265,22 @@
       ]
     ]
   },
+  "src/overlay061/ov61_0222B008.c": {
+    "sha256": "481de0debaff9cc7caf3fa5d1b0ae392943ef1b9fe8fd66d5c9560f0040d3a6b",
+    "edits": [
+      [
+        788,
+        1,
+        "    v1 = (void *)((uPtr)v0 + v3);\n"
+      ],
+      [
+        793,
+        2,
+        "    v0 = ALIGN_PTR(v0, 32);\n    v1 = ALIGN_PTR(v1, 32);\n"
+      ]
+    ],
+    "output_sha256": "f3d7d497ebc1b999be17cfd4c64608139e982aded762838768dcf696cbb441df"
+  },
   "src/overlay062/ov62_02246B00.c": {
     "sha256": "cf69a688ca0d6d31827a4a0e650ff7abcb2681d706218d59fd010b35961b43b5",
     "output_sha256": "07bbc089ea0d7314e96983cc718b8c4ac1d1dc0375c458d64e29263353da0ef0",
@@ -3069,6 +2291,11 @@
         "        const int v2[][3] = {\n"
       ]
     ]
+  },
+  "src/overlay065/ov65_02235060.c": {
+    "sha256": "2db939ce256c55130ffbf096a3c6e2d8a38647a16c5725fa4398422805a863fa",
+    "output_sha256": "ddfaf27b2fd808883e2f588d9dc7d3e361319c9683cb79c7b3249fa3458e2992",
+    "edits": []
   },
   "src/overlay066/ov66_0223177C.c": {
     "sha256": "61d57981a44b8e1d50b2511d80ec9cbc4f74230b7ded731182599f46514a6007",
@@ -3092,6 +2319,11 @@
       ]
     ]
   },
+  "src/overlay098/ov98_02246C20.c": {
+    "sha256": "0f0b7fee6166797d37c4be3230477ebf954d9376f4cdbdd60ee9fed8a182d82a",
+    "edits": [],
+    "output_sha256": "18bf6d7b2bc736e332e40229f0f3cefbffcbce4f5d0d018551cdf4083c0eeaf2"
+  },
   "src/overlay104/ov104_0223E894.c": {
     "sha256": "90d2aa624e0f3d7e02e8f5d9ae9a79ec800317026fd0aa7707a2ba27ea5d9d93",
     "output_sha256": "51c98c175bb6117b150219b2af06842f66228342ac3e59eb02ee690e078f4c68",
@@ -3102,6 +2334,16 @@
         "void ov104_0223F0B0(UnkStruct_ov104_0223F094 *param0, u8 param1, u8 param2, u16 param3, fx32 param4, s16 param5, REGType16v *param6, u32 param7, u32 param8)\n"
       ]
     ]
+  },
+  "src/overlay109/ov109_021D0D80.c": {
+    "sha256": "39fd47ff9aec6f44dbc00637b1d8e244e6d1fe6367e7f5092c8057bf0f5d02aa",
+    "edits": [],
+    "output_sha256": "f319f8e47cbc4a173f48be5ca84106069eca5616c519100030e8a9db2456ad9a"
+  },
+  "src/overlay113/ov113_0225C700.c": {
+    "sha256": "5d76fe52ac00be8b3631e5215ffa50586b1789ef42b14abfbce7d70bc9511c05",
+    "edits": [],
+    "output_sha256": "cc458a4f1b97af00eeea52848a7a9bcdba2a4c9ad7ba9ea64e86ff01564dbbd3"
   },
   "src/particle_system.c": {
     "sha256": "d7040cb7da4ebbd88aa5b68c0704bead35163d87d1e4fd25c8529b65ea8415f2",
@@ -3142,13 +2384,7 @@
   "src/player_move.c": {
     "sha256": "4305bd6acc05505e4327d46e71eac4044b3788934899b85da9036d96719c419a",
     "output_sha256": "543ed99cd65e64ab705796a4210516425e763a53e9f66e70aebfb626bd0ed827",
-    "edits": [
-      [
-        141,
-        1,
-        "static const TileBehaviorCheck sTileBehaviorCheckTable[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/pokemon.c": {
     "sha256": "ef7191e5495ce336bd233fef808fbd1c568e948576dfa2360d6b913de78f5772",
@@ -3316,18 +2552,7 @@
   "src/string_list.c": {
     "sha256": "9aa76698d5b95330e17adaa191588dceb4869a06c1d1004c0bf3eab61d35d4ec",
     "output_sha256": "6307837808dd1deda080bcd78eb5c6ac115829c337eab98429a46ab773a974d0",
-    "edits": [
-      [
-        38,
-        1,
-        "void StringList_AddFromMessageBank(StringList *list, const MessageLoader *loader, u32 bankEntry, uPtr index)\n"
-      ],
-      [
-        49,
-        1,
-        "void StringList_AddFromString(StringList *list, const String *string, uPtr index)\n"
-      ]
-    ]
+    "edits": []
   },
   "src/system.c": {
     "sha256": "112cd6974d4c9b97d77618ac62ef285bfb65bbc945e42ddbeaea47119d7f1294",
@@ -3359,17 +2584,11 @@
   "src/trainer_encounter.c": {
     "sha256": "968c7ac7a83e599a4515a05afa2122ecb53fe03485c9fed78e6a07aa2fe5d580",
     "output_sha256": "bc0f115ddb018a9bef7faa65c8855507d3fada3212b65a285f40f7d9f3c846e0",
-    "edits": [
-      [
-        82,
-        1,
-        "static int (*const sApproachingTrainerTask[])(ApproachingTrainerData *);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/underground/comm_manager.c": {
     "sha256": "d041536f1163c06a93910a24930f8c9ca0f4c5322d5a459f87055def4856c4a4",
-    "output_sha256": "fb62830d48129936854e4da77ade0ce8782855eb95c2afb26d3279707708297f",
+    "output_sha256": "85c1ab0763dc555824e70ad5c0f78ee2af44a5896766e1b00b1bf6057c7c4f76",
     "edits": [
       [
         355,
@@ -3396,44 +2615,12 @@
   "src/underground/menus.c": {
     "sha256": "3d0ffa2b3f20273380c8d33d946fe8d9604344da03449e9133f1ad4598ff8066",
     "output_sha256": "3f2d1e96639a4cd3af9737ca825cdf5c70a9281dcd7e68762894472cea8623ba",
-    "edits": [
-      [
-        159,
-        1,
-        "    uPtr callback;\n"
-      ],
-      [
-        161,
-        7,
-        "    [UNDERGROUND_START_MENU_OPTION_TRAPS]     = { .bankEntry = UndergroundCommon_Text_Traps,          .callback = (uPtr)UndergroundMenu_OpenTrapsMenu      },\n    [UNDERGROUND_START_MENU_OPTION_SPHERES]   = { .bankEntry = UndergroundCommon_Text_Spheres,        .callback = (uPtr)UndergroundMenu_OpenSpheresMenu    },\n    [UNDERGROUND_START_MENU_OPTION_GOODS]     = { .bankEntry = UndergroundCommon_Text_Goods,          .callback = (uPtr)UndergroundMenu_OpenGoodsMenu      },\n    [UNDERGROUND_START_MENU_OPTION_TREASURES] = { .bankEntry = UndergroundCommon_Text_Treasures,      .callback = (uPtr)UndergroundMenu_OpenTreasuresMenu  },\n    [UNDERGROUND_START_MENU_OPTION_TRAINER]   = { .bankEntry = UndergroundCommon_Text_PlayerTemplate, .callback = (uPtr)UndergroundMenu_OpenTrainerRecords },\n    [UNDERGROUND_START_MENU_OPTION_GO_UP]     = { .bankEntry = UndergroundCommon_Text_GoUp,           .callback = (uPtr)UndergroundMenu_GoUpCallback       },\n    [UNDERGROUND_START_MENU_OPTION_CLOSE]     = { .bankEntry = UndergroundCommon_Text_Close,          .callback = (uPtr)UndergroundMenu_CloseCallback      }\n"
-      ],
-      [
-        652,
-        1,
-        "        if (menu->startMenuInput == (uPtr)UndergroundMenu_OpenTrapsMenu || menu->startMenuInput == (uPtr)UndergroundMenu_OpenSpheresMenu || menu->startMenuInput == (uPtr)UndergroundMenu_OpenGoodsMenu || menu->startMenuInput == (uPtr)UndergroundMenu_OpenTreasuresMenu) {\n"
-      ]
-    ]
+    "edits": []
   },
   "src/underground/player_talk.c": {
     "sha256": "9d968f13e765ff471e72ba2f6e4c9a4be8b1073eea794cc1ed72cedb446a0a28",
     "output_sha256": "9e503db4cf52e90273ef311ebeaa906b95a8df23c441e08467981aeb42b44627",
-    "edits": [
-      [
-        216,
-        1,
-        "    uPtr callback;\n"
-      ],
-      [
-        218,
-        4,
-        "    { UndergroundCommon_Text_Greet, (uPtr)UndergroundTalk_OfferExchangeTrainerCases },\n    { UndergroundCommon_Text_Question, (uPtr)UndergroundTalk_StartAskingQuestions },\n    { UndergroundCommon_Text_GiveGoods, (uPtr)UndergroundTalk_OpenGiveGiftMenu },\n    { UndergroundCommon_Text_Exit, (uPtr)UndergroundTalk_CancelTalk }\n"
-      ],
-      [
-        566,
-        1,
-        "    uPtr input = ListMenu_ProcessInput(menu->listMenu);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/underground_map_transition.c": {
     "sha256": "9aaba957178ebd66a1e077a7ebacd2cadfbb5264cac01e72540596b42fef835a",
@@ -3445,6 +2632,27 @@
         "static void UndergroundMapTransition_InitSprites(UGMapTransitionSpriteData *spriteData, enum Gender playerGender, NNS_G2D_VRAM_TYPE vramType);\n"
       ]
     ]
+  },
+  "src/unk_02017498.c": {
+    "sha256": "a8202494092f4dd61a8cc1b79a5c8d1e16f3e52cac42cc1d96f4f0976cdbd67a",
+    "edits": [],
+    "output_sha256": "75bc7935d37ef10732cb8d57a4bf68a3f5e0943bfe3a09e9b432ba525502ea54"
+  },
+  "src/unk_02033200.c": {
+    "sha256": "ad3d4062ab4f5531ac4adfa23066582b8939ddefa76e2dfc6336927855a2fd9f",
+    "edits": [
+      [
+        35,
+        1,
+        "    uPtr unk_1508;\n"
+      ],
+      [
+        83,
+        1,
+        "    sCommServerClient->unk_1508 = (uPtr)Heap_Alloc(HEAP_ID_COMMUNICATION, WM_SIZE_USER_GAMEINFO + 32);\n"
+      ]
+    ],
+    "output_sha256": "d7642e6ff47494964f0e3abd6672591bc15fe44ee0691b53af54974a2461a6df"
   },
   "src/unk_02038FFC.c": {
     "sha256": "486126b8f9b7c1cd87b560bd29025db5f9153e8553b67bedf901d667fb908859",
@@ -3460,45 +2668,17 @@
   "src/unk_0206450C.c": {
     "sha256": "22aca393c08e2ac48d84f0817eddf9216e99ed4afc23d12a224689ced65ea2a4",
     "output_sha256": "3e8e8d3bcb7ba6acc49fe1e4ff685208e30727b987d02a7f229a156653ebc362",
-    "edits": [
-      [
-        111,
-        5,
-        "static int (*const Unk_020EE900[])(MapObject *, UnkStruct_0206496C *);\nstatic int (*const Unk_020EE870[])(MapObject *, UnkStruct_0206496C *);\nstatic int (*const Unk_020EE814[])(MapObject *, UnkStruct_02064C28 *);\nstatic int (*const Unk_020EE7AC[])(MapObject *, UnkStruct_02064D98 *);\nstatic int (*const Unk_020EE820[])(MapObject *, UnkStruct_0206502C *);\n"
-      ],
-      [
-        117,
-        39,
-        "static const int Unk_020EEA88[];\nstatic const int Unk_020EEA9C[];\nstatic const int Unk_020EE7B4[];\nstatic const int Unk_020EE7D8[];\nstatic const int Unk_020EE7C0[];\nstatic const int Unk_020EE7E4[];\nstatic const int Unk_020EE9A0[];\nstatic const int Unk_020EE960[];\nstatic const int Unk_020EE970[];\nstatic const int Unk_020EE990[];\nstatic const int Unk_020EE808[];\nstatic const int Unk_020EE7FC[];\nstatic const int Unk_020EEA10[];\nstatic const int Unk_020EE7F0[];\nstatic const int Unk_020EE7CC[];\nstatic const int Unk_020EE910[];\nstatic const int Unk_020EE8A0[];\nstatic const int Unk_020EE8E0[];\nstatic const int Unk_020EE8F0[];\nstatic const int Unk_020EE8D0[];\nstatic const int Unk_020EE8C0[];\nstatic const int Unk_020EE880[];\nstatic const int Unk_020EE9F0[];\nstatic const int Unk_020EE920[];\nstatic const int Unk_020EE930[];\nstatic const int Unk_020EE980[];\nstatic const int Unk_020EE9B0[];\nstatic const int Unk_020EE940[];\nstatic const int Unk_020EE840[];\nstatic const int Unk_020EE830[];\nstatic const int Unk_020EE9E0[];\nstatic const int Unk_020EE890[];\nstatic const int Unk_020EEA00[];\nstatic const int Unk_020EE950[];\nstatic const int Unk_020EE9C0[];\nstatic const int Unk_020EE850[];\nstatic const int Unk_020EE860[];\nstatic const int Unk_020EE8B0[];\nstatic const int Unk_020EE9D0[];\n"
-      ],
-      [
-        157,
-        1,
-        "static const int Unk_020EEAD0[];\n"
-      ]
-    ]
+    "edits": []
   },
   "src/unk_020673B8.c": {
     "sha256": "6245fb1695487267fcb87670a08b7067faa2a83f04b10107135cec2c4093527d",
     "output_sha256": "791b63cdef77e1fcc17b5e387cf7eb07b9f45d27f8d428c3ab9cda89d71ad602",
-    "edits": [
-      [
-        52,
-        3,
-        "static void (*const Unk_020EF630[])(MapObject *);\nstatic int (*const Unk_020EF660[])(MapObject *);\nstatic int (*const Unk_020EF690[])(MapObject *);\n"
-      ]
-    ]
+    "edits": []
   },
   "src/unk_02069BE0.c": {
     "sha256": "bec3434a28c773acbd4f52cd3d1fd72437b37805ddf21dd894c49b547d4c5d33",
     "output_sha256": "96213ced3f699895754bd2d6159c816838f16f189cfef061b1c6a4feec64af2c",
-    "edits": [
-      [
-        73,
-        3,
-        "static int (*const Unk_020EF8D4[])(MapObject *, UnkStruct_02069CA8 *);\nstatic int (*const Unk_020EF8EC[])(MapObject *, UnkStruct_02069F48 *);\nstatic int (*const Unk_020EF8DC[])(MapObject *, UnkStruct_0206A0BC *);\n"
-      ]
-    ]
+    "edits": []
   },
   "include/sprite.h": {
     "sha256": "329bfe456014586a3c676cc1fbe26551f75f3046a5941fecbff7939d8565850e",
@@ -3556,347 +2736,191 @@
   "sdk/NitroDWC-2.2.30008/libraries/gs/nonport.c": {
     "sha256": "5a1a11f3fba77a06d944d759a01a57bd531790ef464b2d7e92db12327f2f1fe0",
     "output_sha256": "0362edf5f6bc67c5164a4d78673c80ee9f055a11de92d11faee5f6afc956a89c",
-    "edits": [
-      [
-        7,
-        1,
-        "#if defined(GSI_WIN32)\n"
-      ],
-      [
-        78,
-        1,
-        "#if defined(GSI_WIN32)\n"
-      ],
-      [
-        120,
-        1,
-        "#if defined(GSI_WIN32) \n"
-      ],
-      [
-        146,
-        1,
-        "#if defined(GSI_WIN32)\n"
-      ],
-      [
-        167,
-        1,
-        "#if !defined(GSI_WIN32)\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroDWC-2.2.30008/libraries/gs/ghttp/ghttpCommon.c": {
     "sha256": "6e0efbaa8e9446f5ae46eae4f2bf8853a7c59b3b0d42f7443773876fbb1118c1",
     "output_sha256": "3daf8b0803d687988d7a1911dcd58b69caf654056070ebc3c1dd2da80aef932c",
-    "edits": [
-      [
-        20,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ],
-      [
-        45,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ],
-      [
-        104,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ],
-      [
-        119,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ],
-      [
-        135,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ],
-      [
-        150,
-        1,
-        "#ifdef GSI_WIN32\n"
-      ]
-    ]
+    "edits": []
   },
   "sdk/NitroDWC-2.2.30008/libraries/gs/ghttp/ghttpMain.c": {
     "sha256": "609774469ba40b544ca21ce2efc600bd28089865330cadb679071ad4a9ff42d6",
     "output_sha256": "e66969a6192b219ce94655f7bf7764ff8da77a6bfc72ec78c760f4b51657c074",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        1087,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
+        "ghttpSetProxy",
+        "ghttpSetRequestProxy"
       ],
       [
-        1103,
-        0,
-        "#endif\n"
-      ],
-      [
-        1127,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        1135,
-        0,
-        "#endif\n"
+        "ghttpThrottleSettings",
+        "ghttpThrottleSettings"
       ]
     ]
   },
   "sdk/NitroDWC-2.2.30008/libraries/gs/gt2/gt2Main.c": {
     "sha256": "8e7e2d6429d824c6abbc1c1fd1151bbc2e5de0e40607cc5915157cdca7646874",
     "output_sha256": "6610e6c727fce1d07a0d3f14a186e95fcbe769c27b5da5cfe21a3c7942bc4ab9",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        62,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        102,
-        0,
-        "#endif\n"
+        "gt2SendRawUDP",
+        "gt2SendRawUDP"
       ]
     ]
   },
   "sdk/NitroDWC-2.2.30008/libraries/gs/serverbrowsing/sb_serverlist.c": {
     "sha256": "982f6e0a0dbb076f920dbbe76479fdb49b93880ae7b67ce9df10670e0bd56b59",
     "output_sha256": "888ca84ab415941a4898991fd03cba715e9cc9e3715a33dddfe21dd4bba71744",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        594,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        644,
-        0,
-        "#endif\n"
+        "SBServerListGetLANList",
+        "SBServerListGetLANList"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_command.c": {
     "sha256": "2b023bcaeb5db6f66fdc81cefe768cbf2470d9b109edaa48c936f54f061f77a0",
     "output_sha256": "3b4c16267cb7fbc2b7e260485e9bf2c8f456a8b1a47ad43481236e165bffe780",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        5,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        195,
-        0,
-        "#endif\n"
+        "SOCLi_StartupCommandPacketQueue",
+        "SOCLi_CommandPacketHandler"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_listen_accept.c": {
     "sha256": "51d9c79657abc7c61fa1aea33c032389b8effe0aa54e9d3d50186988d07fb3e6",
     "output_sha256": "749364b69d4730e61a068329d36c0edfcd996e865c66b50752611d0baf90b793",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        6,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        170,
-        0,
-        "#endif\n"
+        "SOCL_Listen",
+        "SOCLi_ListenAcceptCallBack"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_bind.c": {
     "sha256": "c70b0d7dda64fa14aa24a4f317ba846bf6003774cb5e58f9a205e59d78abacd0",
     "output_sha256": "6caaab6f08ef18dacfe43c4ecd5eb49cb010ced15fe53abca2010454b1eaea90",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        5,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
+        "SOCL_Bind",
+        "SOCL_Bind"
       ],
       [
-        25,
-        0,
-        "#endif\n"
-      ],
-      [
-        28,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        132,
-        0,
-        "#endif\n"
+        "SOCL_Connect",
+        "SOCLi_BindCallBack"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_read.c": {
     "sha256": "cf7fb830b1232df2af32116e3b0a48df70185f31ad4e67ec07f2049f770fd929",
     "output_sha256": "817bb0e890bc67fd608f0a6d541eb1cc7571c2f6ef1f0805b4954fe55ac31164",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        15,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        466,
-        0,
-        "#endif\n"
+        "SOCL_Read",
+        "SOCLi_UdpRecvCallback"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_write.c": {
     "sha256": "37ec73c7b81978cc58a9d2db4491cb0540de5b5e3f9389526eb7b8e051655cb7",
     "output_sha256": "9636ebcef0fc04ca91a137a60fb7575e44a88eaada49e6de2b8fff694b3a6917",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        12,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
+        "SOCL_Write",
+        "SOCLi_WriteCallBack"
       ],
       [
-        365,
-        0,
-        "#endif\n"
+        "SOCLi_GetOptimumSendBufLen",
+        "SOCLi_GetOptimumSendBufLen"
       ],
       [
-        367,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        395,
-        0,
-        "#endif\n"
-      ],
-      [
-        396,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        426,
-        0,
-        "#endif\n"
+        "SOCLi_MemCpy",
+        "SOCLi_MemCpy"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_shutdown.c": {
     "sha256": "4b646c03b7824210f878520b109a5945848b7f019818f4fc79718f2758660489",
     "output_sha256": "3e4caf0b693b51e80bb465b485c04a5c7488b485b98136a5cb7d84b5a6e492bc",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        4,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        51,
-        0,
-        "#endif\n"
+        "SOCL_Shutdown",
+        "SOCLi_ShutdownCallBack"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_close.c": {
     "sha256": "d5283509ab77a14a3eb96424652b6c3ce87e730690944212b2ca2c5648fa6725",
     "output_sha256": "e5e9a4939596b897347837cbd5269ba823738515fd3014d134d5a93d336ae3f9",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        5,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        172,
-        0,
-        "#endif\n"
+        "SOCL_IsClosed",
+        "SOCLi_TrashSocket"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_poll.c": {
     "sha256": "5e4fe750111b30d4e6cd3fcd7d686591f2b479a9e5a866459897ee31180ab371",
     "output_sha256": "4f6b256b8d2c5235e9f55adf343094a0700a2e58b3677d9b667caa7c67fa068c",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        3,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        61,
-        0,
-        "#endif\n"
+        "SOCL_GetStatus",
+        "SOCLi_GetReadBufferOccpiedSize"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_misc.c": {
     "sha256": "523c204013ddd2ea76688703fb59eee8af7c3bae9f525a3ee7506f79d0d1d064",
     "output_sha256": "72f638ed29ccf71dc74d45dbd40fd0727f9eb0a00f8a925d14a6ae8fa43f4590",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        11,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        28,
-        0,
-        "#endif\n"
+        "SOCL_GetErrName",
+        "SOCLi_RoundUp4"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_list.c": {
     "sha256": "2cf98835d9a303c0d2f7b873fcdca6ee2890d08c5c6fbccfd9046902e5b3cfe5",
     "output_sha256": "da0bbf569b208460ed75e7da72bf09c3a44962858df94a305fdd1878b9f22160",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        9,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        68,
-        0,
-        "#endif\n"
+        "SOCLi_SocketRegister",
+        "SOCL_SocketIsInTrash"
       ]
     ]
   },
   "sdk/NitroWiFi-2.1.30003/libraries/soc/src/socl_ssl.c": {
     "sha256": "ed0b1c20b1d26493f94596ff9646a193198c62bb9f029d2fee5b42141767cc65",
     "output_sha256": "cfc9661bf06f72d7cee6a92fce093f0de5216e15660f2707e2616d5ca4d4341a",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        5,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        78,
-        0,
-        "#endif\n"
+        "SOCL_EnableSsl",
+        "SOCLi_EnableSslCallBack"
       ]
     ]
   },
   "sdk/NitroDWC-2.2.30008/libraries/gs/serverbrowsing/sb_serverbrowsing.c": {
     "sha256": "b27deb85e605ad058aef98c5cb776d6dcf2ff3673aab54cc7ded9c3fef9ff3b5",
     "output_sha256": "b138438eccddb40b4e019d9f745c697ae9bb52a1b3205478adaf6a13dbd03f91",
-    "edits": [
+    "edits": [],
+    "exclude_windows": [
       [
-        214,
-        0,
-        "/* The Silicon launcher dead-strips this legacy middleware path. */\n#if !defined(_WIN32)\n"
-      ],
-      [
-        229,
-        0,
-        "#endif\n"
+        "ServerBrowserLANUpdate",
+        "ServerBrowserLANUpdate"
       ]
     ]
   },
@@ -3910,5 +2934,36 @@
         "    /* Reverb supplies interval zero and has no capture callback. */\n    cap->blockSize = interval ? bufLen / interval : 0;\n"
       ]
     ]
+  },
+  "src/unk_0209BDF8.c": {
+    "sha256": "d24221a84ad64e150a9302e98220472aa590c94abee70f4951b2312816f2a481",
+    "edits": [
+      [
+        330,
+        1,
+        "    uPtr v0;\n"
+      ],
+      [
+        333,
+        1,
+        "    v0 = (uPtr)(v1->unk_4C);\n"
+      ],
+      [
+        353,
+        1,
+        "    uPtr v0 = (uPtr)(param0->unk_50);\n"
+      ]
+    ],
+    "output_sha256": "6b9f1af71854b2863140f1ae4f5bcca9e7c99a924e8d29ba951cd44fa23f5b63"
+  },
+  "src/wifi_battle_tower/application.c": {
+    "sha256": "bf536c93c59fc49b3e15505ce923437d8eaec3bfe41488b40d33826c7cd00661",
+    "edits": [],
+    "output_sha256": "e97263920c759236b3a7664c9861594d4d877858625eaad4081ea9cd657d5106"
+  },
+  "src/wireless_manager.c": {
+    "sha256": "1add899be56c01f0d36c81ee74bf48fc458c3175161007919e3506d60ed57069",
+    "edits": [],
+    "output_sha256": "23a9797a4a74227ed4ee2e91ff0e9fb0dc7ac2e945de2c3e75855b3caf3059ca"
   }
 }

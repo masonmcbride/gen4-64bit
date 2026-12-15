@@ -27,15 +27,19 @@ class HG_TinygradRuntime {
 public:
     bool initialize(const char *source,uint64_t registryID) {
         namespace fs=std::filesystem;
-        const fs::path directory=fs::path(__FILE__).parent_path();
-        const fs::path root=directory.parent_path().parent_path().parent_path().parent_path();
+        // Launchers supply the checkout that owns the executable. Standalone
+        // tests can include this header through relative paths containing "..".
+        const char *project = std::getenv("GEN4_PROJECT_DIR");
+        const fs::path directory = project && *project ? fs::path(project) / "gen4/common/graphics/metal"
+                                                     : fs::path(__FILE__).lexically_normal().parent_path();
+        const auto root = directory.parent_path().parent_path().parent_path().parent_path();
         const char *overrideLibrary=std::getenv("HEARTGOLD_TINYGRAD_PYTHON_LIBRARY");
         const fs::path pythonLibrary=overrideLibrary?fs::path(overrideLibrary):
             root/"build/tinygrad/python/cpython-3.12.12-macos-aarch64-none/lib/libpython3.12.dylib";
         const char *overridePackages=std::getenv("HEARTGOLD_TINYGRAD_SITE_PACKAGES");
         const fs::path packages=overridePackages?fs::path(overridePackages):root/"build/tinygrad/venv/lib/python3.12/site-packages";
         if(!fs::exists(packages/"tinygrad/__init__.py")) {
-            std::fprintf(stderr,"tinygrad runtime is not installed. Run gen4/common/graphics/metal/setup_tinygrad.sh\n");return false;
+            std::fprintf(stderr,"tinygrad runtime is not installed. Run ./run_cmd --setup-tinygrad\n");return false;
         }
         library=dlopen(pythonLibrary.c_str(),RTLD_NOW|RTLD_GLOBAL);
         if(!library){std::fprintf(stderr,"tinygrad Python load failed: %s\n",dlerror());return false;}

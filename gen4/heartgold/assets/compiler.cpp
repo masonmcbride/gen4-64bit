@@ -4,12 +4,34 @@
 #else
 #include <openssl/sha.h>
 #endif
+// Source-owned compiler for the pinned data-only script/event language.
+// No precompiled game payloads or executable object admission. SPDX-License-Identifier: MIT
+#include "nlohmann/json.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
-#include <string>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+#include <zlib.h>
+using J=nlohmann::json;
+namespace fs=std::filesystem;
+using I=int64_t;
 
-inline std::string assetRead(const std::filesystem::path &Path) {
+static std::string read(const std::filesystem::path &Path) {
   std::ifstream File(Path,std::ios::binary|std::ios::ate);
   if(!File)throw std::runtime_error("missing declared asset input: "+Path.string());
   auto Size=File.tellg();
@@ -18,7 +40,7 @@ inline std::string assetRead(const std::filesystem::path &Path) {
   if(!Bytes.empty() && !File.read(Bytes.data(),std::streamsize(Bytes.size())))throw std::runtime_error("cannot read complete asset input: "+Path.string());
   return Bytes;
 }
-inline std::string assetSHA(const std::string &Bytes) {
+static std::string sha(const std::string &Bytes) {
   if(Bytes.size()>UINT32_MAX)throw std::runtime_error("asset input exceeds declared 32-bit file extent");
   unsigned char Digest[32];
 #ifdef __APPLE__
@@ -32,30 +54,15 @@ inline std::string assetSHA(const std::string &Bytes) {
   return Result;
 }
 
-// Source-owned compiler for the pinned data-only script/event language.
-// No precompiled game payloads or executable object admission. SPDX-License-Identifier: MIT
-#include "nlohmann/json.hpp"
-#include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <cctype>
-#include <filesystem>
-#include <fstream>
-#include <functional>
-#include <iomanip>
-#include <iostream>
-#include <map>
-#include <memory>
-#include <set>
-#include <sstream>
-#include <stdexcept>
-#include <thread>
-#include <vector>
-#include <zlib.h>
-using J=nlohmann::json;
-namespace fs=std::filesystem;
-using I=int64_t;
-static std::string read(const fs::path &p){return assetRead(p);}
+static void write(const fs::path &path, const std::string &data) {
+  fs::create_directories(path.parent_path());
+  if (fs::exists(path) && read(path) == data) return;
+  std::ofstream f(path, std::ios::binary);
+  f.write(data.data(), data.size());
+  f.close();
+  if (!f) throw std::runtime_error("cannot publish asset: " + path.string());
+}
+
 static J readCatalogue(const fs::path &path){
  if(path.extension()!=".gz")return J::parse(read(path));
  std::unique_ptr<gzFile_s,decltype(&gzclose)> file(gzopen(path.c_str(),"rb"),gzclose);
@@ -67,7 +74,6 @@ static J readCatalogue(const fs::path &path){
  return J::parse(text);
 }
 static std::string trim(std::string s){auto a=s.find_first_not_of(" \t\r\n");if(a==s.npos)return {};return s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
-static std::string sha(const std::string &s){return assetSHA(s);}
 static std::vector<std::string> lines(std::string text){
  for(size_t p=0;(p=text.find("/*",p))!=text.npos;){auto e=text.find("*/",p+2);if(e==text.npos)throw std::runtime_error("unterminated source comment");for(size_t i=p;i<e+2;++i)if(text[i]!='\n')text[i]=' ';}
  std::istringstream in(text);std::vector<std::string> out;std::string line;
@@ -255,31 +261,20 @@ int main(int argc,char **argv){try{
  for(auto &t:threads)t.join();if(failed){for(size_t i=0;i<errors.size();++i)if(!errors[i].empty())std::cerr<<jobs[i].at("source")<<": "<<errors[i]<<'\n';return 1;}
  J outputHashes=J::object();
  // All semantic/relocation/layout checks complete before any output is published.
- for(size_t i=0;i<jobs.size();++i){fs::path output=jobs[i].at("output").get<std::string>();fs::create_directories(output.parent_path());std::string bytes(results[i].begin(),results[i].end());outputHashes[output.string()]=sha(bytes);if(fs::exists(output) && read(output)==bytes)continue;std::ofstream f(output,std::ios::binary);f.write(bytes.data(),bytes.size());f.flush();if(!f)throw std::runtime_error("cannot publish asset output");}
- fs::create_directories(receipt.parent_path());{std::ofstream f(receipt);f<<J{{"jobs",jobs},{"inputs",inputHashes},{"outputs",outputHashes}}.dump()<<'\n';if(!f)throw std::runtime_error("cannot publish data receipt");}
+ for (size_t i = 0; i < jobs.size(); ++i) {
+   auto output = jobs[i].at("output").get<std::string>();
+   std::string bytes(results[i].begin(), results[i].end());
+   outputHashes[output] = sha(bytes);
+   write(output, bytes);
+ }
+ write(receipt, J{{"jobs", jobs}, {"inputs", inputHashes}, {"outputs", outputHashes}}.dump() + "\n");
  double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();std::ofstream report(argv[2]);report<<J{{"jobs",jobs.size()},{"executed",jobs.size()},{"seconds",elapsed}}.dump(2)<<'\n';return report?0:1;
  }catch(const std::exception &e){std::cerr<<"asset compiler: "<<e.what()<<'\n';return 1;}}
 
 
-// Bulk execution of original graphics/message algorithms, with declared ownership.
-// SPDX-License-Identifier: MIT
-#include "nlohmann/json.hpp"
+// Bulk execution of original graphics and message algorithms.
 #include "MessagesEncoder.h"
-#include <atomic>
-#include <algorithm>
-#include <condition_variable>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <iomanip>
-#include <iostream>
-#include <map>
-#include <mutex>
-#include <set>
-#include <sstream>
-#include <thread>
 extern "C" int hg_nitrogfx_entry(int,char**);
-static void write(const fs::path &path,const std::string &data){fs::create_directories(path.parent_path());if(fs::exists(path) && read(path)==data)return;std::ofstream f(path,std::ios::binary);f.write(data.data(),data.size());f.flush();if(!f)throw std::runtime_error("cannot publish asset: "+path.string());}
 class Encoder:public MessagesEncoder {
  public:
  explicit Encoder(Options &o):MessagesEncoder(o){ReadCharmap();}
@@ -293,7 +288,14 @@ int assetHost(const J &request,const char *reportPath,const char *executable){tr
  auto fileHash=[&](const std::string &name)->std::string{auto old=snapshots.find(name);if(old!=snapshots.end())return old->second;auto hash=sha(read(name));snapshots[name]=hash;return hash;};
  J common=J::object();common[fs::canonical(executable).string()]=fileHash(fs::canonical(executable).string());
  for(auto &path:request.value("common",J::array()))common[path.get<std::string>()]=fileHash(path.get<std::string>());
- J records=J::array();std::vector<size_t> pending;
+ // An independent job can move when an archive is added or reordered.
+ // The full recipe, every input and each output digest must still match.
+ std::map<std::string, const J *> cached;
+ if (!previous.is_null() && previous.value("common", J()) == common) {
+   for (const auto &old : previous.at("jobs"))
+     cached.emplace(old.at("recipe").at("outputs").at(0).get<std::string>(), &old);
+ }
+ J records = J::array();
  std::map<std::string,size_t> owners;std::set<fs::path> parents;
  std::map<fs::path,fs::path> parentPaths;std::map<std::string,std::string> outputNames;
  auto key=[&](const std::string &name){fs::path path(name);if(!path.is_absolute())throw std::runtime_error("asset paths must be absolute");path=path.lexically_normal();auto parent=path.parent_path();auto found=parentPaths.find(parent);if(found==parentPaths.end())found=parentPaths.emplace(parent,fs::weakly_canonical(parent)).first;return (found->second/path.filename()).string();};
@@ -326,9 +328,17 @@ int assetHost(const J &request,const char *reportPath,const char *executable){tr
     const auto &job=jobs[i];auto &record=records[i];
     // Generated-input hashes come from the completed declared producer record.
     for(auto &in:job.at("inputs")){std::string path=in;auto canonical=key(path);auto owner=owners.find(canonical);if(owner!=owners.end())record["inputs"][path]=records[owner->second]["outputs"].at(outputNames.at(canonical));}
-    bool reuse=!previous.is_null() && previous.value("common",J())==common && previous.at("jobs").size()==jobs.size();
-    if(reuse){const auto &old=previous["jobs"][i];reuse=old["recipe"]==job && old["inputs"]==record["inputs"];
-     if(reuse)for(auto &output:job.at("outputs")){std::string path=output;if(!fs::exists(path) || sha(read(path))!=old["outputs"].at(path)){reuse=false;break;}}
+    const auto found = cached.find(job.at("outputs").at(0).get<std::string>());
+    bool reuse = found != cached.end() && found->second->at("recipe") == job &&
+                 found->second->at("inputs") == record.at("inputs");
+    if (reuse) {
+      for (const auto &output : job.at("outputs")) {
+        std::string path = output;
+        if (!fs::exists(path) || sha(read(path)) != found->second->at("outputs").at(path)) {
+          reuse = false;
+          break;
+        }
+      }
     }
     if(!reuse){std::string kind=job.at("kind");
      if(kind=="copy")write(job.at("outputs")[0].get<std::string>(),read(job.at("inputs")[0].get<std::string>()));
@@ -344,7 +354,14 @@ int assetHost(const J &request,const char *reportPath,const char *executable){tr
       }else throw std::runtime_error("undeclared host asset operation: "+kind);
      }
     }
-    for(auto &out:job.at("outputs")){std::string path=out;record["outputs"][path]=sha(read(path));}
+    if (reuse) {
+      record["outputs"] = found->second->at("outputs");
+    } else {
+      for (const auto &out : job.at("outputs")) {
+        std::string path = out;
+        record["outputs"][path] = sha(read(path));
+      }
+    }
     {std::lock_guard<std::mutex> lock(scheduling);executed+=!reuse;++completed;for(auto consumer:dependents[i])if(!--counts[consumer])ready.push_back(consumer);}condition.notify_all();
    }catch(const std::exception &e){{std::lock_guard<std::mutex> lock(scheduling);failed=true;error=e.what();}condition.notify_all();return;}
   }

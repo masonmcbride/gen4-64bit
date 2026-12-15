@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import struct
+import shlex
 from struct import iter_unpack, unpack_from
 import os
 from pathlib import Path
@@ -23,6 +24,47 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "gen4/build"))
 import build as project
 import dependencies
+
+
+if not __debug__:
+    raise RuntimeError("Python assertions are disabled. Run checks without -O or PYTHONOPTIMIZE.")
+
+
+class CommandLog:
+    """Capture each probe and require its declared exit status, including deliberate traps."""
+
+    def __init__(self, timeout=None):
+        self.commands = []
+        self.timeout = timeout
+
+    def modes(self, probe, variants):
+        """Run disjoint outputs in pairs, keeping evidence in declaration order."""
+        jobs = int(os.environ.get("CTEST_PARALLEL_LEVEL") or 0) or os.cpu_count() or 1
+        if jobs < 8:
+            return [probe(self, *mode) for mode in variants]
+        cases = [(CommandLog(self.timeout), *mode) for mode in variants]
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                return list(pool.map(lambda case: probe(*case), cases))
+        finally:
+            for child, *_ in cases:
+                self.commands.extend(child.commands)
+
+    def __call__(self, command, *, expected=0, stream=None):
+        argv = list(map(str, command))
+        started = time.perf_counter()
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout)
+        self.commands.append(dict(command=argv, returncode=result.returncode,
+                                  seconds=time.perf_counter() - started, stdout=result.stdout, stderr=result.stderr))
+        output = result.stdout + result.stderr
+        accepted = expected if isinstance(expected, tuple) else (expected,)
+        if result.returncode not in accepted:
+            raise AssertionError(f"{shlex.join(argv)}\nExpected status {expected}, got {result.returncode}\n{output}")
+        return getattr(result, stream) if stream else output
+
+    def save(self, path):
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(json.dumps(self.commands, indent=2) + "\n")
 
 
 @dataclass(frozen=True)
@@ -251,6 +293,17 @@ class DependencyTests(unittest.TestCase):
     @staticmethod
     def git(path, *args):
         subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True)
+
+    def test_rule_trace_preserves_status(self):
+        directory = self.root / "rules"
+        command = [sys.executable, "-c", "raise SystemExit(7)"]
+        result = subprocess.run([sys.executable, "-B", ROOT / "gen4/build/trace_build.py", "compile", *command],
+                                env=dict(os.environ, HEARTGOLD_COMMAND_TRACE=str(directory)))
+        self.assertEqual(result.returncode, 7)
+        report, = directory.glob("*.json")
+        record = json.loads(report.read_text())
+        self.assertEqual((record["command"], record["status"]), (command, 7))
+        self.assertIn("available", record["resources"])
 
     def test_inventory_counts_new_files_and_embedded_source(self):
         import gzip
@@ -563,19 +616,24 @@ def windows_checks(game, key, output):
         case_started = time.monotonic()
         binary = test
         arguments = []
-        if test.endswith('_cartridge'):
+        if test in ('test_sdk_crc', 'test_qsort'):
+            binary = 'test_math'
+            arguments = ['crc' if test == 'test_sdk_crc' else 'qsort']
+        elif test.endswith('_cartridge'):
             binary = 'test_windows_' + test.split('_')[1]
             arguments = ['cartridge', windows_path(output / 'generated')]
+        elif test in ('test_guest32_overlay', 'test_windows_overlay'):
+            binary = 'test_overlays'
+            arguments = ['guest'] if test == 'test_guest32_overlay' else [
+                'native', windows_path(output / 'bin/overlay_image.dll'),
+                windows_path(output / 'bin/overlay_unsupported.dll')]
         elif test == 'test_windows_firmware':
             arguments = [windows_path(output / 'generated')]
         elif test.startswith('test_windows_') or test == 'test_vulkan_g2':
-            binary = 'test_windows_heartgold'
+            binary = 'test_windows_' + ('platinum' if game == 'platinum' else 'heartgold')
             arguments = [test.removeprefix('test_').removeprefix('windows_')]
             if test == 'test_windows_backup':
                 arguments.append(windows_path(output / 'generated'))
-            if test == 'test_windows_overlay':
-                arguments.extend(windows_path(output / 'bin' / name) for name in
-                                 ('overlay_windows.dll', 'overlay_windows_bad.dll'))
         executable = output / 'bin' / (binary + '.exe')
         if not executable.is_file():
             return Check(test, 0, 'failed', f'Missing {executable}. Compile this test stage first.')
@@ -633,7 +691,8 @@ def ctest(build, title, jobs, match, report_dir):
         command += ["--tests-regex", match]
     started = time.monotonic()
     with log.open("w") as output:
-        result = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT)
+        result = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, CTEST_PARALLEL_LEVEL=str(jobs)))
     try:
         suite = ET.parse(report)
         suite.getroot().set("source", revision)

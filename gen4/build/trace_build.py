@@ -1,23 +1,30 @@
 """Opt-in rule timing and OS counters; intervals are wall time. MIT."""
+import argparse
+from collections import defaultdict, deque
+import csv
+from functools import cache
+import gzip
 import json
-import signal
-import selectors
-from collections import deque
 import os
 from pathlib import Path
 import re
+import selectors
+import shlex
+import shutil
+import signal
+import statistics
 import subprocess
 import sys
 import time
-
+import xml.etree.ElementTree as ET
 
 
 def group(kind, command):
     text = ' '.join(command)
     if kind == 'compile':
-        if re.search(r'CMakeFiles/heartgold_overlay_\d+\.dir/', text):
+        if re.search(r'CMakeFiles/(?:heartgold|platinum)_overlay_\d+\.dir/', text):
             return 'Native overlay object compilation'
-        if 'CMakeFiles/heartgold_main.dir/' in text:
+        if re.search(r'CMakeFiles/(?:heartgold|platinum)_main\.dir/', text):
             return 'Native game object compilation'
         if 'guest32-lower.dir' in text or 'guest32-codegen.dir' in text:
             return 'LLVM tool compilation'
@@ -28,18 +35,18 @@ def group(kind, command):
         if 'cmake_link_script' in command:
             index = command.index('cmake_link_script') + 1
             text += ' ' + Path(command[index]).read_text()
-        if 'heartgold_image_' in text:
+        if re.search(r'(?:heartgold|platinum)_image_', text):
             return 'Native image linking'
         if 'ar ' in text or 'ranlib ' in text or '.a ' in text:
             return 'Static archive creation'
         return 'Executable and library linking'
     script = next((Path(x).name for x in command if x.endswith('.py')), None)
     task = command[command.index('--task') + 1] if '--task' in command else None
-    if script == 'closure.py' and task in ('plan', 'catalogue'):
+    if script in ('asset_manifest.py', 'closure.py') and task in ('plan', 'catalogue'):
         return 'Original asset generation'
     if script == 'semantic_slots.py' or (script == 'closure.py' and task in ('semantic_slots', 'semantic_report')):
         return 'ABI census and approval publication'
-    if script in ('closure.py', 'guest32_closure.py') or 'provider-closure170' in text:
+    if script in ('closure.py', 'admission.py') or 'provider-closure170' in text:
         return 'Provider closure pipeline'
     if 'native_overlay_link.py' in text:
         return 'Native overlay linking and validation'
@@ -56,7 +63,7 @@ def launch(kind, command):
     if not directory:
         os.execvp(command[0], command)
     path = Path(directory);path.mkdir(parents=True,exist_ok=True)
-    actual,resources=instrument(command,path/(str(os.getpid())+'.resources.txt'))
+    actual, resources = resources_instrument(command, path / f"{os.getpid()}.resources.txt")
     start_ns = time.monotonic_ns();start=start_ns/1e9
     status = 127
     try:
@@ -66,7 +73,7 @@ def launch(kind, command):
         end_ns = time.monotonic_ns();end=end_ns/1e9
         (path / (str(os.getpid()) + '.json')).write_text(json.dumps(dict(
             start=start, end=end,start_ns=start_ns,end_ns=end_ns,elapsed_ns=end_ns-start_ns,
-            resources=read_resources(resources),group=group(kind, command), kind=kind,
+            resources=resources_read(resources), group=group(kind, command), kind=kind,
             command=command, directory=os.getcwd(), status=status)) + '\n')
 
 
@@ -111,15 +118,21 @@ def report(directory, start, end):
     (directory / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     return summary
 
-"""Complete rule/child ledger with explicit coverage and unobserved intervals."""
-import argparse
-from collections import defaultdict
-import csv
-import gzip
-import shlex
-import shutil
-import statistics
-import xml.etree.ElementTree as ET
+
+def trace_records(root):
+    def read(directory):
+        return [dict(json.loads(p.read_bytes()), record=p.name)
+                for p in sorted((root / directory).glob('*.json')) if p.name != 'summary.json']
+
+    children = read('subprocesses')
+    by_parent = defaultdict(list)
+    for child in children:
+        by_parent[child['parent_pid']].append(child)
+    return read('rules'), children, by_parent
+
+
+def observed_seconds(parent, rows):
+    return union((max(parent['start'], row['start']), min(parent['end'], row['end'])) for row in rows)
 
 
 def union(intervals):
@@ -141,7 +154,7 @@ def inventory_snapshot(build,trace):
     for pattern in ('asset-plans/*-profile.json','semantic-slots/*profile.json',
                     'provider-closure170/*profile.json','provider-compilation/*report.json',
                     'semantic-slots/frontend-batch/*report.json',
-                    'native-source-batch/*profile.json','native-overlays/*profile.json'):
+                    '*-source-batch/*profile.json','native-overlays/*profile.json'):
         for path in sorted(build.glob(pattern)):
             profiles[str(path.relative_to(build))]=json.loads(path.read_text())
     (out/'component-profiles.json').write_text(json.dumps(profiles,indent=2)+'\n')
@@ -227,21 +240,22 @@ def inventory_configure_inventory(trace):
     return result
 
 
-def inventory_generate(trace,bootstrap_seconds=None):
+def inventory_generate(trace, bootstrap_seconds=None, *, summarize=False):
     trace=Path(trace)
     if bootstrap_seconds is None:
         prior=trace/'inventory.json'
         bootstrap_seconds=json.loads(prior.read_text()).get('bootstrap_seconds',0) if prior.exists() else 0
     stages=json.loads((trace/'stages.json').read_text())
-    rules=[dict(json.loads(p.read_text()),record=p.name) for p in sorted((trace/'rules').glob('*.json')) if p.name!='summary.json']
-    children=[dict(json.loads(p.read_text()),record=p.name) for p in sorted((trace/'subprocesses').glob('*.json'))]
-    ledger=[];by_parent=defaultdict(list)
-    for row in children:by_parent[row['parent_pid']].append(row)
+    records = trace_records(trace)
+    if summarize:
+        session_report(trace, stages, records)
+    rules, children, by_parent = records
+    ledger = []
     for kind,rows in [('rule',rules),('child',children)]:
         for row in rows:
             op,category=inventory_operation(row['command']);wall=row['end']-row['start']
             direct=by_parent.get(row.get('pid'),[]) if kind=='child' else []
-            observed=union((max(row['start'],x['start']),min(row['end'],x['end'])) for x in direct)
+            observed = observed_seconds(row, direct)
             ledger.append(dict(kind=kind,record=row['record'],phase=row.get('phase','Native build'),
                 operation=op,category=category,seconds=wall,band=inventory_band(wall),
                 outside_observed_children_seconds=max(0.,wall-observed) if kind=='child' else None,
@@ -262,7 +276,7 @@ def inventory_generate(trace,bootstrap_seconds=None):
     for stage in stages:
         start,end=stage['start'],stage['end']
         observed=[x for x in rules if x['end']>start and x['start']<end] if stage['name']=='Native build' else [x for x in children if x.get('phase')==stage['name']]
-        active=union((max(start,x['start']),min(end,x['end'])) for x in observed)
+        active = observed_seconds(stage, observed)
         stage_coverage.append(dict(name=stage['name'],seconds=end-start,observed_union_seconds=active,
             outside_observed_seconds=max(0.,end-start-active),records=len(observed)))
     inputs=trace/'inventory-inputs';graph=json.loads((inputs/'graph.json').read_text())
@@ -294,7 +308,9 @@ def inventory_generate(trace,bootstrap_seconds=None):
     if (trace/'tests.xml').exists():
         xml=ET.parse(trace/'tests.xml')
         tests=[dict(name=x.attrib['name'],seconds=float(x.attrib.get('time',0)),
-                    status=x.attrib.get('status',''),failed=x.find('failure') is not None) for x in xml.iter('testcase')]
+                    status=x.attrib.get('status', ''),
+                    failed=x.find('failure') is not None or x.find('error') is not None)
+               for x in xml.iter('testcase')]
     envelope_start=min(x['start'] for x in stages);envelope_end=max(x['end'] for x in stages)
     envelope_gap=envelope_end-envelope_start-union((x['start'],x['end']) for x in stages)
     configure=inventory_configure_inventory(trace)
@@ -348,8 +364,6 @@ def inventory_main():
     print(json.dumps(result['graph_coverage'],indent=2))
     print(a.trace/'inventory.md')
 
-"""Summarize observed work without claiming overlap is removable time. MIT."""
-
 
 def session_timeline(root, stages, rules, processes):
     """Chrome/Perfetto events in microseconds; input timestamps retain ns."""
@@ -366,34 +380,26 @@ def session_timeline(root, stages, rules, processes):
     (root/'timeline.json').write_text(json.dumps(dict(traceEvents=events,displayTimeUnit='ms'))+'\n')
 
 
-
-
 def session_compiler_key(command, directory):
     """Candidate matches only: header/environment equivalence is not proven."""
     if not command or not re.fullmatch(r'clang(?:\+\+)?(?:-\d+)?|cc|c\+\+|guest32-lower', Path(command[0]).name):
         return None
     if not any(arg in ('-c', '-emit-llvm') or arg.startswith('--describe') for arg in command):
         return None
-    result, skip = [], False
-    for arg in command:
-        if skip:
-            skip = False
-            continue
+    arguments = iter(command)
+    result = []
+    for arg in arguments:
         if arg in ('-o', '-MF', '-MT', '-MQ'):
-            skip = True
-            continue
-        result.append(arg)
+            next(arguments, None)
+        else:
+            result.append(arg)
     return directory, tuple(result)
 
 
-def session_report(root, stages):
+def session_report(root, stages, events=None):
     root = Path(root)
-    records = [json.loads(p.read_text()) for p in (root/'subprocesses').glob('*.json')]
-    rules=[json.loads(p.read_text()) for p in (root/'rules').glob('*.json') if p.name!='summary.json']
+    rules, records, by_parent = events or trace_records(root)
     tools, candidates, phases = defaultdict(list), defaultdict(list), {}
-    by_parent = defaultdict(list)
-    for row in records:
-        by_parent[row['parent_pid']].append(row)
     for row in records:
         command = row['command']
         tools[Path(command[0]).name if command else '<empty>'].append(row)
@@ -404,8 +410,7 @@ def session_report(root, stages):
         rows = [r for r in records if r['phase'] == stage['name']]
         phases[stage['name']] = dict(wall_seconds=stage['end']-stage['start'], status=stage['status'],
             observed_subprocesses=len(rows),
-            subprocess_active_wall_seconds=union([(max(stage['start'],r['start']), min(stage['end'],r['end']))
-                for r in rows if r['end']>stage['start'] and r['start']<stage['end']]))
+            subprocess_active_wall_seconds=observed_seconds(stage, rows))
     duplicates = [dict(command=list(key[1]), directory=key[0], invocations=len(rows),
         accumulated_seconds=sum(r['end']-r['start'] for r in rows),
         phases=sorted(set(r['phase'] or '<unknown>' for r in rows)))
@@ -418,8 +423,7 @@ def session_report(root, stages):
     for row in records:
         children = by_parent.get(row['pid'], [])
         if children:
-            child_wall = union([(max(row['start'],child['start']), min(row['end'],child['end']))
-                for child in children if child['end']>row['start'] and child['start']<row['end']])
+            child_wall = observed_seconds(row, children)
             parents.append(dict(command=row['command'], phase=row['phase'],
                 observed_wall_seconds=row['end']-row['start'],
                 direct_children_active_wall_seconds=child_wall,
@@ -463,7 +467,6 @@ def session_report(root, stages):
     return result
 
 def report_main():
-    import argparse
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('trace',type=Path)
     parser.add_argument('--compare',type=Path)
@@ -495,12 +498,27 @@ resources_FIELDS = {
 }
 
 
+@cache
+def resource_counters_available():
+    # A sandbox can permit time(1) but deny its clockrate query. Probe once
+    # before the build, since retrying a command could apply its effects twice.
+    if sys.platform != 'darwin':
+        return False
+    if 'GEN4_TIME_AVAILABLE' in os.environ:
+        return os.environ['GEN4_TIME_AVAILABLE'] == '1'
+    try:
+        return subprocess.run(['/usr/bin/time', '-l', '-o', os.devnull, '/usr/bin/true'],
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
 def resources_instrument(command, output):
-    command=list(map(str,command))
-    if sys.platform!='darwin' or not Path('/usr/bin/time').is_file():
-        return command,None
-    output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
-    return ['/usr/bin/time','-l','-o',str(output),*command],output
+    command = list(map(str, command))
+    if not resource_counters_available():
+        return command, None
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    return ['/usr/bin/time', '-l', '-o', str(output), *command], str(output)
 
 
 def resources_read(path):
@@ -545,8 +563,8 @@ def build_activity(line):
     if 'guest32-lower.dir/' in line or 'guest32-codegen.dir/' in line:
         return 'Compiler tool compilation'
     if 'Linking ' in line:
-        return ('Native image linkage' if 'heartgold_image_' in line else
-                'Executable linkage' if line.endswith(' heartgold') else 'Linking')
+        return ('Native image linkage' if re.search(r'(?:heartgold|platinum)_image_', line) else
+                'Executable linkage' if re.search(r'[ /](?:heartgold|platinum)$', line) else 'Linking')
     if 'Native overlay preflight' in line:
         return 'Image/import validation'
     if 'Generating generated/' in line:
@@ -592,30 +610,30 @@ def build_file(line):
 
 
 def configuration_command(root, build, compiler, cxx, python, tracing):
-    audio = os.environ.get('HEARTGOLD_AUDIO_RENDERER', 'original')
-    if audio not in ('original', 'enhanced'):
-        raise ValueError('HEARTGOLD_AUDIO_RENDERER must be original or enhanced')
-    configure = ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',
-        '-DCMAKE_C_COMPILER=' + compiler, '-DCMAKE_CXX_COMPILER=' + cxx,
-        '-DPython3_EXECUTABLE=' + python,
-        '-DHEARTGOLD_AUDIO_RENDERER=' + audio,
-        '-DHEARTGOLD_TRACE_BUILD=' + ('ON' if tracing else 'OFF'),
-        '-DHEARTGOLD_BUILD_GAME=ON', '-DHEARTGOLD_NATIVE_OVERLAYS=ON']
-    if os.environ.get('GEN4_CMAKE_BUILD_TYPE'):
-        configure.append('-DCMAKE_BUILD_TYPE='+os.environ['GEN4_CMAKE_BUILD_TYPE'])
-    cache = build / 'CMakeCache.txt'
-    if not cache.exists() or not (build / 'build.ninja').exists():
-        return configure
-    values = dict(re.findall(r'^([^#/:\n][^:\n]*):\w+=(.*)$', cache.read_text(), re.M))
-    expected = dict(CMAKE_HOME_DIRECTORY=str(root), CMAKE_GENERATOR='Ninja',
-        CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx, HEARTGOLD_AUDIO_RENDERER=audio,
-        Python3_EXECUTABLE=python, HEARTGOLD_BUILD_GAME='ON', HEARTGOLD_NATIVE_OVERLAYS='ON',
-        HEARTGOLD_TRACE_BUILD='ON' if tracing else 'OFF')
-    if any(values.get(key) != value for key, value in expected.items()):
-        return configure
-    # Let CMake's own dependency and CONFIGURE_DEPENDS glob checks decide when
-    # regeneration is necessary. Keep that work timed in the configure stage.
-    return ['cmake', '--build', str(build), '--target', 'build.ninja']
+    llvm = Path(compiler).with_name('llvm-config')
+    options = dict(CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx, Python3_EXECUTABLE=python,
+                   LLVM_DIR=subprocess.check_output([llvm, '--cmakedir'], text=True).strip(),
+                   CMAKE_BUILD_TYPE=os.environ['GEN4_CMAKE_BUILD_TYPE'],
+                   GEN4_OUTPUT_ROOT=os.environ['GEN4_OUTPUT_ROOT'],
+                   GEN4_TRACE_BUILD='ON' if tracing else 'OFF')
+    mode = root.name.upper() + '_AUDIO_RENDERER'
+    options[mode] = os.environ.get(mode, 'original')
+    if root.name == 'heartgold':
+        options.update(HEARTGOLD_BUILD_GAME='ON', HEARTGOLD_NATIVE_OVERLAYS='ON')
+        # Platinum revalidates its matching DS inputs at configure time.
+        # HeartGold declares those inputs to Ninja and can reuse a matching cache.
+        cache = build / 'CMakeCache.txt'
+        if cache.exists() and (build / 'build.ninja').exists():
+            values = dict(re.findall(r'^([^#/:\n][^:\n]*):\w+=(.*)$', cache.read_text(), re.M))
+            expected = dict(options, CMAKE_HOME_DIRECTORY=str(root), CMAKE_GENERATOR='Ninja')
+            if all(values.get(key) == value for key, value in expected.items()):
+                return ['cmake', '--build', str(build), '--target', 'build.ninja']
+    else:
+        options['PLATINUM_DS_BUILD'] = os.environ['PLATINUM_DS_BUILD']
+        if 'PLATINUM_SOURCE' in os.environ:
+            options['PLATINUM_SOURCE'] = os.environ['PLATINUM_SOURCE']
+    return ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',
+            *(f'-D{key}={value}' for key, value in options.items())]
 
 
 class Runner:
@@ -627,7 +645,7 @@ class Runner:
         self.timings = {}
         self.stages = []
         self.trace = None
-        if os.environ.get('HEARTGOLD_TRACE_BUILD') == '1':
+        if os.environ.get('GEN4_TRACE_BUILD', os.environ.get('HEARTGOLD_TRACE_BUILD')) == '1':
             self.trace = self.logs / ('run-trace-' + str(time.time_ns()))
             (self.trace / 'subprocesses').mkdir(parents=True)
             (self.trace / 'rules').mkdir()
@@ -638,9 +656,14 @@ class Runner:
             (self.trace / 'initial-state.json').write_text(json.dumps(dict(
                 build=str(Path(build).resolve()),
                 existing_cmake_cache=(Path(build)/'CMakeCache.txt').exists(),
-                existing_executable=(Path(build)/'heartgold').exists(),
+                existing_executable=(Path(build) / os.environ['GEN4_GAME']).exists(),
                 note='Existing outputs are retained. This run is not necessarily a fresh build.'), indent=2)+'\n')
             print('Single-run diagnostic: ' + str(self.trace), flush=True)
+
+    def finish(self, bootstrap):
+        if self.trace:
+            inventory_generate(self.trace, bootstrap, summarize=True)
+            print(f"Diagnostic report  {self.trace / 'summary.txt'}")
 
     def run(self, stage, command, env=None, timeout=None):
         start_ns=time.monotonic_ns();start=start_ns/1e9
@@ -650,6 +673,7 @@ class Runner:
             env = dict(os.environ if env is None else env)
             observer = Path(__file__).resolve().parent / 'build_trace'
             env.update(HEARTGOLD_RUN_TRACE=str(self.trace), HEARTGOLD_TRACE_PHASE=stage,
+                       GEN4_TIME_AVAILABLE=str(int(resource_counters_available())),
                        PYTHONDONTWRITEBYTECODE='1',
                        PYTHONPATH=str(observer) + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else ''))
             if stage == 'Native build':
@@ -675,8 +699,11 @@ class Runner:
         child = subprocess.Popen(actual, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  env=env, start_new_session=True)
         previous = {}
-        def stop(signum, frame):
-            os.killpg(child.pid, signum)
+        def stop(signum, frame=None):
+            try:
+                os.killpg(child.pid, signum)
+            except ProcessLookupError:
+                pass
         for signum in (signal.SIGINT, signal.SIGTERM):
             previous[signum] = signal.signal(signum, stop)
         pending = b''
@@ -686,14 +713,16 @@ class Runner:
             with log_path.open('wb') as log, selectors.DefaultSelector() as selector:
                 selector.register(child.stdout, selectors.EVENT_READ)
                 eof = False
-                while not eof:
+                # A process may close both output streams long before it exits.
+                while not eof or (deadline and child.poll() is None):
                     if deadline and time.monotonic() >= deadline:
-                        os.killpg(child.pid, signal.SIGTERM if not timed_out else signal.SIGKILL)
+                        stop(signal.SIGKILL if timed_out else signal.SIGTERM)
                         timed_out = True
                         deadline = time.monotonic() + 5
                     for key, _ in selector.select(timeout=0.15):
                         data = os.read(key.fileobj.fileno(), 65536)
                         if not data:
+                            selector.unregister(key.fileobj)
                             eof = True
                             break
                         log.write(data)
@@ -774,11 +803,11 @@ class Runner:
                     status = 124
         finally:
             if child.poll() is None:
-                os.killpg(child.pid, signal.SIGTERM)
+                stop(signal.SIGTERM)
                 try:
                     child.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
+                    stop(signal.SIGKILL)
                     child.wait()
             child.stdout.close()
             for signum, handler in previous.items():
@@ -807,7 +836,10 @@ class Runner:
             (self.trace/'stages.json').write_text(json.dumps(self.stages, indent=2)+'\n')
             if stage == 'Testing':
                 (self.trace / 'test-events.json').write_text(json.dumps(test_events, indent=2)+'\n')
-            if stage in ('Testing', 'Runtime diagnostic') or status:
+                report_file = Path(env.get('GEN4_OUTPUT_ROOT', self.logs.parent)) / 'logs/tests/tests.xml'
+                if report_file.is_file() and report_file.stat().st_mtime_ns >= wall_start_ns:
+                    shutil.copyfile(report_file, self.trace / 'tests.xml')
+            if status:
                 session_report(self.trace, self.stages)
         if stage == 'Native build' and env and env.get('HEARTGOLD_COMMAND_TRACE'):
             summary = report(env['HEARTGOLD_COMMAND_TRACE'], start, end)

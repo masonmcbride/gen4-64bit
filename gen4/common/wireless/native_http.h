@@ -24,11 +24,9 @@ int HG_HttpFetchStream(const char *url, const void *request, size_t requestSize,
                        void *context, HG_HttpResponse *response);
 
 void HG_HttpResponseFree(HG_HttpResponse *response);
-#ifdef _WIN32
 int HG_HttpIsLoopbackUrl(const char *url);
 int HG_HttpOpenLoopbackUrl(const char *url);
 int HG_CreateUuidString(char out[37]);
-#endif
 /* Strict original Nintendo NAS trust. unixTime makes validity regression
  * checks deterministic; production always supplies the current clock. */
 int HG_HttpValidateNintendoCertificate(const void *der, size_t size, const char *hostname, double unixTime);

@@ -16,8 +16,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct HG_OverlayImage HG_OverlayImage;
-
 typedef struct HG_OverlayRange {
     uintptr_t start;
     size_t size;
@@ -64,22 +62,40 @@ static void free_ranges(HG_OverlayRange *range)
     }
 }
 
-static int add_range(HG_OverlayRange **head, uintptr_t start, size_t size, int snapshot)
+static int add_range(HG_OverlayRange **head, uintptr_t start, size_t size, const void *initial)
 {
     if (!size) return 1;
     if (size > UINTPTR_MAX - start) { errno = EOVERFLOW; return 0; }
     HG_OverlayRange *range = calloc(1, sizeof(*range));
     if (!range) return 0;
-    if (snapshot) {
+    if (initial) {
         range->initial = malloc(size);
         if (!range->initial) { free(range); return 0; }
-        memcpy(range->initial, (const void *)start, size);
+        memcpy(range->initial, initial, size);
     }
     range->start = start;
     range->size = size;
     range->next = *head;
     *head = range;
     return 1;
+}
+
+static HG_OverlayImage *publish(HG_OverlayImage *image)
+{
+    image->next = images;
+    images = image;
+    return image;
+}
+
+static HG_OverlayImage *discard(HG_OverlayImage *image)
+{
+    int error = errno;
+    free_ranges(image->data);
+    free_ranges(image->segments);
+    free(image->entries);
+    free(image);
+    errno = error;
+    return NULL;
 }
 
 HG_OverlayImage *HG_RegisterResidentOverlay(
@@ -117,23 +133,11 @@ HG_OverlayImage *HG_RegisterResidentOverlay(
             if (overlaps(address, data[i].size, r->start, r->size)) {
                 errno = EINVAL; goto fail;
             }
-        if (!add_range(&image->data, address, data[i].size, 0)) goto fail;
-        image->data->initial = malloc(data[i].size);
-        if (!image->data->initial) goto fail;
-        memcpy(image->data->initial, data[i].initial, data[i].size);
+        if (!add_range(&image->data, address, data[i].size, data[i].initial)) goto fail;
     }
-    image->next = images;
-    images = image;
-    return image;
+    return publish(image);
 fail:
-    {
-        int error = errno;
-        free_ranges(image->data);
-        free(image->entries);
-        free(image);
-        errno = error;
-        return NULL;
-    }
+    return discard(image);
 }
 
 int HG_OverlayAcceptsArena(const HG_OverlayImage *image, const void *arena)
@@ -141,20 +145,106 @@ int HG_OverlayAcceptsArena(const HG_OverlayImage *image, const void *arena)
     return image && (!image->arena || image->arena == arena);
 }
 
-#if defined(_WIN32)
-#include "windows/overlay_inspect.inc"
-#else
-HG_OverlayImage *HG_InspectOverlayImage(const void *anchor)
+static int claim_header(HG_OverlayImage *image, const void *header)
 {
+    for (HG_OverlayImage *p = images; p; p = p->next)
+        if (p->header == header) { errno = EEXIST; return 0; }
+    image->header = header;
+    return 1;
+}
+
+static int set_initializers(HG_OverlayImage *image, uintptr_t address, size_t size)
+{
+    if (image->initializers || size % sizeof(*image->initializers) ||
+        address % _Alignof(void (*)(void))) { errno = ENOEXEC; return 0; }
+    image->initializers = (void (**)(void))address;
+    image->initializer_count = size / sizeof(*image->initializers);
+    return 1;
+}
+
+static int remember_storage(HG_OverlayImage *image, uintptr_t address, size_t size, unsigned writable)
+{
+    if (!writable) { errno = ENOTSUP; return 0; }
+    return add_range(&image->data, address, size, (const void *)address);
+}
+
+static int inspect_mapping(HG_OverlayImage *image, const void *anchor)
+{
+#if defined(_WIN32)
+    HMODULE module;
+    if (!anchor || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)anchor, &module)) {
+        errno = ENOENT; return 0;
+    }
+    const unsigned char *base = (const unsigned char *)module;
+    const IMAGE_DOS_HEADER *dos = (const void *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0) {
+        errno = ENOEXEC; return 0;
+    }
+    const IMAGE_NT_HEADERS64 *header = (const void *)(base + dos->e_lfanew);
+    if (header->Signature != IMAGE_NT_SIGNATURE ||
+        header->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        !(header->FileHeader.Characteristics & IMAGE_FILE_DLL)) {
+        errno = ENOTSUP; return 0;
+    }
+    if (!claim_header(image, header)) return 0;
+    if (header->OptionalHeader.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_TLS &&
+        header->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size) {
+        errno = ENOTSUP; return 0;
+    }
+    /* PE linkers can merge .CRT into .rdata. Section names alone cannot prove
+     * absence of automatic initialization. Windows overlay links must export
+     * the sorted CRT range; normal CRT-managed DLLs are not resettable images. */
+    const void *const *crt_begin = (const void *)GetProcAddress(module,"HG_OverlayCRTBegin");
+    const void *const *crt_end = (const void *)GetProcAddress(module,"HG_OverlayCRTEnd");
+    uintptr_t low=(uintptr_t)base,high=low+header->OptionalHeader.SizeOfImage;
+    if (!crt_begin || !crt_end || (uintptr_t)crt_begin<low ||
+        (uintptr_t)crt_end<(uintptr_t)crt_begin || (uintptr_t)crt_end>high-sizeof(void *) ||
+        ((uintptr_t)crt_end-(uintptr_t)crt_begin)%sizeof(void *)) {
+        errno=ENOTSUP;return 0;
+    }
+    for (const void *const *p=crt_begin;p<=crt_end;++p)
+        if (*p) { errno=ENOTSUP;return 0; }
+    /* The build validates the remaining MinGW relocation bookkeeping
+     * against the link map before putting an image in the game launcher. */
+    const uint32_t *link_abi = (const void *)GetProcAddress(module, "HG_OverlayLinkABI");
+    int has_relocation_bookkeeping = (uintptr_t)link_abi >= low &&
+        (uintptr_t)link_abi <= high - sizeof(*link_abi) && *link_abi == NTR_PE_OVERLAY_LINK_ABI;
+    const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(header);
+    for (unsigned i = 0; i < header->FileHeader.NumberOfSections; ++i, ++section) {
+        size_t size = section->Misc.VirtualSize;
+        if (!size) continue;
+        if (section->VirtualAddress > header->OptionalHeader.SizeOfImage ||
+            size > header->OptionalHeader.SizeOfImage - section->VirtualAddress) {
+            errno = ENOEXEC; return 0;
+        }
+        uintptr_t address = (uintptr_t)base + section->VirtualAddress;
+        if (!add_range(&image->segments, address, size, NULL)) return 0;
+        if (!memcmp(section->Name, ".CRT", 4) ||
+            !memcmp(section->Name, ".ctors", 6) ||
+            !memcmp(section->Name, ".tls", 4)) {
+            errno = ENOTSUP; return 0;
+        }
+        if (!memcmp(section->Name, ".ntrinit", 8)) {
+            if (!set_initializers(image, address, size)) return 0;
+        } else if (!memcmp(section->Name, ".ntrdata", 8) ||
+                   !memcmp(section->Name, ".ntrbss", 8)) {
+            if (!remember_storage(image, address, size, section->Characteristics & IMAGE_SCN_MEM_WRITE)) return 0;
+        } else if ((section->Characteristics & IMAGE_SCN_MEM_WRITE) &&
+                   memcmp(section->Name, ".idata", 6) &&
+                   !(has_relocation_bookkeeping && !memcmp(section->Name, ".data", 6))) {
+            errno = ENOTSUP; return 0;
+        }
+    }
+#else
     Dl_info info;
-    if (!anchor || !dladdr(anchor, &info)) { errno = ENOENT; return NULL; }
+    if (!anchor || !dladdr(anchor, &info)) { errno = ENOENT; return 0; }
     const struct mach_header_64 *header = info.dli_fbase;
     if (header->magic != MH_MAGIC_64 || header->filetype != MH_DYLIB) {
         errno = ENOTSUP;
-        return NULL;
+        return 0;
     }
-    for (HG_OverlayImage *existing = images; existing; existing = existing->next)
-        if (existing->header == header) { errno = EEXIST; return NULL; }
+    if (!claim_header(image, header)) return 0;
     /* Only inspect an image already validated and mapped by dyld. */
     uintptr_t preferred = 0;
     int found_text = 0;
@@ -169,17 +259,14 @@ HG_OverlayImage *HG_InspectOverlayImage(const void *anchor)
         }
         command = (const void *)((const char *)command + command->cmdsize);
     }
-    if (!found_text) { errno = ENOEXEC; return NULL; }
+    if (!found_text) { errno = ENOEXEC; return 0; }
     uintptr_t slide = (uintptr_t)header - preferred;
-    HG_OverlayImage *image = calloc(1, sizeof(*image));
-    if (!image) return NULL;
-    image->header = header;
     command = (const void *)(header + 1);
     for (uint32_t i = 0; i < header->ncmds; ++i) {
         if (command->cmd == LC_SEGMENT_64) {
             const struct segment_command_64 *segment = (const void *)command;
-            if (!add_range(&image->segments, slide + segment->vmaddr, segment->vmsize, 0))
-                goto fail;
+            if (!add_range(&image->segments, slide + segment->vmaddr, segment->vmsize, NULL))
+                return 0;
             const struct section_64 *section = (const void *)(segment + 1);
             for (uint32_t j = 0; j < segment->nsects; ++j, ++section) {
                 uint32_t type = section->flags & SECTION_TYPE;
@@ -189,50 +276,40 @@ HG_OverlayImage *HG_InspectOverlayImage(const void *anchor)
                     type == S_INIT_FUNC_OFFSETS ||
                     (type >= S_THREAD_LOCAL_REGULAR && type <= S_THREAD_LOCAL_INIT_FUNCTION_POINTERS)) {
                     errno = ENOTSUP;
-                    goto fail;
+                    return 0;
                 }
                 uintptr_t address = slide + section->addr;
                 if (!strncmp(section->sectname, "__ntr_sinit", 16)) {
-                    if (image->initializers || section->size % sizeof(void (*)(void))) {
-                        errno = ENOEXEC;
-                        goto fail;
-                    }
-                    image->initializers = (void (**)(void))address;
-                    image->initializer_count = section->size / sizeof(void (*)(void));
+                    if (!set_initializers(image, address, section->size)) return 0;
                 } else if (!strncmp(section->sectname, "__data", 16) ||
                            !strncmp(section->sectname, "__bss", 16) ||
                            !strncmp(section->sectname, "__common", 16)) {
                     /* GOT, dyld bindings and immutable relocated constants are
                      * deliberately outside the original mutable game state. */
-                    if (!(segment->initprot & 2)) { errno = ENOTSUP; goto fail; }
-                    if (!add_range(&image->data, address, section->size, 1)) goto fail;
+                    if (!remember_storage(image, address, section->size, segment->initprot & 2)) return 0;
                 } else if (!strncmp(segment->segname, "__DATA", 6) &&
                            (type == S_REGULAR || type == S_ZEROFILL) &&
                            strncmp(section->sectname, "__const", 16) &&
                            strncmp(section->sectname, "__dyld", 16)) {
                     /* Unknown writable state cannot be omitted from reset. */
                     errno = ENOTSUP;
-                    goto fail;
+                    return 0;
                 }
             }
         }
         command = (const void *)((const char *)command + command->cmdsize);
     }
-    image->next = images;
-    images = image;
-    return image;
-fail:
-    {
-        int error = errno;
-        free_ranges(image->data);
-        free_ranges(image->segments);
-        free(image);
-        errno = error;
-        return NULL;
-    }
+#endif
+    return 1;
 }
 
-#endif
+HG_OverlayImage *HG_InspectOverlayImage(const void *anchor)
+{
+    HG_OverlayImage *image = calloc(1, sizeof(*image));
+    if (!image) return NULL;
+    if (!inspect_mapping(image, anchor)) return discard(image);
+    return publish(image);
+}
 
 int HG_LoadOverlayImage(HG_OverlayImage *image)
 {
@@ -324,11 +401,8 @@ int HG_ReleaseOverlayImage(HG_OverlayImage *image)
     while (*entry && *entry != image) entry = &(*entry)->next;
     if (!*entry) { errno = EINVAL; return 0; }
     *entry = image->next;
-    free_ranges(image->data);
-    free_ranges(image->segments);
-    free(image->entries);
-    if(image->storage_release)image->storage_release(image->storage_context);
-    free(image);
+    if (image->storage_release) image->storage_release(image->storage_context);
+    discard(image);
     return 1;
 }
 

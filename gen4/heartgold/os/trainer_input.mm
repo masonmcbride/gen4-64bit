@@ -1,11 +1,39 @@
 #import <Foundation/Foundation.h>
 #include "trainer_input.h"
+#include "unicode_text.h"
+#include "desktop.h"
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <array>
 #include <vector>
 #include <string>
 #include <cstdio>
+
+static bool nameCommand(uint16_t key)
+{
+    if (!HG_NameActive()) return false;
+    switch (key) {
+    case 32: HG_NameEdit(); return true;
+    case 9: HG_NamePaste(); return true;
+    default: return false;
+    }
+}
+
+// Desktop-only test executables don't link the game engine.
+extern "C" __attribute__((weak)) uint16_t HG_EVInput(uint16_t buttons, int)
+{
+    return buttons;
+}
+static uint16_t filterInput(uint16_t buttons, bool touch)
+{
+    if (HG_TrainerPhase()) {
+        if (touch) HG_TrainerSetMode(0);
+        return HG_TrainerPollInput(buttons);
+    }
+    return HG_EVInput(buttons, touch);
+}
+
+const HG_DesktopInput gameInput = {nameCommand, filterInput};
 
 namespace {
 struct Tile { uint32_t map,x,z; bool operator==(const Tile &b)const{return map==b.map&&x==b.x&&z==b.z;} };

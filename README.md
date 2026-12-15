@@ -37,6 +37,80 @@ Put local HeartGold Mystery Gift broadcasts in `profile/heartgold/distributions/
 rendering by default. `HEARTGOLD_LIGHTING=raytraced` enables optional lighting
 on supported hardware. [Environment settings](#environment-settings)
 
+### HeartGold EV training on macOS
+
+After building HeartGold, run this from the repo root with Python 3.10 or later.
+
+```sh
+python3 gen4/training/train.py --macho-brace --fly --move 2
+```
+
+Continue your save, give Raikou the Macho Brace, put it first, and keep a
+Pokémon that knows Fly in the party. This example uses Aura Sphere in move
+slot 2. Omit `--move 2` for automatic move selection. Stand on foot and
+release the controls to begin. A button press or touchscreen tap stops the
+routine. **Save in game yourself** to keep the results. The trainer never
+saves, equips items or changes party order. A normal `./run_cmd heartgold`
+launch leaves it off.
+
+`--macho-brace` waits for the lead to hold the item. `--fly` checks the Storm
+Badge, party moves, current field restrictions and unlocked destinations in
+the same region. It invokes the game's Fly task with the normal cut-in,
+skipping the party and map menus. Walking, battles and healing use controller
+inputs. Omit both flags to train on foot with whatever item the lead holds.
+
+The default goal is **252 Special Attack, 252 Speed, 4 Special Defense**.
+Targets are final values. Other stats stay at their starting values. The
+routine checks the actual wild species, current EVs, Pokérus, Macho Brace,
+and Power items before choosing Fight or Run. It refuses gains that would
+exceed any target or the 510 total. Remove a Power item or Macho Brace if
+the remaining EVs need a smaller gain. Check your party for Exp. Share
+holders if you don't want them to receive EVs too.
+
+The planner estimates time per useful EV from land encounter rates, species
+weights, the remaining spread, travel and healing. For example, from Olivine
+with Ecruteak unlocked, a daytime run can Fly to Ecruteak, walk through
+Mt. Mortar, and train just north of Mahogany on Route 43. With a Macho Brace
+and no Pokérus, Flaaffy and Girafarig give 4 Special Attack each, Mareep
+gives 2, and Pidgeotto gives 4 Speed. At night Venonat gives 2 Special
+Defense. The routine can switch to Routes 38 or 39 for Speed and finish
+Special Defense with Drowzee on Route 34 near Goldenrod. Actual choices
+depend on time of day, current EVs and available paths.
+
+```sh
+# Train a different lead. Available stats are hp, atk, def, speed, spatk, spdef.
+python3 gen4/training/train.py --species STARYU --target speed=252 --max-level 18
+# Inspect a daytime route from Olivine without opening the game.
+python3 gen4/training/train.py --start 77 279 255 --time day --macho-brace \
+  --fly --visited OLIVINE ECRUTEAK GOLDENROD --script build/olivine.json
+```
+
+The offline preview assumes zero EVs, no item or Pokérus, and opponents
+up to level 25. Supply `--current speed=252`, `--item ID`, `--pokerus`,
+`--max-level N` or `--time morn|day|nite` to model another state. Preview
+uses only the towns listed in `--visited` and assumes trainers are unbeaten.
+The JSON lists actions keyed by map ID, X and Z for the approach, patrol,
+healing trip and return. Fly actions include their landing coordinates.
+Live runs read the save's trainer flags, avoid projected sight lines of
+unbeaten trainers, and replan when new towns unlock or EV needs change.
+
+The trainer prefers accurate damaging moves and opponents at least five
+levels below the lead by default. It heads for a nurse below 75% HP, on a
+status condition, or when usable moves are low on PP. It runs from encounters
+on the way. Keep an eye on the game. A failed escape, an ability, or an
+opponent's own move can still affect the outcome. Unexpected battle types,
+move-learning prompts, an unreachable goal or a prolonged stall return
+control to you. Restart the trainer after handling the interruption.
+
+[HeartGold data and controls](gen4/training/heartgold.py) read the local
+source checkout. The first run caches the walking graph under `build/training/`.
+Use `--index` to rebuild it. The graph covers ordinary land movement and
+supported entrances, exits and stairs that lead to a Pokémon Center. It
+cannot predict every story lock, NPC, terrain height or script, or use
+field moves such as Surf. [Route search and the training loop](gen4/training/routine.py)
+can be reused with another game's map data, battle rules and input adapter.
+Only HeartGold has a live adapter today.
+
 ## Windows x86-64
 
 Build once from x86-64 WSL with Windows executable interop enabled.
@@ -59,6 +133,21 @@ Run `./build.sh --game platinum` to build one title. Use
 Use Z/X for A/B, Enter for Start, and the arrow keys for the D-pad.
 Set `GEN4_RUNTIME_DIR` or the per-game `CARTRIDGE`, `SAVE`, and `FIRMWARE`
 variables with a `HEARTGOLD_` or `PLATINUM_` prefix.
+
+### Local Wi-Fi services
+
+Run `./run_cmd platinum --wfc-server` in one terminal. In a second terminal,
+run `PLATINUM_WFC_BACKEND=local ./run_cmd platinum`. For HeartGold, use
+`./run_cmd heartgold --wfc-server` and `HEARTGOLD_WFC_BACKEND=local ./run_cmd heartgold`.
+The server listens on loopback and stores Plaza data under
+`profile/<game>/plaza-stats/`. Stop it with Ctrl+C before changing titles.
+Use `--enroll-existing` on the server to accept an existing local identity
+on its first login. The server supports a subset of Nintendo WFC services.
+HeartGold's `--plaza` mode also starts CaseSignal.
+
+Run `./run_cmd platinum --wfc-server --self-test` or
+`./run_cmd heartgold --wfc-server --self-test` to exercise local services
+with temporary data.
 
 ## Saves and firmware
 
@@ -99,6 +188,19 @@ and game checks, including Vulkan rendering. Each suite writes a JUnit XML
 file under `logs/`. To run cross-built programs under Wine, set
 `GEN4_WINDOWS_WINE` to the Wine executable and `WINEPREFIX` to a prefix
 whose Z drive points to `/`. The results record the runtime used.
+
+On macOS, run `cmake --build build/macos-arm64/platinum/release/obj --target platinum_link_report`
+to inspect static archive selection in `obj/logs/link-report/`. Substitute
+`heartgold` in both places for HeartGold. The report models static inputs
+only. The post-build check verifies imports in the linked game and overlays.
+
+The corresponding targets `heartgold_image_report` and `platinum_image_report`
+compare the native build with each game's original image inventory. Inspect
+`obj/native-graph/report/report.md` for membership gaps and `graph.json` for
+object paths, symbol providers, and binding failures. The executable exports
+a selected API. The field `missing_required_exports` checks this list, while
+`missing_exports` includes private object definitions. A missing direct
+object match can indicate code compiled through a different representation.
 
 For a deeper Platinum check, compare native string routines with the original
 ARM9 code after a release build. This optional test needs Unicorn and
@@ -142,20 +244,33 @@ and commits descended from the locked revision.
 
 Each game builds from its own `CMakeLists.txt`. Each port keeps cartridge
 inputs and generators in `assets/`, image assembly and linking in `overlays/`,
-and connection code in `wireless/`. HeartGold also has its own compiler,
-Guest32 runtime, audio, graphics and OS integration.
+and connection code in `wireless/`. HeartGold's compiler directory holds its
+image membership, layout proofs, source adaptations and provider selection.
 
-Under [gen4/common](gen4/common), `compiler/` contains the source generators
-and assembly reader. `overlays/` owns linking, loading and validation.
+Under [gen4/common](gen4/common), `compiler/` owns the Clang frontend,
+incremental compilation, SDK source adaptation, ARM7 wireless compilation,
+assembly reader and Guest32 linker. `overlays/` owns native image linking,
+loading and validation.
 `cartridge/`, `graphics/`, `audio/`, `wireless/`, `firmware/` and `runtime/`
 contain the implementations used by both games. Platform-specific files
 live under the subsystem that uses them.
 
-Both games use the Guest32 compiler
-and lowering rules in [gen4/common/guest32](gen4/common/guest32) to connect
-32-bit DS addresses to native code. Each port owns its image layout and
-source adaptations. The target checks inspect Ninja's build graph for
+Both games use [gen4/common/guest32](gen4/common/guest32) for LLVM lowering,
+DS address translation, native bridges and ARM64 context switching. The
+ARM7 bus in `common/runtime/` routes memory and register accesses to the
+timers, interrupt controller and Wi-Fi device. The virtual radio and Wi-Fi
+device live in `common/wireless/`. Each game supplies its original wireless
+sources and ABI evidence. The target checks inspect Ninja's build graph for
 references to the other port.
+
+On macOS, each executable loads its overlays through `bin/native-overlays`,
+a relative link to `obj/native-overlays`. Each overlay looks for its peers in
+the same directory. Keep `bin/` and `obj/` together when moving a build.
+
+On Windows, CMake builds the host libraries first, then builds the SDK
+against them. Each stage exports its targets to the next stage in that
+game's build directory. The game links the same libraries used by the
+host and SDK tests. Run `./build.sh` to update the stages in dependency order.
 
 Platinum still needs the pinned original `upstream/pokeheartgold` checkout.
 It supplies matching SDK and Wi-Fi sources, assembly data and the fixed-point
@@ -195,15 +310,31 @@ offsets, native pointer widths, overlay ownership and initialization order.
 The linker audits bindings before installation. Windows stage results are
 local to `build/matrix.json`.
 
+HeartGold generates the script and event constants under `asset-plans/`
+from the pinned headers using the ARMv5TE target. The build checks the
+catalogue digest before compiling the archives. To review changes after
+an upstream update, run the `catalogue` task in
+`gen4/heartgold/assets/asset_manifest.py` with a separate output path.
+
 ## Environment settings
 
 Use `./run_cmd platinum --debug` on macOS to start LLDB. Set
-`CTEST_PARALLEL_LEVEL` to control test concurrency. `HEARTGOLD_TRACE_BUILD=1`
-records build diagnostics. `HEARTGOLD_AUDIO_RENDERER=original` selects
-the original mixer at build time. The default is `enhanced`.
+`CTEST_PARALLEL_LEVEL` to control test concurrency. `GEN4_TRACE_BUILD=1`
+records build diagnostics for either game on macOS. The existing
+`HEARTGOLD_TRACE_BUILD=1` setting still works. Both games support audio capture.
+Use `HEARTGOLD_AUDIO_RENDERER` or `PLATINUM_AUDIO_RENDERER` at build time to select
+`original` or `enhanced` channel timing. `./build.sh` defaults to `enhanced` for
+HeartGold on macOS and `original` for the other builds.
 `GEN4_WINDOWS_TOOLCHAIN` and `GEN4_LLVM_ROOT` select existing WSL tools.
 
-### HeartGold graphics and diagnostics
+### Graphics and diagnostics
+
+Both games use Metal by default on macOS. To use the optional Tinygrad backend,
+run `./run_cmd --setup-tinygrad` once, then `./run_cmd heartgold --tinygrad` or
+`./run_cmd platinum --tinygrad`. The backend and its Python environment stay in
+`build/tinygrad/`.
+The `--tinygrad` option uses scale 16 unless you set `HEARTGOLD_RENDER_SCALE`.
+Both games read the graphics settings with the `HEARTGOLD_` prefix.
 
 | Variable | Values / default | Effect |
 | --- | --- | --- |

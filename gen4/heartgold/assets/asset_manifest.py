@@ -5,13 +5,35 @@ Unknown expressions, changed recipes, and missing original inputs are errors.
 """
 import argparse
 import glob
+import gzip
+import subprocess
+import sys
+import tempfile
 import hashlib
 import json
 from pathlib import Path
 import re
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'common/compiler'))
+from source_rules import path_parser, arm_section, cmake_quote, file_sha256, dispatch, write_if_changed
+
 # Manifest selection, not resource indices. Full hashes guard recipe semantics.
+# Direct graphics jobs pass the PNG conversion options through to nitrogfx
+# when it writes the compressed file. No intermediate file enters the archive.
+DIRECT_GRAPHICS = {
+    'data/sbox_gra': 'sbox',
+    'graphic/camera_viewfinder': 'camera',
+    'fielddata/graphic/preview_graphic/preview_graphic': 'preview',
+}
 ARCHIVES = {
+    'data/sbox_gra': ('files/data/sbox_gra.mk', 'SBOX_GRA_FILES',
+        '3a8aca9e2ee3c6be49dcd7e8662793b0665a7303bea6aeb03cd5c6aeb4940330', '2047bf4a5308fd47737af75b92c99d435061fb65f293ac317df7b2492f2237e8'),
+    'graphic/camera_viewfinder': ('files/graphic/camera_viewfinder.mk', 'CAMERA_VIEWFINDER_SRCS',
+        'cc768146ecfbbacc1ef64cebf5021ed694b1b02b781aa90d69ae1188e91f04e3', '6615675768c0f2c8628ee8b96da7e5eca0be74b9153fa26d6369f257aefcd07e'),
+    'fielddata/graphic/preview_graphic/preview_graphic': ('files/fielddata/graphic/preview_graphic/preview_graphic.mk', 'target:PREVIEW_GRAPHIC_NARC',
+        '92e2237efeac5ca61688a72c906e5f7f16ad6855618632a64a381ee9e42b5759', 'e2ff0d0f30a84b690659d250d303b09a2ae192d0d921cc1e1ad087498e4748e8'),
+    'demo/opening/gs_opening': ('files/demo/opening/gs_opening.mk', 'GSOPENING_FILES', 'e9a920f56a8781b840992c91ebccbaf62ed44749e1cb675c98e205b69cb0cbf8', 'cfa8aec20da44104fd2f36c8153bf1beb8bf70237d7b4678e2afbaf8773c13a7'),
+    'demo/title/titledemo': ('files/demo/title/titledemo.mk', 'TITLEDEMO_DEPS', 'e45a7b15800d62c8c343fe6f6ab6fc951aecc2c8783dbbc852c697f31e09d40b', '14e61266fc1c49a1015f936673ac7b5bb8b4795b95077fbe285722f3d715a6e8'),
     'application/zukanlist/zkn_data/zukan_hw_data': ('files/application/zukanlist/zkn_data/zukan_hw_data.mk', 'target:ZUKAN_HW_DATA_NARC', '9c7f57841c44252de3f59e07b10ff8c05f9128b6a4ee54785271e2a58d6064dc', '41caec0725bd667b851c2cf6ee6d31cbbde7bfbea3e8b77f2944a24373471c45'),
     'application/annon/puzzle_gra': ('files/application/annon/puzzle_gra.mk', 'ALPH_PUZZLE_FILES', 'bb08490bf4c5d8a0db7702ae875779faa738ea472c0c31d440e0a622f0257ba8', '349d047bf727d2f538329ef02c2e1c3c9f0ad2e2eb49e6f141ee208f6cef8e3c'),
     'application/choose_starter/choose_starter_main_res': ('files/application/choose_starter/choose_starter.mk', 'target:CHOOSE_STARTER_MAIN_NARC', 'ebecf593025a69a099744c87c546f3cd4b2e4a427f48751c8ad8416f0c65d740', '162129ead6313ec877eb26b4a3c18b561172559e9d5428468c49f9cc2a0872a9'),
@@ -33,8 +55,8 @@ RULES_SHA256 = 'bf4168ecf7ee62072347b82a1a74bdfa66e28ad0ddcfc1061ca060be8502e0f8
 
 
 class Manifest:
-    def __init__(self, root, text, *, resolve_root=Path.resolve):
-        self.root = resolve_root(root)
+    def __init__(self, root, text):
+        self.root = root.resolve()
         self.text = text.replace('\\\n', ' ')
         self.variables = {'WORK_DIR': '.', 'shortname': 'gold'}
         for name, op, value in re.findall(r'^(\w+)\s*(:=|\+=)\s*([^\n]*)', self.text, re.M):
@@ -110,18 +132,18 @@ def checked(path, digest):
     return text
 
 
-def plan(root, relative, *, resolve_root=Path.resolve):
+def plan(root, relative):
     manifest_path, selector, digest, members_digest = ARCHIVES[relative]
     text = checked(root / manifest_path, digest)
     rules = checked(root / 'graphics_files_rules.mk', RULES_SHA256)
-    manifest = Manifest(root, text,resolve_root=resolve_root)
+    manifest = Manifest(root, text)
     members = manifest.members(selector)
     aliases = {}
     # Original versioned archives may publish a selected binary under a neutral
     # member name. Stage a copy instead of creating the original in-tree symlink.
     for original, directory, neutral in re.findall(r'ln -sf (\S+) \$\((\w+)\)/(\S+)', text):
         original = manifest.expand(original)
-        if resolve_root(root / manifest.expand('$(' + directory + ')')) != root / 'files' / relative:
+        if (root / manifest.expand('$(' + directory + ')')).resolve() != root / 'files' / relative:
             raise ValueError('Versioned member uses an unexpected source directory')
         if original not in members:
             raise ValueError('Versioned member absent from prerequisites: ' + original)
@@ -132,6 +154,10 @@ def plan(root, relative, *, resolve_root=Path.resolve):
     if hashlib.sha256("\n".join(members).encode()).hexdigest() != members_digest:
         raise ValueError("Original archive member inventory changed: " + relative)
     source = root / 'files' / relative
+    if relative in DIRECT_GRAPHICS:
+        order = (source / '.narcorder').read_text().splitlines()
+        if sorted(order) != sorted(members) or not (source / '.narcignore').is_file():
+            raise ValueError('Incomplete original graphics archive metadata: ' + relative)
     steps = {}
     flag_groups = {}
 
@@ -148,6 +174,8 @@ def plan(root, relative, *, resolve_root=Path.resolve):
         found = flag_groups[variable].get(name, [])
         if len(found) > 1:
             raise ValueError('Ambiguous conversion flags: ' + name)
+        if not found and relative == 'demo/title/titledemo' and name.endswith('.NCGR'):
+            raise ValueError('Missing title bit depth: ' + name)
         return found[0] if found else (['-nopad'] if variable == 'LZ_FLAGS' else [])
 
     def resource(name):
@@ -158,8 +186,20 @@ def plan(root, relative, *, resolve_root=Path.resolve):
             step = {'name': name, 'kind': 'copy', 'input': str(original), 'flags': []}
         elif name.endswith('.lz'):
             raw = name[:-3]
-            resource(raw)
-            step = {'name': name, 'kind': 'gfx', 'input': raw, 'flags': flags(name, 'LZ_FLAGS'), 'generated': True}
+            if relative in DIRECT_GRAPHICS and raw.endswith('.NCGR'):
+                image = source / (raw.removesuffix('.NCGR') + '.png')
+                if not image.is_file():
+                    raise ValueError('Missing original graphics source: ' + str(image))
+                step = {'name': name, 'kind': 'gfx', 'input': str(image), 'flags': flags(raw, 'GFX_FLAGS')}
+            elif relative in DIRECT_GRAPHICS or relative == 'demo/opening/gs_opening':
+                # Compress directly from an original resource with padded LZ.
+                if not (source / raw).is_file():
+                    raise ValueError('Missing opening resource: ' + raw)
+                step = {'name': name, 'kind': 'gfx', 'input': str(source / raw), 'flags': []}
+            else:
+                resource(raw)
+                step = {'name': name, 'kind': 'gfx', 'input': raw,
+                        'flags': flags(name, 'LZ_FLAGS'), 'generated': True}
         elif name.endswith(('.NCGR', '.NCLR')):
             candidates = [source / (name.rsplit('.', 1)[0] + ext) for ext in ('.png', '.pal')]
             candidates = [p for p in candidates if p.is_file() and (p.suffix != '.pal' or name.endswith('.NCLR'))]
@@ -183,65 +223,211 @@ def plan(root, relative, *, resolve_root=Path.resolve):
     return result
 
 
+def cmake_recipes(plans, files):
+    """Emit only calls to the existing packer and conversion functions."""
+    def call(function, *args):
+        return function + '(' + ' '.join(map(cmake_quote, args)) + ')\n'
+
+    for item in plans:
+        relative = item['relative']
+        stage = files / relative
+        for step in item['steps']:
+            source = stage / step['input'] if step.get('generated') else step['input']
+            output = stage / step['name']
+            if step['kind'] == 'copy':
+                yield call('hg_asset_host_job', 'graphics', 'copy', source, output)
+            elif step['kind'] == 'gfx':
+                yield call('hg_asset_gfx', source, output, *step['flags'])
+            elif step['kind'] == 'json-asm':
+                yield call('hg_native_asset_record', source, output)
+            else:
+                raise ValueError('Unsupported resource: ' + step['kind'])
+        yield call('hg_manifest_archive', relative, item.get('archive_relative', relative),
+                   item['manifest'], DIRECT_GRAPHICS.get(relative, ''), *item['members'])
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', required=True, type=Path)
-    parser.add_argument('--cmake', type=Path)
-    args = parser.parse_args()
-    roots={}
-    def resolve_root(path):
-        if path not in roots:
-            resolved=path.resolve();roots[path]=resolved;roots[resolved]=resolved
-        return roots[path]
-    root=resolve_root(args.root)
-    plans = [plan(root, relative,resolve_root=resolve_root) for relative in ARCHIVES]
+    args = path_parser(__doc__, 'root', optional=('cmake',)).parse_args()
+    root = args.root.resolve()
+    plans = [plan(root, relative) for relative in ARCHIVES]
     if args.cmake:
-        # CMake parses each small step once, instead of reparsing every step's
-        # entire archive for each array lookup. JSON remains the audit format.
-        def quote(value):
-            delimiter = '='
-            while ']' + delimiter + ']' in value:
-                delimiter += '='
-            return '[' + delimiter + '[' + value + ']' + delimiter + ']'
-        lines = ['# Generated original asset plan; no conversion happens here.',
-                 'set(hg_archive_count '+str(len(plans))+')']
-        for a, item in enumerate(plans):
-            header = {k:v for k,v in item.items() if k not in ('steps','members')}
-            lines.append('set(hg_manifest_header_'+str(a)+' '+quote(json.dumps(header))+')')
-            lines.append('set(hg_manifest_step_count_'+str(a)+' '+str(len(item['steps']))+')')
-            lines.append('set(hg_manifest_members_'+str(a)+' '+
-                         ' '.join(quote(name) for name in item['members'])+')')
-            for i, step in enumerate(item['steps']):
-                lines.append('set(hg_manifest_step_'+str(a)+'_'+str(i)+' '+quote(json.dumps(step))+')')
-        text = '\n'.join(lines)+'\n'
-        args.cmake.parent.mkdir(parents=True, exist_ok=True)
-        if not args.cmake.exists() or args.cmake.read_text() != text:
-            args.cmake.write_text(text)
+        recipes = cmake_recipes(plans, args.cmake.parent / 'files')
+        write_if_changed(args.cmake, ''.join(recipes))
     print(json.dumps(plans))
 
-def cli_asset_manifest():
-    main()
+
+def plan_order(jobs):
+    owners={}
+    for index,job in enumerate(jobs):
+        for output in job['outputs']:
+            if output in owners:raise ValueError('Duplicate asset owner: '+output)
+            owners[output]=index
+    result=[];states={}
+    def visit(index):
+        state=states.get(index,0)
+        if state==1:raise ValueError('Cyclic declared asset plan')
+        if state==2:return
+        states[index]=1
+        for source in jobs[index]['inputs']:
+            if source in owners:visit(owners[source])
+        states[index]=2;result.append(jobs[index])
+    for index in range(len(jobs)):visit(index)
+    return result
 
 
+def plan_main():
+    parser = path_parser(__doc__, 'plan', optional=('tool', 'report'))
+    parser.add_argument('--prepare',action='store_true')
+    a=parser.parse_args();spec=json.loads(a.plan.read_text())
+    if spec['mode']!='data':spec['jobs']=plan_order(spec['jobs'])
+    prepared=a.plan.with_suffix('.ordered.json')
+    text=json.dumps(spec,separators=(',',':'))+'\n'
+    write_if_changed(prepared, text)
+    if not a.prepare:
+        subprocess.run([str(a.tool),str(prepared),str(a.report)],check=True)
+        result=json.loads(a.report.read_text())
+        print(f"Native assets: {result['jobs']} declared outputs, {result['seconds']:.3f}s")
+
+
+def plan_catalogue_generate(game, ntr, build, clang, out, *, expected=None, depfile=None):
+    """Derive script constants with the DS ABI and verify every original input."""
+    from compilation import dependency_paths, publish_dependencies
+    includes = script_includes(game, ntr, build / 'generated/files')
+    profiles, routes, fingerprints, header_scopes = {}, {}, {}, {}
+    inputs = set()
+    def identity(p):
+        p=p.resolve()
+        for tag,base in [('game',game),('ntr',ntr),('generated',build/'generated/files')]:
+            if p.is_relative_to(base):return tag+':'+p.relative_to(base).as_posix()
+        raise ValueError('Undeclared constant input: '+str(p))
+    def track(p):
+        key=identity(p)
+        if key.startswith('generated:'):raise ValueError('Generated contents cannot enter source constant catalogue')
+        inputs.add(p.resolve())
+        fingerprints[key] = file_sha256(p)
+        return key
+    def local_header(p):
+        key=track(p)
+        definitions={}
+        for line in p.read_text().splitlines():
+            m=re.fullmatch(r'\s*#define\s+(\w+)\s+(.+?)\s*',line)
+            if m:
+                definitions[m[1]]=m[2].split('//',1)[0].strip()
+        header_scopes[key]=definitions
+    def asm_headers(relative,seen=None):
+        seen=seen or set();p=game/relative
+        if p in seen:return []
+        seen.add(p);track(p);result=[]
+        for name in re.findall(r'^\s*(?:#include|\.include)\s+"([^"]+)"',p.read_text(),re.M):
+            target=include_path(name, p, includes)
+            if target.suffix=='.inc':result+=asm_headers(target.relative_to(game).as_posix(),seen)
+            else:result.append(target)
+        return result
+    selections = {
+        'field': ['fielddata/script/scr_seq'],
+        'battle': ['battledata/script/' + archive for archive in ('move_script', 'subscript', 'effect_script')],
+    }
+    for profile,archives in selections.items():
+        headers=asm_headers('asm/macros/script.inc' if profile=='field' else 'asm/macros/btlcmd.inc')
+        for archive in archives:
+            for source in sorted((game/'files'/archive).glob('*.s')):
+                bindings=[]
+                for name in re.findall(r'^\s*#include\s+"([^"]+)"',source.read_text(),re.M):
+                    target=include_path(name, source, includes);bindings.append(dict(name=name,path=identity(target)))
+                    if target.is_relative_to(game/'files'):
+                        local_header(target)
+                    elif not target.is_relative_to(build):headers.append(target)
+                if profile=='battle':bindings.append(dict(name='msg/msg_0197.h',path='generated:msgdata/msg/msg_0197.h'))
+                routes[source.relative_to(game).as_posix()]=dict(profile=profile,headers=bindings)
+        headers=list(dict.fromkeys(p for p in headers if not p.is_relative_to(build)))
+        with tempfile.TemporaryDirectory(dir=build,prefix='asset constants ') as tmp:
+            dep=Path(tmp)/'headers.d'
+            cmd=[str(clang),'--target=armv5te-none-eabi','-E','-dM','-x','assembler-with-cpp','-DPM_ASM','-DSDK_ASM',
+                 '-Werror=macro-redefined','-MD','-MF',str(dep),'-MT','constants']
+            if profile=='battle':cmd+=['-D__ASM_PM_']
+            for directory in includes:cmd+=['-I',str(directory)]
+            text=''.join('#include '+json.dumps(str(p))+'\n' for p in headers)
+            r=subprocess.run([*cmd,'-'],input=text,capture_output=True,text=True,check=True)
+            for name in dependency_paths(dep.read_text()):
+                if name!='-':track(Path(name))
+            constants={}
+            for line in r.stdout.splitlines():
+                match=re.fullmatch(r'#define (\w+)(\([^)]*\))?\s*(.*)',line)
+                if not match:raise ValueError('Unknown constant definition: '+line)
+                name,params,body=match.groups()
+                if name.startswith('__'):continue
+                constants[name]=dict(params=None if params is None else [p.strip() for p in params[1:-1].split(',') if p.strip()],body=body)
+            profiles[profile]=constants
+    # Event headers introduce only original map/script definitions, already
+    # represented by the field constant scope. Record their literal include routes.
+    for source in sorted((game/'files/fielddata/eventdata/zone_event').glob('*.json')):
+        data=json.loads(source.read_text());headers=[]
+        if 'header' in data:
+            target=include_path(data['header'], source, includes);headers.append(dict(name=data['header'],path=identity(target)))
+            local_header(target)
+        routes[source.relative_to(game).as_posix()]=dict(profile='field',headers=headers)
+    track(game/'files/fielddata/eventdata/zone_event.json.txt')
+    def enum_header(relative,enum):
+        path=game/relative;track(path)
+        text=re.sub(r'/\*.*?\*/|//[^\n]*','',path.read_text(),flags=re.S)
+        body=re.search(r'\benum\s+'+enum+r'\s*\{([^}]+)\}',text).group(1)
+        previous=None
+        for entry in body.split(','):
+            entry=entry.strip()
+            if not entry:continue
+            name,separator,value=entry.partition('=');name=name.strip()
+            if not re.fullmatch(r'\w+',name):raise ValueError('Unsupported source enum member: '+entry)
+            value=value.strip() if separator else '0' if previous is None else previous+' + 1'
+            profiles['field'][name]=dict(params=None,body=value);previous=name
+    enum_header('include/filesystem_files_def.h','NarcId')
+    enum_header('include/catching_show.h','PalParkEncounterType')
+    for relative,pattern,kind,template in [
+        ('files/data/resdat','*.json','resdat','files/data/resdat.json.txt'),
+        ('files/data/mmodel/mmodel','*.json','mmodel','files/data/mmodel/mmodel.json.txt'),
+        ('files/arc','ppark.json','ppark','files/arc/ppark.json.txt')]:
+        track(game/template)
+        for source in sorted((game/relative).glob(pattern)):
+            routes[source.relative_to(game).as_posix()]=dict(profile='field',headers=[],format=kind)
+    track(game/'include/sprite_resource.h');track(game/'include/sprite_resource_header.h')
+    value=dict(version=1,provenance='Pinned source constants and include routes only; no compiled asset payloads.',
+               inputs=fingerprints,profiles=profiles,routes=routes,header_scopes=header_scopes)
+    payload = (json.dumps(value, indent=2, sort_keys=True) + '\n').encode()
+    digest = hashlib.sha256(payload).hexdigest()
+    if expected and digest != expected:
+        raise ValueError(f'Asset constants or include routes changed: expected {expected}, got {digest}')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix == '.gz':
+        out.write_bytes(gzip.compress(payload, mtime=0))
+    else:
+        write_if_changed(out, payload.decode())
+    if depfile:
+        inputs.update(game / relative for relative in routes)
+        publish_dependencies(depfile, out, inputs)
+    print('Constant profiles:',{k:len(v) for k,v in profiles.items()},'routes:',len(routes),'source contracts:',len(fingerprints))
+
+def plan_cli_catalogue():
+    p = path_parser(__doc__, 'game', 'ntr', 'build', 'clang', 'output', optional=('depfile',))
+    p.add_argument('--sha256')
+    a = p.parse_args()
+    plan_catalogue_generate(a.game.resolve(), a.ntr.resolve(), a.build.resolve(), a.clang.resolve(),
+                            a.output.resolve(), expected=a.sha256, depfile=a.depfile)
 
 
 def build_asset_batch_main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--manifest', required=True, type=Path)
-    parser.add_argument('--depfile', required=True, type=Path)
-    args = parser.parse_args()
+    args = path_parser(__doc__, 'manifest', 'depfile').parse_args()
     plan = json.loads(args.manifest.read_text())
-    recipe = {'script': globals()['build_heartgold_script_main'], 'zone': globals()['build_zone_event_main']}[plan['kind']]
+    recipe = {'script': build_heartgold_script_main, 'zone': build_zone_event_main}[plan['kind']]
     # One Make job runs a bounded group sequentially, preserving -j parallelism
     # without creating another thread pool or an independent scheduler.
     args.depfile.unlink(missing_ok=True)
     deps = []
-    for source in plan['sources']:
+    binaries = plan.get('binaries') or [str(Path(plan['output']) / (Path(p).stem + '.bin'))
+                                        for p in plan['sources']]
+    for source, binary in zip(plan['sources'], binaries, strict=True):
         stem = Path(source).stem
         command = ['--source', source]
         if plan['kind'] == 'script':
-            command += ['--binary', str(Path(plan['output']) / (stem + '.bin')),
-                        '--work-dir', plan['work']]
+            command += ['--binary', binary, '--work-dir', plan['work']]
         else:
             command += ['--output-dir', plan['output']]
         recipe(command + plan['common'])
@@ -250,48 +436,20 @@ def build_asset_batch_main():
     # rule verbatim, including escaped paths and original assembler includes.
     args.depfile.write_text('\n'.join(dep.read_text() for dep in deps))
 
-def cli_build_asset_batch():
-    build_asset_batch_main()
+
+CPP_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"\s*$')
+ASM_INCLUDE = re.compile(r'^\s*\.include\s+"([^"]+)"\s*$')
 
 
-
-import subprocess
-
-build_heartgold_script_CPP_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"\s*$')
-build_heartgold_script_ASM_INCLUDE = re.compile(r'^\s*\.include\s+"([^"]+)"\s*$')
-
-
-def build_heartgold_script_run(cmd, **kwargs):
-    result = subprocess.run(
-        cmd, text=True, capture_output=True, **kwargs
-    )
+def run_tool(cmd, **kwargs):
+    result = subprocess.run(cmd, text=True, capture_output=True, **kwargs)
     if result.returncode:
-        raise RuntimeError(
-            f"Command failed: {' '.join(map(str, cmd))}\n"
-            f"{result.stdout}\n{result.stderr}"
-        )
+        command = ' '.join(map(str, cmd))
+        raise RuntimeError(f'Command failed: {command}\n{result.stdout}\n{result.stderr}')
     return result.stdout
 
 
-def build_heartgold_script_remove_comment(line):
-    quote = None
-    escaped = False
-    for pos, char in enumerate(line):
-        if escaped:
-            escaped = False
-        elif char == "\\" and quote:
-            escaped = True
-        elif char in ("'", '"'):
-            if quote == char:
-                quote = None
-            elif quote is None:
-                quote = char
-        elif char == ";" and quote is None:
-            return line[:pos] + "\n"
-    return line
-
-
-def build_heartgold_script_normalize_initializers(assembly):
+def normalize_initializers(assembly):
     """Remove only MWAS's redundant zero after expanding C constants."""
     pattern = re.compile(
         r"(?m)^([ \t]*InitScriptEntry_On(?:Resume|Transition)[ \t]+)([^\r\n]*)$"
@@ -310,58 +468,24 @@ def build_heartgold_script_normalize_initializers(assembly):
     return re.sub(r'(?m)^(\s*\.equ\s+\w+)\s+([^,\r\n]+)$', r'\1, \2', assembly)
 
 
-def build_heartgold_script_depfile_escape(path):
-    """Quote a literal filename for Make/CMake depfiles."""
-    return (str(path).replace("\\", "\\\\").replace("$", "$$")
-            .replace("#", "\\#").replace(" ", "\\ ").replace("\t", "\\\t"))
+def include_path(name, source, includes):
+    for directory in (source.parent, *includes):
+        path = directory / name
+        if path.is_file():
+            return path.resolve()
+    raise ValueError(f"{source.name}: missing include {name}")
 
 
-def build_heartgold_script_main(argv=None):
-    p = argparse.ArgumentParser()
-    for name in (
-        "source", "binary", "work-dir", "game", "libntr",
-        "generated-files", "clang", "objcopy", "readelf"
-    ):
-        p.add_argument("--" + name, required=True)
-    a = p.parse_args(argv)
+def script_includes(game, sdk, generated):
+    return [game, game / 'include', game / 'files', game / 'asm', game / 'asm/include',
+            game / 'lib/include', game / 'lib/NitroSDK/include', sdk / 'include',
+            generated, generated / 'msgdata']
 
-    source = Path(a.source).resolve()
-    game = Path(a.game).resolve()
-    libntr = Path(a.libntr).resolve()
-    binary = Path(a.binary).resolve()
-    work = Path(a.work_dir).resolve()
 
-    work.mkdir(parents=True, exist_ok=True)
-    binary.parent.mkdir(parents=True, exist_ok=True)
-
-    obj = work / f"{source.stem}.o"
-    dep = work / f"{source.stem}.d"
-
-    binary.unlink(missing_ok=True)
-    obj.unlink(missing_ok=True)
-
-    include_dirs = [
-        game,
-        game / "include",
-        game / "files",
-        game / "asm",
-        game / "asm/include",
-        game / "lib/include",
-        game / "lib/NitroSDK/include",
-        libntr / "include",
-        Path(a.generated_files),
-        Path(a.generated_files) / "msgdata",
-    ]
-
+def script_input(source, include_dirs):
+    from assembly import remove_comment
     headers = []
     expanded_files = set()
-
-    def resolve(name, parent):
-        for directory in (parent, *include_dirs):
-            candidate = directory / name
-            if candidate.is_file():
-                return candidate.resolve()
-        raise ValueError(f"{source.name}: missing include {name}")
 
     def expand(path, stack=()):
         path = path.resolve()
@@ -372,25 +496,18 @@ def build_heartgold_script_main(argv=None):
         result = []
 
         for original in path.read_text().splitlines(keepends=True):
-            line = build_heartgold_script_remove_comment(original)
+            line = remove_comment(original)
             stripped = line.strip()
 
             if stripped == ".option alignment off":
                 # MWAS-specific. Binary layout is checked after assembly.
                 continue
 
-            m = build_heartgold_script_ASM_INCLUDE.fullmatch(stripped)
-            if m:
-                result.append(expand(
-                    resolve(m.group(1), path.parent),
-                    (*stack, path),
-                ))
-                continue
-
-            m = build_heartgold_script_CPP_INCLUDE.fullmatch(stripped)
-            if m:
-                dependency = resolve(m.group(1), path.parent)
-                if dependency.suffix == ".inc":
+            asm = ASM_INCLUDE.fullmatch(stripped)
+            match = asm or CPP_INCLUDE.fullmatch(stripped)
+            if match:
+                dependency = include_path(match[1], path, include_dirs)
+                if asm or dependency.suffix == ".inc":
                     # Preserve assembly macros and preprocessor definitions.
                     result.append(expand(dependency, (*stack, path)))
                 elif dependency.suffix in (".h", ".naix"):
@@ -409,530 +526,195 @@ def build_heartgold_script_main(argv=None):
 
         return "".join(result)
 
-    assembly = expand(source)
+    return expand(source), headers, expanded_files
 
-    cpp = [
-        a.clang, "-E", "-P",
-        "-x", "assembler-with-cpp",
-        "-DPM_ASM", "-DSDK_ASM",
-        "-MMD", "-MF", str(dep),
-        "-MQ", str(binary),
-    ]
 
-    for directory in include_dirs:
-        cpp.extend(["-I", str(directory)])
+def zone_input(source, args, work):
+    assembly = work / f'{source.stem}.s'
+    run_tool([args.jsonproc, source, args.template, assembly])
+    lines, headers = [], []
+    for line in assembly.read_text().splitlines(keepends=True):
+        match = CPP_INCLUDE.fullmatch(line.strip())
+        if match:
+            headers.append(match[1])
+        elif line.lstrip().startswith('#include'):
+            raise ValueError(f'{source.name}: unsupported include directive')
+        else:
+            lines.append(line)
+    if not headers:
+        raise ValueError(f'{source.name}: no original header includes found')
+    return ''.join(lines), headers, {source, args.template}
 
-    for header in headers:
-        cpp.extend(["-imacros", str(header)])
 
-    preprocessed = build_heartgold_script_run(cpp + ["-"], input=assembly)
+def asset_arguments(*options, argv=None):
+    parser = argparse.ArgumentParser()
+    for key in ('source', 'game', *options):
+        parser.add_argument('--' + key, type=str if key in ('jsonproc', 'sha1') else Path, required=True)
+    for key in ('clang', 'objcopy', 'readelf'):
+        parser.add_argument('--' + key, required=True)
+    return parser.parse_args(argv)
 
-    preprocessed = build_heartgold_script_normalize_initializers(preprocessed)
 
-    build_heartgold_script_run([
-        a.clang, "--target=armv5te-none-eabi",
-        "-x", "assembler", "-c",
-        "-o", str(obj), "-"
-    ], input=preprocessed)
+def extract_data(args, obj, binary, *, script=False):
+    inspection = run_tool([args.readelf, '-r', '-SW', obj])
+    allowed = ('.data', '.rodata') if script else None
+    _, _, payload = arm_section(obj, inspection, allowed, 'PROGBITS')
+    run_tool([args.objcopy, '-O', 'binary', obj, binary])
+    if binary.read_bytes() != payload:
+        raise ValueError(f'{args.source.name}: extracted binary differs from its ARM data section')
+    return len(payload)
 
-    inspection = build_heartgold_script_run([a.readelf, "-r", "-SW", str(obj)])
-    if "There are no relocations in this file." not in inspection:
-        raise ValueError(
-            f"{source.name}: unresolved relocations:\n{inspection}"
-        )
 
-    sections = {}
-    for line in inspection.splitlines():
-        m = re.search(
-            r"\[\s*\d+\]\s+(\.\S+)\s+PROGBITS\s+"
-            r"\S+\s+\S+\s+([0-9a-fA-F]+)\s+",
-            line,
-        )
-        if m:
-            sections[m.group(1)] = int(m.group(2), 16)
-
-    if sections.get(".text", 0) != 0:
-        raise ValueError(f"{source.name}: unexpected executable code")
-
-    build_heartgold_script_run([a.objcopy, "-O", "binary", str(obj), str(binary)])
-
-    size = binary.stat().st_size
-    # Original field scripts use .rodata; original battle scripts use .data.
-    data_sections = {name: length for name, length in sections.items() if length}
-    if (len(data_sections) != 1 or not set(data_sections) <= {".rodata", ".data"}
-            or not size or size != sum(data_sections.values())):
+def assemble_member(args, work, binary, *, script):
+    source, game, sdk = (p.resolve() for p in (args.source, args.game, args.libntr))
+    work.mkdir(parents=True, exist_ok=True)
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    obj = work / f'{source.stem}.o'
+    dep = work / f'{source.stem}.d'
+    for path in (binary, obj, dep):
+        path.unlink(missing_ok=True)
+    if script:
+        includes = script_includes(game, sdk, args.generated_files)
+        text, headers, expanded = script_input(source, includes)
+    else:
+        includes = [sdk / 'include', game / 'lib/include', game / 'lib/NitroSDK/include',
+                    game / 'include', game / 'asm/include', game / 'files', game / 'asm']
+        text, headers, expanded = zone_input(source, args, work)
+    command = [args.clang, '-E', '-P', '-x', 'assembler-with-cpp', '-DPM_ASM', '-DSDK_ASM',
+               '-MMD', '-MF', dep, '-MQ', binary]
+    for flag, values in (('-I', includes), ('-imacros', headers)):
+        for item in values:
+            command.extend((flag, item))
+    try:
+        data = run_tool([*command, '-'], input=text)
+        if script:
+            data = normalize_initializers(data)
+        run_tool([args.clang, '--target=armv5te-none-eabi', '-x', 'assembler', '-c', '-o', obj, '-'], input=data)
+        size = extract_data(args, obj, binary, script=script)
+        if not script:
+            event = json.loads(source.read_text())
+            widths = {'bgs': 20, 'objects': 32, 'warps': 12, 'coords': 16}
+            expected = 16 + sum(width * len(event.get(name) or []) for name, width in widths.items())
+            if size != expected:
+                raise ValueError(f'{source.name}: expected {expected} event bytes, got {size}')
+        from compilation import dependency_rule
+        with dep.open('a') as stream:
+            for path in sorted(expanded):
+                stream.write('\n' + dependency_rule(binary, [path]))
+    except Exception:
         binary.unlink(missing_ok=True)
-        raise ValueError(
-            f"{source.name}: binary size {size} differs from "
-            f"original script data sections {data_sections}"
-        )
-
-    # Track original assembler includes in addition to the C header depfile.
-    with dep.open("a") as f:
-        for dependency in sorted(expanded_files):
-            f.write(f"\n{build_heartgold_script_depfile_escape(binary)}: {build_heartgold_script_depfile_escape(dependency)}\n")
-
-    print(f"{source.name}: {size} bytes, no relocations")
-
-def cli_build_heartgold_script():
-    build_heartgold_script_main()
+        dep.unlink(missing_ok=True)
+        raise
+    print(f'{source.name}: {size} bytes, no relocations')
 
 
-
-import sys
-
-
-build_zone_event_INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"\s*$')
-
-
-def build_zone_event_run(argv, **kwargs):
-    result = subprocess.run(
-        argv,
-        text=True,
-        capture_output=True,
-        **kwargs,
-    )
-    if result.returncode:
-        print(result.stdout, file=sys.stderr)
-        print(result.stderr, file=sys.stderr)
-        raise SystemExit(result.returncode)
-    return result.stdout
+def build_heartgold_script_main(argv=None):
+    args = asset_arguments('binary', 'work-dir', 'libntr', 'generated-files', argv=argv)
+    assemble_member(args, args.work_dir.resolve(), args.binary.resolve(), script=True)
 
 
 def build_zone_event_main(argv=None):
-    parser = argparse.ArgumentParser()
-    for name in (
-        "source", "template", "output_dir",
-        "jsonproc", "clang", "objcopy", "readelf",
-        "game", "libntr",
-    ):
-        parser.add_argument("--" + name.replace("_", "-"), required=True)
-
-    args = parser.parse_args(argv)
-
-    source = Path(args.source)
-    template = Path(args.template)
-    out = Path(args.output_dir)
-    game = Path(args.game)
-    libntr = Path(args.libntr)
-
-    out.mkdir(parents=True, exist_ok=True)
-
-    stem = source.stem
-    asm = out / f"{stem}.s"
-    obj = out / f"{stem}.o"
-    binary = out / f"{stem}.bin"
-    dep = out / f"{stem}.d"
-
-    # Prevent a failed build from leaving a valid-looking binary.
-    binary.unlink(missing_ok=True)
-
-    # 1. Use HeartGold's original JSON processor and template.
-    build_zone_event_run([
-        args.jsonproc,
-        str(source), str(template), str(asm),
-    ])
-
-    # 2. Preserve original headers as macro inputs.
-    source_lines = []
-    includes = []
-
-    for line in asm.read_text().splitlines(keepends=True):
-        match = build_zone_event_INCLUDE.fullmatch(line.strip())
-        if match:
-            includes.append(match.group(1))
-        else:
-            source_lines.append(line)
-
-    if not includes:
-        raise SystemExit(f"{stem}: no original header includes found")
-
-    if any(
-        line.lstrip().startswith("#include")
-        for line in source_lines
-    ):
-        raise SystemExit(f"{stem}: unsupported include directive")
-
-    paths = [
-        libntr / "include",
-        game / "lib/include",
-        game / "lib/NitroSDK/include",
-        game / "include",
-        game / "asm/include",
-        game / "files",
-        game / "asm",
-    ]
-
-    cpp = [
-        args.clang,
-        "-E", "-P",
-        "-x", "assembler-with-cpp",
-        "-DPM_ASM",
-        "-DSDK_ASM",
-    ]
-
-    for path in paths:
-        cpp.extend(["-I", str(path)])
-
-    for header in includes:
-        cpp.extend(["-imacros", header])
-
-    cpp.extend([
-        "-MMD", "-MF", str(dep),
-        "-MQ", str(binary),
-    ])
-    cpp.append("-")
-
-    preprocessed = build_zone_event_run(
-        cpp,
-        input="".join(source_lines),
-    )
-
-    # 3. Assemble the original directives for ARMv5TE.
-    build_zone_event_run([
-        args.clang,
-        "--target=armv5te-none-eabi",
-        "-x", "assembler",
-        "-c",
-        "-o", str(obj),
-        "-",
-    ], input=preprocessed)
-
-    # 4. Refuse to extract an object with unresolved relocations.
-    relocations = build_zone_event_run([
-        args.readelf, "-r", str(obj),
-    ])
-
-    if "There are no relocations in this file." not in relocations:
-        raise SystemExit(
-            f"{stem}: relocation-free ARM object not confirmed\n"
-            + relocations
-        )
-
-    # 5. Extract the original game data, not machine code.
-    build_zone_event_run([
-        args.objcopy, "-O", "binary",
-        str(obj), str(binary),
-    ])
-
-    # 6. Validate event record sizes against the original template.
-    data = json.loads(source.read_text())
-
-    expected = (
-        16
-        + 20 * len(data.get("bgs") or [])
-        + 32 * len(data.get("objects") or [])
-        + 12 * len(data.get("warps") or [])
-        + 16 * len(data.get("coords") or [])
-    )
-
-    actual = binary.stat().st_size
-
-    if actual != expected:
-        binary.unlink(missing_ok=True)
-        raise SystemExit(
-            f"{stem}: wrong event size: "
-            f"expected {expected}, got {actual}"
-        )
-
-def cli_build_zone_event():
-    build_zone_event_main()
-
-
-
-
-
-def build_heartgold_json_binary_run(args):
-    subprocess.run(args, check=True)
+    args = asset_arguments('template', 'output-dir', 'libntr', 'jsonproc', argv=argv)
+    assemble_member(args, args.output_dir, args.output_dir / f'{args.source.stem}.bin', script=False)
 
 
 def build_heartgold_json_binary_main():
-    p = argparse.ArgumentParser()
-    for name in (
-        "jsonproc", "clang", "objcopy", "readelf",
-        "source", "template", "output", "work-dir",
-        "game", "sha1",
-    ):
-        p.add_argument("--" + name, required=True)
-    a = p.parse_args()
-
-    work = Path(a.work_dir)
-    work.mkdir(parents=True, exist_ok=True)
-
-    output = Path(a.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-
-    generated = work / (output.name + ".generated.s")
-    normalized = work / (output.name + ".arm.s")
-    obj = work / (output.name + ".o")
-    extracted = work / (output.name + ".bin")
-
-    output.unlink(missing_ok=True)
-
-    build_heartgold_json_binary_run([a.jsonproc, a.source, a.template, str(generated)])
-
-    source = generated.read_text()
-    source, normalized_count = re.subn(
-        r"(?m)^(\s*\.type\s+[^,\n]+,)\s*@object\b",
-        r"\1%object",
-        source,
-    )
-    print(f"Normalized {normalized_count} ARM symbol-type directives")
-    normalized.write_text(source)
-
-    game = Path(a.game)
-
-    build_heartgold_json_binary_run([
-        a.clang,
-        "--target=armv5te-none-eabi",
-        "-x", "assembler-with-cpp",
-        "-c",
-        "-I", str(game / "include"),
-        "-I", str(game / "lib/include"),
-        "-I", str(game / "lib/NitroSDK/include"),
-        "-DPM_ASM",
-        str(normalized),
-        "-o", str(obj),
-    ])
-
-    result = subprocess.run(
-        [a.readelf, "-r", str(obj)],
-        check=True, capture_output=True, text=True,
-    )
-
-    if "There are no relocations in this file." not in result.stdout:
-        raise RuntimeError(
-            f"Unexpected relocations in {obj}:\\n{result.stdout}"
-        )
-
-    build_heartgold_json_binary_run([a.objcopy, "-O", "binary", str(obj), str(extracted)])
-
+    args = asset_arguments('template', 'output', 'work-dir', 'jsonproc', 'sha1')
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.unlink(missing_ok=True)
+    base = args.work_dir / args.output.name
+    generated, normalized, obj, extracted = (base.with_name(base.name + ext)
+                                             for ext in ('.generated.s', '.arm.s', '.o', '.bin'))
+    run_tool([args.jsonproc, args.source, args.template, generated])
+    # ARM Clang treats @ as the start of a comment.
+    text, count = re.subn(r'(?m)^(\s*\.type\s+[^,\n]+,)\s*@object\b', r'\1%object', generated.read_text())
+    print(f'Normalized {count} ARM symbol-type directives')
+    normalized.write_text(text)
+    run_tool([args.clang, '--target=armv5te-none-eabi', '-x', 'assembler-with-cpp', '-c',
+              '-I', args.game / 'include', '-I', args.game / 'lib/include', '-I', args.game / 'lib/NitroSDK/include',
+              '-DPM_ASM', normalized, '-o', obj])
+    size = extract_data(args, obj, extracted)
     data = extracted.read_bytes()
     digest = hashlib.sha1(data).hexdigest()
-
-    if digest != a.sha1.lower():
-        raise RuntimeError(
-            f"{output.name}: SHA-1 mismatch: "
-            f"actual={digest}, expected={a.sha1}"
-        )
-
-    output.write_bytes(data)
-    print(f"Verified {output}: {len(data)} bytes, SHA-1 {digest}")
-
-def cli_build_heartgold_json_binary():
-    build_heartgold_json_binary_main()
+    if digest != args.sha1.lower():
+        raise ValueError(f'{args.output.name}: SHA-1 mismatch: actual={digest}, expected={args.sha1}')
+    args.output.write_bytes(data)
+    print(f'Verified {args.output}: {size} bytes, SHA-1 {digest}')
 
 
-import struct
-
-validate_heartgold_encounters_RECORD_SIZE = 0xC4
-validate_heartgold_encounters_SLOT_GROUPS = (
-    ("surf", "surfSlots", 0x64, 5),
-    ("rock_smash", "rockSmashSlots", 0x78, 2),
-    ("old_rod", "oldRodSlots", 0x80, 5),
-    ("good_rod", "goodRodSlots", 0x94, 5),
-    ("super_rod", "superRodSlots", 0xA8, 5),
-)
+# These are game text opcodes or naming-screen buttons, never character slots.
+RESERVED = {0, 0x25bc, 0x25bd, 0xe000, 0xf0fd, 0xf100, 0xfffe, 0xffff,
+            *range(0xd001, 0xd005), *range(0xe001, 0xe009), *range(0xd800, 0xdc00)}
 
 
-def validate_heartgold_encounters_require(condition, detail):
-    if not condition:
-        raise ValueError(detail)
+def unicode_tables(charmap):
+    decode = [0] * 65536
+    for line in Path(charmap).read_text().splitlines():
+        if '=' not in line: continue
+        key, value = line.split('=', 1)
+        try: key = int(key, 16)
+        except ValueError: continue
+        if key < 0xd000 and len(value) == 1:
+            decode[key] = ord(value)
+    # Generation IV's Korean table starts with an empty entry; the pinned
+    # charmap's first row and compatibility-jamo row have reconstruction errors.
+    # Reference: PKHeX StringConverter4Util.TableKOR (standard game encoding).
+    decode[0x400] = 0
+    for i, char in enumerate('가각간갇갈갉갊감갑값갓갔강갖갗', 0x401): decode[i] = ord(char)
+    for i, char in enumerate('ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅛㅜㅠㅡㅣ', 0xd31): decode[i] = ord(char)
+    encode = [0] * 65536
+    for code, cp in enumerate(decode):
+        if cp and code not in RESERVED and not encode[cp]: encode[cp] = code
+    available = iter(code for code in range(0xd66, 65534) if code not in RESERVED)
+    for cp in range(0x20, 0xfffe):
+        if encode[cp] or 0x7f <= cp < 0xa0 or 0xd800 <= cp <= 0xdfff or 0xfdd0 <= cp <= 0xfdef:
+            continue
+        code = next(available)
+        decode[code], encode[cp] = cp, code
+    return decode, encode
 
 
-def validate_heartgold_encounters_species_definitions(path):
-    values = {}
-    for line in path.read_text().splitlines():
-        match = re.match(r"\s*#define\s+(SPECIES_[A-Za-z0-9_]+)\s+([^\s/]+)", line)
-        if match:
-            values[match.group(1)] = match.group(2)
-    return values
-
-
-def validate_heartgold_encounters_number(value, version, symbols=None, stack=()):
-    if isinstance(value, dict):
-        return validate_heartgold_encounters_number(value[version], version, symbols, stack)
-    if isinstance(value, int):
-        return value
-    validate_heartgold_encounters_require(isinstance(value, str), f"Unsupported constant: {value!r}")
-    value = value.strip().strip("()")
-    try:
-        return int(value.rstrip("uUlL"), 0)
-    except ValueError:
-        pass
-    validate_heartgold_encounters_require(symbols is not None and value in symbols, f"Unknown species constant: {value}")
-    validate_heartgold_encounters_require(value not in stack, f"Circular species constant: {value}")
-    return validate_heartgold_encounters_number(symbols[value], version, symbols, stack + (value,))
-
-
-def validate_heartgold_encounters_checked_pack(buf, fmt, pos, values, description):
-    values = list(values)
-    try:
-        struct.pack_into(fmt, buf, pos, *values)
-    except (struct.error, OverflowError) as exc:
-        raise ValueError(f"{description} cannot fit in record: {values}") from exc
-
-
-def validate_heartgold_encounters_expected_record(enc, version, symbols):
-    buf = bytearray(validate_heartgold_encounters_RECORD_SIZE)
-    sources = [enc["land"], enc["surf"], enc["rock_smash"],
-               enc["fishing"]["old_rod"], enc["fishing"]["good_rod"],
-               enc["fishing"]["super_rod"]]
-    validate_heartgold_encounters_checked_pack(buf, "<6B", 0, (validate_heartgold_encounters_number(src["rate"], version) for src in sources), "rates")
-
-    land = enc["land"]["mons"]
-    validate_heartgold_encounters_require(len(land) <= 12, "Too many land slots")
-    for idx, mon in enumerate(land):
-        validate_heartgold_encounters_checked_pack(buf, "<B", 0x08 + idx, [validate_heartgold_encounters_number(mon["level"], version)], "land level")
-        for offset, time in ((0x14, "morn"), (0x2C, "day"), (0x44, "nite")):
-            species = validate_heartgold_encounters_number(mon["species"][time], version, symbols)
-            validate_heartgold_encounters_checked_pack(buf, "<H", offset + 2 * idx, [species], f"land {time}")
-
-    for key, start in (("hoenn", 0x5C), ("sinnoh", 0x60)):
-        values = enc[key]
-        validate_heartgold_encounters_require(len(values) <= 2, f"Too many {key} sound slots")
-        for idx, val in enumerate(values):
-            validate_heartgold_encounters_checked_pack(buf, "<H", start + 2 * idx,
-                         [validate_heartgold_encounters_number(val, version, symbols)], f"{key} sound")
-
-    for key, _, start, limit in validate_heartgold_encounters_SLOT_GROUPS:
-        source = enc["fishing"][key] if key.endswith("rod") else enc[key]
-        mons = source["mons"]
-        validate_heartgold_encounters_require(len(mons) <= limit, f"Too many {key} encounter slots")
-        for idx, mon in enumerate(mons):
-            validate_heartgold_encounters_checked_pack(buf, "<BBH", start + 4 * idx,
-                         (validate_heartgold_encounters_number(mon["level"]["min"], version),
-                          validate_heartgold_encounters_number(mon["level"]["max"], version),
-                          validate_heartgold_encounters_number(mon["species"], version, symbols)), key)
-
-    for key, pos in (("landSwarm", 0xBC), ("surfSwarm", 0xBE),
-                     ("nightFish", 0xC0), ("fishSwarm", 0xC2)):
-        if key in enc:
-            validate_heartgold_encounters_checked_pack(buf, "<H", pos,
-                         [validate_heartgold_encounters_number(enc[key], version, symbols)], key)
-    return bytes(buf)
-
-
-def validate_heartgold_encounters_read_narc(path):
-    data = path.read_bytes()
-    validate_heartgold_encounters_require(len(data) >= 16, "Truncated NARC header")
-    magic, bom, version, length, header_size, num_sections = struct.unpack_from("<4sHHIHH", data)
-    validate_heartgold_encounters_require((magic, bom, version, length, header_size, num_sections)
-            == (b"NARC", 0xFFFE, 0x0100, len(data), 16, 3),
-            "Invalid NARC header, version, size, or section count")
-
-    sections = []
-    pos = header_size
-    for expected in (b"BTAF", b"BTNF", b"GMIF"):
-        validate_heartgold_encounters_require(pos + 8 <= len(data), f"Missing {expected!r} chunk")
-        ident, size = struct.unpack_from("<4sI", data, pos)
-        validate_heartgold_encounters_require(ident == expected and size >= 8 and pos + size <= len(data),
-                f"Invalid {expected!r} chunk")
-        sections.append((pos, size))
-        pos += size
-    validate_heartgold_encounters_require(pos == len(data), "Unexpected trailing bytes after NARC chunks")
-    (fat_pos, fat_size), (_, fnt_size), (fimg_pos, fimg_size) = sections
-    validate_heartgold_encounters_require(fat_size >= 12, "Truncated FAT")
-    count, reserved = struct.unpack_from("<HH", data, fat_pos + 8)
-    validate_heartgold_encounters_require(reserved == 0 and fat_size == 12 + 8 * count, "Invalid FAT member count")
-    validate_heartgold_encounters_require(fnt_size == 16, "Unexpected NARC filename table structure")
-    payload = data[fimg_pos + 8:fimg_pos + fimg_size]
-    entries = []
-    prev = 0
-    for idx in range(count):
-        start, end = struct.unpack_from("<II", data, fat_pos + 12 + 8 * idx)
-        validate_heartgold_encounters_require(start == prev and end - start == validate_heartgold_encounters_RECORD_SIZE and end <= len(payload),
-                f"FAT[{idx}] offset or record size incorrect: {start}:{end}")
-        entries.append(payload[start:end])
-        prev = (end + 3) & ~3
-    validate_heartgold_encounters_require(prev == len(payload), "Unexpected payload size or padding")
-    return entries
-
-
-def validate_heartgold_encounters_verify_indices(path, stem, count, header_path, map_headers_path):
-    text = path.read_text()
-    pattern = rf"^\s*(?:#define\s+)?NARC_{stem}_{stem}_(\d{{8}})\s+(?:=\s*)?(\d+)\s*,?\s*$"
-    indices = [(int(name), int(value)) for name, value in re.findall(pattern, text, re.MULTILINE)]
-    validate_heartgold_encounters_require(indices == [(i, i) for i in range(count)],
-            f"{stem}.naix does not enumerate members in source order")
-
-    header = header_path.read_text()
-    defs = re.findall(r"#define\s+(ENCDATA_[A-Za-z0-9_]+)\s+ENCDATA\(_(\d{8})\)", header)
-    validate_heartgold_encounters_require([(name, int(idx)) for name, idx in defs] == [(name, i) for i, (name, _) in enumerate(defs)],
-            "Encounter bank index definitions are out of order")
-    validate_heartgold_encounters_require(len(defs) >= count,
-            f"Encounter bank header has {len(defs)} entries, JSON has {count}")
-    names = {name for name, _ in defs}
-    referenced = set(re.findall(r"wildEncounterBank\s*=\s*(ENCDATA_[A-Za-z0-9_]+)",
-                                map_headers_path.read_text()))
-    # The original header declares UNUSED_142 beyond the 142 source records.
-    # It must remain unused; do not fabricate a record to satisfy that declaration.
-    for name, idx in defs[count:]:
-        validate_heartgold_encounters_require(name.startswith("ENCDATA_UNUSED_") and name not in referenced,
-                f"Out-of-range encounter bank is not unused: {name} = {idx}")
-    validate_heartgold_encounters_require(referenced <= names | {"ENCDATA_NA"},
-            f"Undefined wild encounter banks: {sorted(referenced - names - {'ENCDATA_NA'})}")
-    return len(referenced)
-
-
-def validate_heartgold_encounters_run(args):
-    source = json.loads(args.json.read_text())["encounters"]
-    symbols = validate_heartgold_encounters_species_definitions(args.species)
-    entries = validate_heartgold_encounters_read_narc(args.narc)
-    validate_heartgold_encounters_require(len(entries) == len(source),
-            f"Archive has {len(entries)} members, JSON has {len(source)}")
-    variant = "HEARTGOLD" if args.variant == "ENC_HEARTGOLD" else "SOULSILVER"
-    stem = "g_enc_data" if variant == "HEARTGOLD" else "s_enc_data"
-    refs = validate_heartgold_encounters_verify_indices(args.naix, stem, len(source), args.encounter_header, args.map_headers)
-    for idx, (actual, enc) in enumerate(zip(entries, source)):
-        expected = validate_heartgold_encounters_expected_record(enc, variant, symbols)
-        if actual != expected:
-            offset = next(i for i, (a, b) in enumerate(zip(actual, expected)) if a != b)
-            raise ValueError(f"{variant} member {idx} ({enc['map']}): "
-                             f"byte {offset:#04x}: actual {actual[offset]:#04x}, "
-                             f"JSON expects {expected[offset]:#04x}")
-    print(f"PASS {variant}: {len(entries)} original-order members × "
-          f"{validate_heartgold_encounters_RECORD_SIZE} bytes; {refs} distinct mapped encounter bank references; "
-          "all record bytes match JSON")
-
-def cli_validate_heartgold_encounters():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("json", "species", "encounter-header", "map-headers", "narc", "naix"):
-        parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--variant", choices=("ENC_HEARTGOLD", "ENC_SOULSILVER"), required=True)
-    options = parser.parse_args()
-    try:
-        validate_heartgold_encounters_run(options)
-    except (OSError, KeyError, ValueError, IndexError) as error:
-        parser.exit(1, f"FAIL encounter validation: {error}\n")
-
-
+def unicode_header(charmap):
+    decode, encode = unicode_tables(charmap)
+    chunks = ['/* Generated deterministic native codec, no runtime registry. */\n']
+    for name, kind, values in (('HG_GameUnicode', 'uint32_t', decode), ('HG_UnicodeGame', 'uint16_t', encode)):
+        chunks.append(f'static const {kind} {name}[65536] = {{\n')
+        chunks.extend(','.join(str(v) for v in values[i:i+32]) + ',\n' for i in range(0,65536,32))
+        chunks.append('};\n')
+    return ''.join(chunks)
 
 
 def transform_main(kind):
     parser=argparse.ArgumentParser(description='Deterministic asset text and binary transforms')
     parser.add_argument('--input',type=Path,required=True)
-    parser.add_argument('--output',type=Path)
-    args=parser.parse_args()
-    data=args.input.read_bytes()
-    output=args.output or args.input
+    parser.add_argument('--output', type=Path, required=kind == 'unicode_map')
+    args = parser.parse_args()
+    output = args.output or args.input
+    if kind == 'unicode_map':
+        return write_if_changed(output, unicode_header(args.input))
+    data = args.input.read_bytes()
     if kind=='embed_metal':
         data=('/* Generated Metal library. */\n#pragma once\nstatic const unsigned char hg_metal_library[] = {'+
               ''.join('0x%02x,'%b for b in data)+'};\n').encode()
     elif kind=='escape_gmm':data=data.replace(b'&',b'&amp;')
     elif kind=='neutral_naix':data=data.replace(b'_gold',b'')
     else:raise ValueError('Unknown asset transform: '+kind)
-    output.parent.mkdir(parents=True,exist_ok=True)
-    output.write_bytes(data)
+    write_if_changed(output, data)
 
 
 if __name__ == "__main__":
-    import sys
-    tasks = {'asset_manifest': 'cli_asset_manifest', 'build_asset_batch': 'cli_build_asset_batch', 'build_heartgold_script': 'cli_build_heartgold_script', 'build_zone_event': 'cli_build_zone_event', 'build_heartgold_json_binary': 'cli_build_heartgold_json_binary', 'validate_heartgold_encounters': 'cli_validate_heartgold_encounters'}
-    if len(sys.argv)>2 and sys.argv[1]=="--task":
-        task=sys.argv[2]
-        del sys.argv[1:3]
-    else:
-        task='asset_manifest'
-    if task in ("embed_metal","escape_gmm","neutral_naix"):transform_main(task)
-    else:globals()[tasks[task]]()
+    from source_cartridge import cli_validate_heartgold_encounters
+    dispatch('asset_manifest',
+             asset_manifest=main,
+             plan=plan_main,
+             catalogue=plan_cli_catalogue,
+             build_asset_batch=build_asset_batch_main,
+             build_heartgold_script=build_heartgold_script_main,
+             build_zone_event=build_zone_event_main,
+             build_heartgold_json_binary=build_heartgold_json_binary_main,
+             validate_heartgold_encounters=cli_validate_heartgold_encounters,
+             unicode_map=lambda: transform_main("unicode_map"),
+             embed_metal=lambda: transform_main("embed_metal"),
+             escape_gmm=lambda: transform_main("escape_gmm"),
+             neutral_naix=lambda: transform_main("neutral_naix"))

@@ -1,7 +1,10 @@
 """Fetch pinned source checkouts and preserve the editable libntr worktree."""
 import hashlib
 import json
+import os
 import platform
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -61,6 +64,61 @@ def setup():
                 print(f'{name} using local changes on {branch} at {head[:12]}', flush=True)
         elif head != revision or dirty:
             raise ValueError(f'{path} must match clean pin {revision}, local work preserved')
+
+
+def macos_tools(runner):
+    """Use Apple's platform SDK with the same Homebrew LLVM for both games."""
+    if platform.system() != 'Darwin' or platform.machine() != 'arm64':
+        raise SystemExit('Native macOS ARM64 is required.')
+    for command in ('git', 'xcrun', 'brew', 'ninja'):
+        if not shutil.which(command):
+            raise SystemExit(f'Missing {command}. See the Apple Silicon instructions in README.md.')
+    if platform.python_version() != os.environ.get('GEN4_PYTHON_VERSION', platform.python_version()):
+        raise SystemExit('Unexpected managed Python version. Run ./build.sh.')
+
+    def query(*command):
+        return subprocess.check_output(command, text=True).strip()
+
+    def formula(name, check):
+        path = Path(query('brew', '--prefix', name))
+        if not (path / check).is_file():
+            runner.run('Install ' + name, ['brew', 'install', name])
+            path = Path(query('brew', '--prefix', name))
+        if not (path / check).is_file():
+            raise SystemExit(f'Missing {path / check}')
+        return path
+
+    def cmake_version():
+        if not shutil.which('cmake'):
+            return None
+        version = query('cmake', '--version').splitlines()[0]
+        match = re.search(r'(\d+)\.(\d+)', version)
+        if match and tuple(map(int, match.groups())) >= (3, 30):
+            return version
+
+    apple = query('xcrun', 'clang', '--version').splitlines()[0]
+    query('xcrun', 'clang++', '--version')
+    sdk = Path(query('xcrun', '--sdk', 'macosx', '--show-sdk-path'))
+    if 'Apple clang' not in apple or not sdk.is_dir():
+        raise SystemExit('Apple Clang and the macOS SDK are required. Run xcode-select --install.')
+    # CTest and the compiler must use the same physical path in their receipts.
+    os.environ['SDKROOT'] = str(sdk.resolve())
+    cmake = cmake_version()
+    if not cmake:
+        runner.run('Install CMake', ['brew', 'install', 'cmake'])
+        cmake = cmake_version()
+    if not cmake:
+        raise SystemExit('CMake 3.30 or newer must be on PATH.')
+    tools = formula('llvm', 'bin/llvm-config') / 'bin'
+    if query(tools / 'llvm-config', '--version').split('.')[0] != '23':
+        raise SystemExit('The production game requires LLVM 23.')
+    formula('libpng', 'include/png.h')
+    os.environ['PATH'] = str(tools) + os.pathsep + os.environ['PATH']
+    compiler = query(tools / 'clang', '--version').splitlines()[0]
+    summary = '\n'.join([apple, cmake, 'Ninja ' + query('ninja', '--version'), compiler, sys.executable])
+    (runner.logs / 'bootstrap.log').write_text(summary + '\n')
+    print(summary, flush=True)
+    return str(tools / 'clang'), str(tools / 'clang++')
 
 
 def bootstrap():

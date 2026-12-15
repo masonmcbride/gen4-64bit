@@ -1,0 +1,5332 @@
+{
+  "nitro": {
+    "fs-overlay-resident": {
+      "sha256": "66aac6083669358359981618c407c8d0627bf05e46a1bb3d2382b937a7ed0786",
+      "output_sha256": "3d9782a77f4ac0b84206313f1bce417f21bbf4658c1e52a821db5cf903d53b93",
+      "edits": [
+        [
+          154,
+          1,
+          "    \n#include \"overlay_native.h\"\n\n#if defined(SDK_PORT) && SDK_VERSION_MAJOR == 4\nstatic const uint8_t *hg_attached_ovt9;\nstatic const uint8_t *hg_attached_ovt7;\n#endif\n\n\n/*\n * DS addresses are original 32-bit address-space values, not Mach-O\n * execution addresses. Preserve the numeric values during decoding.\n */\nstatic void HG_ApplyOverlayDiskRecord(\n    FSOverlayInfoHeader *dst, HGDSOverlayRecord src)\n{\n    dst->id = src.id;\n    dst->ram_address = (u8 *)(uintptr_t)src.ram_address;\n    dst->ram_size = src.ram_size;\n    dst->bss_size = src.bss_size;\n    dst->sinit_init =\n        (FSOverlayInitFunc *)(uintptr_t)src.sinit_init;\n    dst->sinit_init_end =\n        (FSOverlayInitFunc *)(uintptr_t)src.sinit_init_end;\n    dst->file_id = src.file_id;\n    dst->compressed = HG_OverlayCompressedSize(src);\n    dst->flag = HG_OverlayFlags(src);\n}\n\nBOOL FSi_LoadOverlayInfoCore (FSOverlayInfo *p_ovi, MIProcessor target, FSOverlayID id,\n"
+        ],
+        [
+          159,
+          0,
+          "        uint8_t disk[HG_DS_OVERLAY_RECORD_SIZE];\n"
+        ],
+        [
+          169,
+          1,
+          "        pos = (u32)id * HG_DS_OVERLAY_RECORD_SIZE;\n"
+        ],
+        [
+          171,
+          1,
+          "        if (pos > pr->length ||\n            pr->length - pos < HG_DS_OVERLAY_RECORD_SIZE) {\n"
+        ],
+        [
+          180,
+          2,
+          "                if (FS_ReadFile(file, disk, sizeof(disk)) !=\n                    sizeof(disk)) {\n"
+        ],
+        [
+          187,
+          0,
+          "                HG_ApplyOverlayDiskRecord(\n                    &p_ovi->header, HG_DecodeOverlayRecord(disk));\n"
+        ],
+        [
+          207,
+          0,
+          "#if defined(SDK_PORT)\n        const uint8_t *const hg_table =\n            target == MI_PROCESSOR_ARM9\n                ? hg_attached_ovt9 : hg_attached_ovt7;\n        /* FSi_InitRom clears the registered length on reinitialization. */\n        if (hg_table && pr->length != 0) {\n#else\n"
+        ],
+        [
+          208,
+          1,
+          "#endif\n            const size_t pos = (size_t)id * HG_DS_OVERLAY_RECORD_SIZE;\n"
+        ],
+        [
+          210,
+          1,
+          "            if (pos > pr->length ||\n                pr->length - pos < HG_DS_OVERLAY_RECORD_SIZE) {\n"
+        ],
+        [
+          213,
+          1,
+          "                #if defined(SDK_PORT)\n                HG_ApplyOverlayDiskRecord(\n                    &p_ovi->header,\n                    HG_DecodeOverlayRecord(hg_table + pos));\n#else\n                MI_CpuCopy8((const void *)(pr->offset + pos),\n                            p_ovi, sizeof(FSOverlayInfoHeader));\n#endif\n"
+        ],
+        [
+          681,
+          0,
+          "#if defined(SDK_PORT)\n            /*\n             * Registered native images are already mapped by dyld.\n             * Retain the original checked FS_UnloadOverlayImage path,\n             * but do not require absent retail-ROM overlay metadata.\n             */\n            if (target == MI_PROCESSOR_ARM9 && HG_GetOverlayImage(id)) {\n                FSOverlayInfo native_ovi = {0};\n                native_ovi.header.id = id;\n                native_ovi.target = target;\n                return FS_UnloadOverlayImage(&native_ovi);\n            }\n#endif\n"
+        ],
+        [
+          795,
+          1,
+          "\t\t#if defined(SDK_PORT)\n        if (target == MI_PROCESSOR_ARM9) {\n            hg_attached_ovt9 = (const uint8_t *)ptr;\n        } else {\n            hg_attached_ovt7 = (const uint8_t *)ptr;\n        }\n        pr->offset = 0;\n#else\n        pr->offset = (u32)ptr;\n#endif\n"
+        ]
+      ]
+    },
+    "fs-overlay": {
+      "sha256": "3d9782a77f4ac0b84206313f1bce417f21bbf4658c1e52a821db5cf903d53b93",
+      "output_sha256": "e7eed472e7f0cbb14bf0bf1bbc95b251bba7cbcd87d4d6017ebf5b5567568d03",
+      "edits": [
+        [
+          352,
+          1,
+          "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+        ],
+        [
+          359,
+          5,
+          "        if (!FS_OpenFileFast(p_file, FS_GetOverlayFileID(p_ovi)))\n            return FALSE;\n        if (!HG_LoadOverlayImage(native)) {\n            (void)FS_CloseFile(p_file);\n            return FALSE;\n        }\n        p_file->error = FS_RESULT_SUCCESS;\n        return TRUE;\n"
+        ],
+        [
+          365,
+          0,
+          "    return FALSE;\n"
+        ],
+        [
+          388,
+          1,
+          "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+        ],
+        [
+          391,
+          0,
+          "    return FALSE;\n"
+        ],
+        [
+          465,
+          1,
+          "    HG_OverlayImage *native = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+        ],
+        [
+          475,
+          0,
+          "    OS_TPanic(\"Native overlay %u has no registered image\", (u32)p_ovi->header.id);\n    return;\n"
+        ],
+        [
+          681,
+          1,
+          "    HG_OverlayImage *image = p_ovi->target == MI_PROCESSOR_ARM9\n        ? HG_GetOverlayImage(p_ovi->header.id) : NULL;\n"
+        ],
+        [
+          689,
+          0,
+          "    return FALSE;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "fs-rom": {
+      "sha256": "5cf56bd12a39bc2fc1803a3fb3318971656d05a89a21ecd82965ed9ad99cc56b",
+      "output_sha256": "3ea1a98ad99285973f893be0d26da1c49812fd115a8bfb8b2f5f609b48772ea6",
+      "edits": [
+        [
+          24,
+          0,
+          "#if SDK_VERSION_MAJOR == 4 && defined(SDK_PORT) && ((defined(SDK_AARCH64) && defined(SDK_BUILD_MACOS)) || (defined(SDK_BUILD_WIN64) && defined(SDK_NATIVE_G3)))\n    /* Host pread completes directly. Keep CARD serialization and full-width\n     * buffers, but avoid a worker handoff and OS_SleepThread's 1 ms polling\n     * for every FAT entry, NARC header and resource read. The FS dispatcher\n     * also supports immediate completion of asynchronous file commands. */\n    (void)p_arc;\n    CARD_ReadRom(fsi_default_dma_no, (const void *)(uintptr_t)src, dst, len);\n    return CARD_IsPulledOut() ? FS_RESULT_ERROR : FS_RESULT_SUCCESS;\n#else\n"
+        ],
+        [
+          26,
+          0,
+          "#endif\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "g3x": {
+      "sha256": "6637cf033f59609c436f90f18fa85edd001f4ab06853f118f65b1d8f5e262a87",
+      "output_sha256": "6fcf4926ab73e35627dcbfca2478c4596be3947e80ca7108025e12c1cf1a30f0",
+      "edits": [
+        [
+          261,
+          1,
+          "\t/* These are distinct native C objects, not a contiguous DS port range.\n     * Publish packed and halfword views without overwriting adjacent globals. */\n#if defined(SDK_NATIVE_G3)\n    reg_G3X_EDGE_COLOR_0 = (u32)rgb_8[0] | ((u32)rgb_8[1] << 16);\n    reg_G3X_EDGE_COLOR_0_L = rgb_8[0];\n    reg_G3X_EDGE_COLOR_0_H = rgb_8[1];\n    reg_G3X_EDGE_COLOR_1 = (u32)rgb_8[2] | ((u32)rgb_8[3] << 16);\n    reg_G3X_EDGE_COLOR_1_L = rgb_8[2];\n    reg_G3X_EDGE_COLOR_1_H = rgb_8[3];\n    reg_G3X_EDGE_COLOR_2 = (u32)rgb_8[4] | ((u32)rgb_8[5] << 16);\n    reg_G3X_EDGE_COLOR_2_L = rgb_8[4];\n    reg_G3X_EDGE_COLOR_2_H = rgb_8[5];\n    reg_G3X_EDGE_COLOR_3 = (u32)rgb_8[6] | ((u32)rgb_8[7] << 16);\n    reg_G3X_EDGE_COLOR_3_L = rgb_8[6];\n    reg_G3X_EDGE_COLOR_3_H = rgb_8[7];\n#else\n    MI_CpuCopy16(rgb_8, (void *)REG_EDGE_COLOR_0_L_ADDR, 16);\n#endif\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "bg-char-address": {
+      "sha256": "b4cfbc683741275b2c1dd8c9ba5e4e8144d2e3b7c24232ecc34ba9ac3fd905b7",
+      "output_sha256": "9df1494531bcdf62d122dd2849782227051f7327ee9a9e1efb94c5bca927f623",
+      "edits": [
+        [
+          184,
+          4,
+          ""
+        ],
+        [
+          200,
+          3,
+          ""
+        ],
+        [
+          220,
+          3,
+          ""
+        ]
+      ],
+      "inputs": {}
+    },
+    "palette-transport": {
+      "sha256": "993553ef83d761a3f18eae7ebb1c438dad5f3e41bcac95b053349413669e86f4",
+      "output_sha256": "0606450eac8eda3f04a6e7f85cb65be95821d41561e1533b0875b11e0129baba",
+      "edits": [
+        [
+          503,
+          5,
+          "        sBGExtPlttLCDCOffset = 0x4000;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "std-sprintf": {
+      "sha256": "865588aef02dce9766245bb321eb0db99e00c9a49750dcc12f77003eccd62a42",
+      "output_sha256": "227952fa9901de7493df85c34b79b8d44fef8d387f88ba083a14a4f0820844a5",
+      "edits": [
+        [
+          1,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          268,
+          2,
+          "                        if (*s == 'p')\n                            val = (uintptr_t)va_arg(vlist, void *);\n                        else if (flag & flag_h2)\n                            val = (u8)va_arg(vlist, int);\n"
+        ],
+        [
+          271,
+          1,
+          "                            val = (u16)va_arg(vlist, int);\n"
+        ],
+        [
+          273,
+          1,
+          "                            val = va_arg(vlist, unsigned long long);\n                        else if (flag & flag_l1)\n                            val = va_arg(vlist, unsigned long);\n"
+        ],
+        [
+          275,
+          1,
+          "                            val = va_arg(vlist, unsigned int);\n"
+        ],
+        [
+          290,
+          0,
+          "                        /* Darwin's promoted int occupies only the low word of\n                         * its variadic slot. Read each declared argument type\n                         * before extending it to the formatter's accumulator. */\n"
+        ],
+        [
+          291,
+          1,
+          "                            val = (s8)va_arg(vlist, int);\n"
+        ],
+        [
+          293,
+          1,
+          "                            val = (s16)va_arg(vlist, int);\n"
+        ],
+        [
+          295,
+          1,
+          "                            val = va_arg(vlist, long long);\n                        else if (flag & flag_l1)\n                            val = va_arg(vlist, long);\n"
+        ],
+        [
+          297,
+          2,
+          "                            val = va_arg(vlist, int);\n                        if ((s64)val < 0) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "g3-math": {
+      "sha256": "648ecdf5941d89d1ca259fa7ed0cbebef13e02fd02f2af9e1d9a1367d1f6a6ef",
+      "output_sha256": "199235a030789cf5b014468c71295a7e00d223dffbfcfa4d771ff1551a615b34",
+      "edits": [
+        [
+          106,
+          1,
+          "            /* A vertex on the plane is already retained by dc>=0. Re-emitting it as an intersection creates a duplicate. */\n            if((dp<0)!=(dc<0) && dp!=0 && dc!=0) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "g3-state": {
+      "sha256": "5772a97a3ec2626f26556cf3273e61213fea008324ed02b459b9b64210309f13",
+      "output_sha256": "fa78135e3ec7c0ea3099da9b6bb66e006b9d8bf2f4c58a26a4b9575049249a9a",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"graphics_memory.h\"\n#include <new>\n"
+        ],
+        [
+          24,
+          0,
+          "template<class T, HG_GraphicsArenaKind Kind> struct SharedAllocator {\n    using value_type=T;\n    template<class U> struct rebind { using other=SharedAllocator<U,Kind>; };\n    T *allocate(size_t n) {\n        if(n>SIZE_MAX/sizeof(T))throw std::bad_alloc();\n        void *p=HG_GraphicsAllocateArena(n*sizeof(T),Kind);\n        if(!p)throw std::bad_alloc();\n        return static_cast<T *>(p);\n    }\n    void deallocate(T *,size_t) { /* Process-lifetime arenas. No destructor dependency on Metal. */ }\n    bool operator==(const SharedAllocator &) const { return true; }\n    bool operator!=(const SharedAllocator &) const { return false; }\n};\n"
+        ],
+        [
+          31,
+          4,
+          "std::vector<G3NativeVertex,SharedAllocator<G3NativeVertex,HG_VERTEX_ARENA>> vertices;\nstd::vector<HG_G3Draw,SharedAllocator<HG_G3Draw,HG_DRAW_ARENA>> draws;\nstd::vector<G3NativeVertex,SharedAllocator<G3NativeVertex,HG_VERTEX_ARENA>> pending_vertices;\nstd::vector<HG_G3Draw,SharedAllocator<HG_G3Draw,HG_DRAW_ARENA>> pending_draws;\n"
+        ],
+        [
+          43,
+          0,
+          "}\nvoid ensure_geometry_storage()\n{\n    // SDK G3X_Init does not call G3Native_Reset. Reserve both sides before\n    // the first polygon or SWAP, including a clear-only frame. Subsequent\n    // reserve calls reuse these same four fixed-capacity arenas.\n    vertices.reserve(max_vertices*8); draws.reserve(max_polygons);\n    pending_vertices.reserve(max_vertices*8); pending_draws.reserve(max_polygons);\n"
+        ],
+        [
+          112,
+          0,
+          "    HG_LightingReset();\n    if(!HG_GraphicsFinishReads())fail(\"GPU frame handoff failed\");\n"
+        ],
+        [
+          123,
+          2,
+          "    vertices.clear(); draws.clear(); ensure_geometry_storage();\n"
+        ],
+        [
+          254,
+          0,
+          "    ensure_geometry_storage();\n"
+        ],
+        [
+          255,
+          0,
+          "    uint32_t lightSurface=0;\n    if(HG_LightingEnabled()) {\n        int32_t positions[4][4]={},uv[4][2]={},colors[4][3]={};\n        for(int i=0;i<count;++i) {\n            std::memcpy(positions[i],v[i].nums,16);\n            std::memcpy(uv[i],v[i].native_texcoord,8);\n            std::memcpy(colors[i],v[i].native_color,12);\n        }\n        lightSurface=HG_LightingCapture(&matrices[0],&lighting,positions,uv,colors,count,\n            polygon_attr,texture,palette,s_reg_G3X_DISP3DCNT);\n    }\n"
+        ],
+        [
+          264,
+          3,
+          "    /* Clipping may leave collinear leading vertices. For a convex GX polygon,\n     * use the first nonzero fan determinant for its surface orientation. */\n    __int128 area=0;\n    for(int i=1;i+1<n && !area;++i) {\n        const auto &a=clipped[0], &b=clipped[i], &c=clipped[i+1];\n        area=(__int128)a.position[0]*(__int128(b.position[1])*c.position[3]-__int128(c.position[1])*b.position[3])\n"
+        ],
+        [
+          269,
+          0,
+          "    }\n"
+        ],
+        [
+          276,
+          0,
+          "    // Tag only after the DS clipping/equality/accounting decisions.\n    for(int i=0;i<n;++i)clipped[i].reserved[1]=lightSurface;\n"
+        ],
+        [
+          279,
+          1,
+          "    else for(int i=1;i<n-1;++i) {\n        G3NativeVertex triangle[3]={clipped[0],clipped[i],clipped[i+1]};\n        // Opposite-vertex edge bits: only the original clipped perimeter,\n        // excluding the internal diagonals introduced by this triangle fan.\n        int edges=1|(i==n-2?2:0)|(i==1?4:0);\n        for(auto &vertex:triangle){vertex.reserved[0]=edges;vertices.push_back(vertex);}\n    }\n"
+        ],
+        [
+          320,
+          0,
+          "    ensure_geometry_storage();\n"
+        ],
+        [
+          321,
+          0,
+          "    HG_LightingSwap();\n"
+        ],
+        [
+          323,
+          0,
+          "    if(!HG_GraphicsWaitArena(vertices.data())||!HG_GraphicsWaitArena(draws.data()))fail(\"GPU arena handoff failed\");\n"
+        ],
+        [
+          332,
+          1,
+          "    HG_G3Registers *record=HG_G3BeginSharedRegisters();\n    if(!record)fail(\"GPU register frame unavailable\");\n    HG_G3Registers &regs=*record;regs={}; regs.clear_color=s_reg_G3X_CLEAR_COLOR; regs.clear_depth=s_reg_G3X_CLEAR_DEPTH;\n"
+        ],
+        [
+          358,
+          1,
+          "    std::sort(ordered.begin(),ordered.end(),[](const Ordered &a,const Ordered &b) {\n"
+        ],
+        [
+          360,
+          1,
+          "        if((swap_flags&1)&&a.translucent)return a.draw.first<b.draw.first;\n"
+        ],
+        [
+          362,
+          1,
+          "        if(a.min_y!=b.min_y)return a.min_y<b.min_y;\n        return a.draw.first<b.draw.first;\n"
+        ],
+        [
+          375,
+          1,
+          "    if(!HG_G3SubmitShared(pending_vertices.data(),pending_vertices.size(),pending_draws.data(),pending_draws.size(),s_HW_LCDC_VRAM,sizeof(s_HW_LCDC_VRAM),&regs))fail(\"Metal frame submission failed\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "g2-frame": {
+      "sha256": "62d49c9edbfdd81b32015de57413959a7e52a95047dcee8afac200bfe0dc6b12",
+      "output_sha256": "1fc88e000538c49594b34040b9f6b4a20689ef90ab142b8114aee90b183df06c",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"graphics_memory.h\"\n#include <cstdlib>\n"
+        ],
+        [
+          30,
+          1,
+          "\n"
+        ],
+        [
+          50,
+          3,
+          "            u32 raw=OBJLine[sub][x];bool bitmap=(raw&0xc0000000u)==0xc0000000u;unsigned index=raw&255;\n            if(bitmap||index){u16 c=bitmap?(raw&32767):reinterpret_cast<u16 *>(sub?s_HW_DB_OBJ_PLTT:s_HW_OBJ_PLTT)[index];\n                u8 r,g,b;SIM_u16ToRGB(c,&r,&g,&b);G2SIM_PlotPixel(obj[sub][priority],r,g,b,x,y,sub);bool top=(s_reg_GX_POWCNT>>15)?!sub:sub;size_t pos=((383-y-(top?0:192))*256+x)*4;obj[sub][priority][pos+3]=bitmap?((raw>>24)&31):(raw&0x80000000u)?254:255;}\n"
+        ],
+        [
+          56,
+          53,
+          "\n"
+        ],
+        [
+          111,
+          1,
+          "static const u8 *compose_frame(bool present)\n"
+        ],
+        [
+          113,
+          0,
+          "    static const uint8_t *layers[18]={bg0tex,bg1tex,bg2tex,bg3tex,bg0stex,bg1stex,bg2stex,bg3stex,oam0Tex,oam1Tex,oam2Tex,oam3Tex,oam0sTex,oam1sTex,oam2sTex,oam3sTex,objWindowTex,objWindowsTex};\n    HG_G2Scanline *scanlines=HG_G2BeginFrame(layers);if(!scanlines)std::abort();\n"
+        ],
+        [
+          116,
+          1,
+          "\n"
+        ],
+        [
+          120,
+          0,
+          "        scanlines[y].power=s_reg_GX_POWCNT;\n        scanlines[y].engine[0]={s_reg_GX_DISPCNT,{s_reg_G2_BG0CNT,s_reg_G2_BG1CNT,s_reg_G2_BG2CNT,s_reg_G2_BG3CNT},s_reg_G2_BLDCNT,s_reg_G2_BLDALPHA,s_reg_G2_BLDY,s_reg_GX_MASTER_BRIGHT,s_reg_G2_WIN0H,s_reg_G2_WIN0V,s_reg_G2_WIN1H,s_reg_G2_WIN1V,s_reg_G2_WININ,s_reg_G2_WINOUT,*reinterpret_cast<u16 *>(s_HW_BG_PLTT),s_reg_G2_BG0OFS&511};\n        scanlines[y].engine[1]={s_reg_GXS_DB_DISPCNT,{s_reg_G2S_DB_BG0CNT,s_reg_G2S_DB_BG1CNT,s_reg_G2S_DB_BG2CNT,s_reg_G2S_DB_BG3CNT},s_reg_G2S_DB_BLDCNT,s_reg_G2S_DB_BLDALPHA,s_reg_G2S_DB_BLDY,s_reg_GXS_DB_MASTER_BRIGHT,s_reg_G2S_DB_WIN0H,s_reg_G2S_DB_WIN0V,s_reg_G2S_DB_WIN1H,s_reg_G2S_DB_WIN1V,s_reg_G2S_DB_WININ,s_reg_G2S_DB_WINOUT,*reinterpret_cast<u16 *>(s_HW_DB_BG_PLTT),s_reg_G2S_DB_BG0OFS&511};\n"
+        ],
+        [
+          121,
+          1,
+          "        if((s_reg_GX_DISPSTAT&16)&&(OS_GetIrqMask()&OS_IE_H_BLANK)){if(!HG_GraphicsFinishReads())std::abort();OS_IRQTable[1]();}\n"
+        ],
+        [
+          124,
+          1,
+          "    const uint8_t *pixels=HG_G2EndFrame(present);if(!pixels)std::abort();\n    return pixels;\n"
+        ],
+        [
+          126,
+          1,
+          "const u8 *G2Native_ComposeFrame(){return compose_frame(false); }\nvoid G2Native_RenderFrame(){(void)compose_frame(true);}\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "g2-reference": {
+      "sha256": "62d49c9edbfdd81b32015de57413959a7e52a95047dcee8afac200bfe0dc6b12",
+      "output_sha256": "f2dc0469663e4da8f3e0c959d96c3b545c763ede5d04e5ad412511318d78b0c4",
+      "edits": [
+        [
+          11,
+          1,
+          "#define LAYER(name) extern u8 name[4*256*384]\n"
+        ],
+        [
+          17,
+          4,
+          "extern u8 s_SIM_DBG_BGenable[4],s_SIM_DBG_BGSenable[4];\nextern u8 s_SIM_DBG_OAMenable,s_SIM_DBG_OAMSenable;\nextern u8 s_mosaicTable[16][256];\nextern u32 OBJLine[2][256];extern u8 OBJWindow[2][256];\n"
+        ],
+        [
+          22,
+          1,
+          "void HG_Reference_u16ToRGB(u16 in,u8 *r,u8 *g,u8 *b)\n"
+        ],
+        [
+          50,
+          3,
+          "            u32 raw=OBJLine[sub][x];bool bitmap=(raw&0xc0000000u)==0xc0000000u;unsigned index=raw&255;\n            if(bitmap||index){u16 c=bitmap?(raw&32767):reinterpret_cast<u16 *>(sub?s_HW_DB_OBJ_PLTT:s_HW_OBJ_PLTT)[index];\n                u8 r,g,b;HG_Reference_u16ToRGB(c,&r,&g,&b);G2SIM_PlotPixel(obj[sub][priority],r,g,b,x,y,sub);bool top=(s_reg_GX_POWCNT>>15)?!sub:sub;size_t pos=((383-y-(top?0:192))*256+x)*4;obj[sub][priority][pos+3]=bitmap?((raw>>24)&31):(raw&0x80000000u)?254:255;}\n"
+        ],
+        [
+          58,
+          1,
+          "    u8 back[3];HG_Reference_u16ToRGB(backdrop,back,back+1,back+2);\n"
+        ],
+        [
+          77,
+          1,
+          "        auto sprite=[&](int p){\n        const u8 *s=obj[sub][p]+offset;\n        if(!(mask&16)||!s[3])return;\n        bool semi=s[3]==254,bitmap=s[3]<=16;\n        int mode=(mask&32)?(blend>>6)&3:0;\n        float a=bitmap?s[3]/16.f:std::min(16,(int)(alpha&31))/16.f;\n        float b=bitmap?1-a:std::min(16,(int)((alpha>>8)&31))/16.f;\n        float f=std::min(16,(int)(bldy&31))/16.f;\n        for(int k=0;k<3;++k){\n            if((mask&32)&&(blend&(1<<(8+current)))&&(semi||bitmap||(mode==1&&(blend&16))))c[k]=std::min(255.f,s[k]*a+c[k]*b);\n            else if(!semi&&!bitmap&&mode==2&&(blend&16))c[k]=s[k]+(255-s[k])*f;\n            else if(!semi&&!bitmap&&mode==3&&(blend&16))c[k]=s[k]*(1-f);\n            else c[k]=s[k];\n        }\n        current=4;\n    };\n"
+        ],
+        [
+          84,
+          1,
+          "                if(!sub&&n==0&&(display&8)&&(display&256)){unsigned sx=(x+(s_reg_G2_BG0OFS&511))&511;static const u8 empty[4]={};s=sx<256?g3+(y*256+sx)*4:empty;}\n"
+        ],
+        [
+          89,
+          1,
+          "                    if(!sub&&n==0&&(display&8)){unsigned alpha5=(unsigned(s[3])*31+127)/255;a=(alpha5+1)/32.f;b=1-a;}\n"
+        ],
+        [
+          93,
+          1,
+          "                    // The DS 3D layer supplies straight RGB and five-bit alpha.\n"
+        ],
+        [
+          95,
+          1,
+          "                        c[k]=std::min(255.f,s[k]*a+c[k]*b);\n"
+        ],
+        [
+          111,
+          1,
+          "const u8 *HG_G2ComposeReference()\n"
+        ],
+        [
+          126,
+          1,
+          "void HG_G2RenderReference(){HG_RuntimePresent(HG_G2ComposeReference());}\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "palette-decoder": {
+      "sha256": "924a892399dab3bb10b7546ae2a23c98e45bc336e0d5efb827da23a71976466f",
+      "output_sha256": "be4f76be2984d28cbcf81cf1d57b0612aa3e34d4306dc8a786cff4567e418c49",
+      "edits": [
+        [
+          61,
+          1,
+          "static u16 *HG_GetBgExtPalette(BOOL isSub, u32 slot, u32 palette);\n"
+        ],
+        [
+          532,
+          10,
+          "        curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+        ],
+        [
+          569,
+          10,
+          "          curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+        ],
+        [
+          634,
+          1,
+          "          SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+        ],
+        [
+          731,
+          1,
+          "          SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+        ],
+        [
+          1271,
+          12,
+          "            curpal = HG_GetBgExtPalette(isSub, extpalslot, curtile >> 12);\n"
+        ],
+        [
+          1303,
+          1,
+          "            SIM_u16ToRGB(curpal ? curpal[color] : 0, &r, &g, &b);\n"
+        ],
+        [
+          1785,
+          2,
+          ""
+        ],
+        [
+          1788,
+          8,
+          "    static u16 *HG_GetBgExtPalette(\n        BOOL isSub, u32 slot, u32 palette\n    ) {\n        const u32 offset = slot * 0x2000 + palette * 0x200;\n\n        if (slot >= 4 || palette >= 16)\n            return NULL;\n\n        if (isSub) {\n            if (s_SIM_GXSubBgExtPltt != GX_VRAM_SUB_BGEXTPLTT_0123_H)\n                return NULL;\n\n            return (u16 *)((uPtr)HW_LCDC_VRAM_H + offset);\n        }\n\n        switch (s_SIM_GXBgExtPltt) {\n        case GX_VRAM_BGEXTPLTT_0123_E:\n            return (u16 *)((uPtr)HW_LCDC_VRAM_E + offset);\n\n        case GX_VRAM_BGEXTPLTT_0123_FG:\n            if (slot < 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_F + offset);\n            return (u16 *)((uPtr)HW_LCDC_VRAM_G + offset - 0x4000);\n\n        case GX_VRAM_BGEXTPLTT_01_F:\n            if (slot < 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_F + offset);\n            return NULL;\n\n        case GX_VRAM_BGEXTPLTT_23_G:\n            if (slot >= 2)\n                return (u16 *)((uPtr)HW_LCDC_VRAM_G + offset - 0x4000);\n            return NULL;\n\n        default:\n            return NULL;\n        }\n"
+        ],
+        [
+          1797,
+          18,
+          "    \n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "sim-frame": {
+      "sha256": "4eb24d5c05325671f1fea802b33ea3d9b9ad6777abe45c55347e832e104165ba",
+      "output_sha256": "5778e086958fad82dbf49bd2d1e49638320ecd96cc85fb6f2b0d95e5873cf287",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"graphics_memory.h\"\n"
+        ],
+        [
+          14,
+          0,
+          "static bool rendering_frame;\n"
+        ],
+        [
+          44,
+          2,
+          "    if (dispatching_vblank || rendering_frame || OS_GetCpsrIrq() || !next_vblank) return;\n    if (monotonic_nanoseconds() >= next_vblank) {\n        SIM_PreRenderVBlank();\n        SIM_Render(nullptr);\n        SIM_PostRenderVBlank();\n    }\n"
+        ],
+        [
+          58,
+          0,
+          "    if (rendering_frame) return arg;\n    rendering_frame = true;\n"
+        ],
+        [
+          69,
+          0,
+          "    else if(!HG_GraphicsFinishReads())std::abort();\n"
+        ],
+        [
+          71,
+          0,
+          "    rendering_frame = false;\n"
+        ]
+      ]
+    },
+    "mi-memory": {
+      "sha256": "217d1c99568d9a49c477f72f47a6d3d9567cb6bc6071d5aa96da16f166c4daf8",
+      "output_sha256": "5168167ac29c91a1f09cca46004bdc65e94230a5f5063b42e76babe570ecda8f",
+      "edits": [
+        [
+          104,
+          1,
+          "    MIi_CpuClearFast(data, destp, size);\n"
+        ]
+      ]
+    },
+    "sim-audio": {
+      "sha256": "f6dab0cb578fbd6890b545e27144482ba6338a7b51cee5b402f875535a3463b1",
+      "output_sha256": "ee7db5f1c0c8ec7f3419fa56f0ec55f90888026e17a75aece5eb5751557fd025",
+      "edits": [
+        [
+          9,
+          0,
+          "#include \"native_audio.h\"\n"
+        ],
+        [
+          130,
+          0,
+          "#ifdef GEN4_AUDIO_ENHANCED\n        // Preserve the sequencer and decoder, but observe every channel tick.\n        // Stop exactly at the reconstruction frame boundary as well.\n        u32 cycles = 512;\n        if (cycles > 512 * 128 - s_blipTimer)\n            cycles = 512 * 128 - s_blipTimer;\n        for (int ch = 0; ch < 16; ++ch) {\n            if (!(s_SIM_sndcnt[ch] & (1u << 31))) continue;\n            u32 until = 0x10000u - (u32)s_SIM_internalSoundTimer[ch];\n            if (until == 0 || until > 0x10000u) until = 1;\n            if (until < cycles) cycles = until;\n        }\n#else\n        constexpr u32 cycles = 512;\n#endif\n"
+        ],
+        [
+          135,
+          4,
+          "        s32 ch0 = SIM_Audio_RunChannel(cycles, 0);\n        s32 ch1 = SIM_Audio_RunChannel(cycles, 1);\n        s32 ch2 = SIM_Audio_RunChannel(cycles, 2);\n        s32 ch3 = SIM_Audio_RunChannel(cycles, 3);\n"
+        ],
+        [
+          141,
+          1,
+          "        if (!(HG_SoundBypassChannels & (1u << 1)))\n            PanOutput(ch1, &left, &right, 1);\n"
+        ],
+        [
+          143,
+          1,
+          "        if (!(HG_SoundBypassChannels & (1u << 3)))\n            PanOutput(ch3, &left, &right, 3);\n"
+        ],
+        [
+          147,
+          1,
+          "            s32 channel = SIM_Audio_RunChannel(cycles, chNo);\n"
+        ],
+        [
+          150,
+          0,
+          "\n        HG_SoundCaptureAndRoute(cycles, ch1, ch3, &left, &right);\n"
+        ],
+        [
+          165,
+          1,
+          "        s_blipTimer += cycles;\n"
+        ],
+        [
+          198,
+          1,
+          "    const u32 format = (s_SIM_sndcnt[chNo] >> 29) & 3u;\n#ifdef GEN4_AUDIO_ENHANCED\n    if (format == 3) {\n#else\n    if (format & 1u) {\n#endif\n"
+        ]
+      ]
+    }
+  },
+  "middleware": {
+    "include/wifi_setup/wifi_setup_connection_screens.h": {
+      "sha256": "ac6a1f6f61e90db6df0b6adf8d12b2a0767329acb75d9b3ea2ffcccdf9c03af4",
+      "output_sha256": "7392b23c14a68cffe7065e1d9118868c309473c71dba10d17ea6494a076242ec",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          73,
+          2,
+          "    void *(*alloc)(uintptr_t heap, u32 size);\n    void (*free)(uintptr_t heap, void *ptr, int size);\n"
+        ],
+        [
+          174,
+          2,
+          "void *WifiSetupConnectionTest_Alloc(uintptr_t arg, u32 size);\nvoid WifiSetupConnectionTest_Free(uintptr_t arg, void *ptr, u32 size);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/auth_client.c": {
+      "sha256": "6df9f9462a722c78cbbec82b313e55292b8d5d8424b7a8bb6437f98db5d0a772",
+      "output_sha256": "f9a3cdfe408b6ed367df1960c4d4548c5292f0e4e3d038947bca8294552cbbec",
+      "edits": [
+        [
+          32,
+          1,
+          "    gDwcAuthState.work = alloc((uintptr_t)sStr_ALLOC_DWCauth, sizeof(AuthWork));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/auth_http.c": {
+      "sha256": "3538ce8a29467af7c13ddea6542805b2396bc2907173244e0f84e07e38a3100a",
+      "output_sha256": "9cce6a117d4d7a1b684b5a00991f0c9a12a07e44962e485eadbb26e00c64d42e",
+      "edits": [
+        [
+          0,
+          1,
+          ""
+        ],
+        [
+          163,
+          0,
+          "    if (!tail) {\n        return 0;\n    }\n"
+        ],
+        [
+          174,
+          10,
+          "    \n    HG_HttpResponse received = {0};\n    unsigned timeout = http->params.timeout > 0 ? (unsigned)http->params.timeout : 60000;\n    int result = HG_HttpFetch(http->params.url, http->request.buffer, timeout,\n                             HG_NasHttpContinue, http, &received);\n    if (result) { http->result = result; return; }\n    NasHttpBuffer *buffer = &http->response;\n    if (!buffer->buffer || received.size >= (size_t)buffer->size) {\n        HG_HttpResponseFree(&received); http->result = 4; return;\n"
+        ],
+        [
+          185,
+          92,
+          "    MI_CpuCopy8(received.bytes, buffer->buffer, (u32)received.size);\n    buffer->pos = buffer->buffer + received.size;\n    *buffer->pos = 0;\n    HG_HttpResponseFree(&received);\n    DWCi_Http_CheckContentLength(http);\n"
+        ],
+        [
+          278,
+          6,
+          "    \n"
+        ],
+        [
+          288,
+          1,
+          ""
+        ],
+        [
+          292,
+          0,
+          "    NasFreeFunc free = http->params.free;\n"
+        ],
+        [
+          303,
+          1,
+          "    MI_CpuFill8(http, 0, sizeof(*http));\n"
+        ],
+        [
+          415,
+          1,
+          "    MI_CpuFill8(buf, 0, sizeof(*buf));\n"
+        ],
+        [
+          430,
+          0,
+          "    size_t used = buf->pos - buf->buffer;\n"
+        ],
+        [
+          432,
+          4,
+          "    buf->pos = s + used;\n"
+        ],
+        [
+          472,
+          1,
+          "        http->path = http->host + strlen(http->host);\n"
+        ],
+        [
+          486,
+          1,
+          "    if (list->count >= list->max) {\n"
+        ],
+        [
+          529,
+          1,
+          "    MI_CpuFill8(http->entry, 0, sizeof(http->entry));\n"
+        ],
+        [
+          538,
+          0,
+          "        return 0;\n    }\n    if (vp7 - vp5 < 4) {\n"
+        ],
+        [
+          556,
+          1,
+          "    while (vp2 < vp7) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/auth_netcheck.c": {
+      "sha256": "1cb0b02ea36b80f63575da615b33d548582edffbcb3ad36c6128128ebd8559c6",
+      "output_sha256": "90152ec5a85e19f5264331b846a45c2a19ad039f3c9ce39bba6b6939e19d0786",
+      "edits": [
+        [
+          114,
+          1,
+          "            cb((uintptr_t)label, entry[i].label, 0);\n"
+        ],
+        [
+          118,
+          1,
+          "            cb((uintptr_t)value, entry[i].value, 0);\n"
+        ],
+        [
+          127,
+          1,
+          "    if (gDwcNetCheckState.work || gDwcNetCheckState.http) {\n"
+        ],
+        [
+          130,
+          1,
+          "    gDwcNetCheckState.work = alloc((uintptr_t)sStr_ALLOC_DWCnetcheck, sizeof(NetCheckWork));\n"
+        ],
+        [
+          134,
+          1,
+          "    MI_CpuFill8(gDwcNetCheckState.work, 0, sizeof(*gDwcNetCheckState.work));\n"
+        ],
+        [
+          137,
+          1,
+          "    gDwcNetCheckState.http = alloc((uintptr_t)sStr_ALLOC_DWChttp, sizeof(NasHttp));\n    if (!gDwcNetCheckState.http) {\n        callbacks->free((uintptr_t)sStr_FREE_DWCnetcheck, gDwcNetCheckState.work, 0);\n        gDwcNetCheckState.work = NULL;\n"
+        ],
+        [
+          140,
+          4,
+          "    MI_CpuFill8(gDwcNetCheckState.http, 0, sizeof(*gDwcNetCheckState.http));\n"
+        ],
+        [
+          151,
+          0,
+          "    if (!gDwcNetCheckState.work) {\n        return;\n    }\n"
+        ],
+        [
+          158,
+          3,
+          ""
+        ],
+        [
+          212,
+          1,
+          "    char number[5] = {0};\n"
+        ],
+        [
+          264,
+          0,
+          "        errno = 0;\n"
+        ],
+        [
+          446,
+          0,
+          "        errno = 0;\n"
+        ],
+        [
+          467,
+          0,
+          "        errno = 0;\n"
+        ],
+        [
+          496,
+          0,
+          "        if (url) freeFunc((uintptr_t)sStr_FREE_Url, url, 0);\n        if (post) freeFunc((uintptr_t)sStr_FREE_Data, post, 0);\n        if (wait) freeFunc((uintptr_t)sStr_FREE_Wait, wait, 0);\n        url = post = wait = NULL;\n"
+        ],
+        [
+          539,
+          0,
+          "            errno = 0;\n"
+        ],
+        [
+          545,
+          4,
+          "            waitMs = n <= 0 ? 0 : n > 180 ? 180000 : n * 1000;\n"
+        ],
+        [
+          706,
+          1,
+          "    gDwcSvcLocWork = alloc((uintptr_t)sStr_ALLOC_Intwork, sizeof(SvcLocWork));\n"
+        ],
+        [
+          711,
+          1,
+          "    MI_CpuFill8(gDwcSvcLocWork, 0, sizeof(*gDwcSvcLocWork));\n"
+        ],
+        [
+          807,
+          1,
+          "    char b[5] = {0};\n"
+        ],
+        [
+          823,
+          0,
+          "    errno = 0;\n"
+        ],
+        [
+          836,
+          0,
+          "    errno = 0;\n"
+        ],
+        [
+          847,
+          0,
+          "    b[0] = 0;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/auth_request.c": {
+      "sha256": "00a20e3990132843be102148db9a8d3e69fbc958038e37437f0408ec5fb41b9a",
+      "output_sha256": "a12ef441d615d7cef0c974552c02e88c0a29a7fc7f2bf4b9fe6b3b66f83471a0",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include \"wireless/native_network.h\"\n"
+        ],
+        [
+          347,
+          1,
+          "    uintptr_t source;\n"
+        ],
+        [
+          368,
+          2,
+          "    MI_CpuCopy8(((const u8 *)HW_ROM_HEADER_BUF + 0xC), out + 21, 4);\n    if (!*((volatile u8 *)HW_ROM_HEADER_BUF + 0x10)) {\n"
+        ],
+        [
+          372,
+          1,
+          "    MI_CpuCopy8(((const u8 *)HW_ROM_HEADER_BUF + 0x10), out + 26, 2);\n"
+        ],
+        [
+          375,
+          1,
+          "    source = (uintptr_t)mac;\n"
+        ],
+        [
+          392,
+          3,
+          "    /* Host attachment has no DS radio association. Leave the optional BSSID\n     * empty rather than inventing an access point; NAS decides acceptance. */\n    if (!HG_NetIsStarted() || !HG_NetHostAddress()) {\n"
+        ],
+        [
+          397,
+          3,
+          ""
+        ],
+        [
+          477,
+          1,
+          "    MI_CpuFill8(http, 0, sizeof(*http));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/dwc_nvram.c": {
+      "sha256": "5f48e26a2ce2c2af068b1cfb22514cf54399413b6ffd891bd82fad068b40fad1",
+      "output_sha256": "ba1cabbf11125600163a26c3b641df3597d5262ce2c4f0ab14930a6a449fe9bc",
+      "edits": [
+        [
+          1,
+          0,
+          "#include \"nvram.h\"\n"
+        ],
+        [
+          67,
+          2,
+          "static inline BOOL SendStatus(u32 wire_buffer) {\n    if (PXI_SendWordByFifo(PXI_FIFO_TAG_NVRAM, 0x02002200 | (wire_buffer >> 24), FALSE) < 0) {\n"
+        ],
+        [
+          71,
+          1,
+          "    if (PXI_SendWordByFifo(PXI_FIFO_TAG_NVRAM, 0x10000 | ((wire_buffer >> 8) & 0xFFFF), FALSE) < 0) {\n"
+        ],
+        [
+          74,
+          1,
+          "    if (PXI_SendWordByFifo(PXI_FIFO_TAG_NVRAM, 0x01020000 | ((wire_buffer << 8) & 0xFF00), FALSE) < 0) {\n"
+        ],
+        [
+          99,
+          1,
+          "static BOOL HG_ExecuteWire(int command, u32 address, u32 size,\n                           u32 wire_buffer, u32 wire_status) {\n"
+        ],
+        [
+          106,
+          1,
+          "            __atomic_store_n(&gDwcBmNvramState.ready, 0, __ATOMIC_RELEASE);\n"
+        ],
+        [
+          109,
+          1,
+          "                sent = SendRead(address, size, wire_buffer);\n"
+        ],
+        [
+          115,
+          1,
+          "                sent = SendWrite(address, size, wire_buffer);\n"
+        ],
+        [
+          120,
+          1,
+          "                sent = SendStatus(wire_status);\n"
+        ],
+        [
+          129,
+          1,
+          "        } else if (__atomic_load_n(&gDwcBmNvramState.ready, __ATOMIC_ACQUIRE) == 1) {\n"
+        ],
+        [
+          173,
+          0,
+          "BOOL NVRAMm_ExecuteCommand(int command, u32 address, u32 size, void *buffer) {\n    u32 data = buffer && size ? HG_NVRAM_BindBuffer(buffer, size) : 0;\n    if (buffer && size && !data) return FALSE;\n    u32 status = HG_NVRAM_BindBuffer(Work, 1);\n    BOOL ok = status && HG_ExecuteWire(command, address, size, data, status);\n    HG_NVRAM_UnbindBuffer(status, Work, 1);\n    HG_NVRAM_UnbindBuffer(data, buffer, size);\n    return ok;\n}\n\nstatic void ReceiveNvram(PXIFifoTag tag, uPtr data, BOOL err) {\n    if (data > UINT32_MAX) __builtin_trap();\n    Callback_NVRAM(tag, (u32)data, err);\n}\n"
+        ],
+        [
+          179,
+          8,
+          "    PXI_SetFifoRecvCallback(PXI_FIFO_TAG_NVRAM, ReceiveNvram);\n    if (!NVRAMm_ExecuteCommand(NVRAM_CMD_READ, address, (u16)size, dst)) return FALSE;\n"
+        ],
+        [
+          193,
+          1,
+          "    PXI_SetFifoRecvCallback(PXI_FIFO_TAG_NVRAM, ReceiveNvram);\n"
+        ],
+        [
+          212,
+          1,
+          "    PXI_SetFifoRecvCallback(PXI_FIFO_TAG_NVRAM, ReceiveNvram);\n"
+        ],
+        [
+          224,
+          1,
+          ""
+        ],
+        [
+          228,
+          0,
+          "    __atomic_store_n(&gDwcBmNvramState.ready, 1, __ATOMIC_RELEASE);\n"
+        ]
+      ]
+    },
+    "lib/NitroSDK/src/wvr.c": {
+      "sha256": "fdd578306d0fafb61029c2b026ca46be8a95b532a83aef087d3b274aa3fb2a68",
+      "output_sha256": "a72a04df119d78d047ae553f74298e55c7bfdd084d1e62e77f9025a1fe2e2760",
+      "edits": [
+        [
+          1,
+          0,
+          "#include <stdint.h>\n#include <stddef.h>\n"
+        ],
+        [
+          18,
+          1,
+          "typedef WVRCallbackFunc WvrAsyncCallback;\n"
+        ],
+        [
+          28,
+          1,
+          "WvrState wvrLockId;\n_Static_assert(offsetof(WvrState,lockId)==0,\"WVR lock\");\n_Static_assert(offsetof(WvrState,vramBank)==2,\"WVR VRAM bank\");\n_Static_assert(offsetof(WvrState,arg)==8,\"WVR callback argument\");\n_Static_assert(offsetof(WvrState,callback)==16,\"WVR callback\");\n_Static_assert(sizeof(WvrState)==24,\"WVR native state\");\n"
+        ],
+        [
+          30,
+          2,
+          "WVRResult WVR_StartUpAsync(GXVRamARM7 bank, WvrAsyncCallback callback, void *arg);\nWVRResult WVR_TerminateAsync(WvrAsyncCallback callback, void *arg);\n"
+        ],
+        [
+          33,
+          1,
+          "void WvrDummyAsyncCallback(void *arg, WVRResult result);\n"
+        ],
+        [
+          35,
+          1,
+          "static void HG_WvrPxiBridge(PXIFifoTag tag, uPtr data, BOOL err)\n{\n    if ((uint64_t)data > UINT32_MAX)\n        __builtin_trap();\n    WvrReceiveCallback(tag, (u32)data, err);\n}\n_Static_assert(__builtin_types_compatible_p(__typeof__(&HG_WvrPxiBridge), PXIFifoCallback),\n               \"PXI adapter must exactly match native callback ABI\");\n"
+        ],
+        [
+          37,
+          1,
+          "WVRResult WVR_StartUpAsync(GXVRamARM7 bank, WvrAsyncCallback callback, void *arg) {\n"
+        ],
+        [
+          94,
+          1,
+          "        PXI_SetFifoRecvCallback(PXI_FIFO_TAG_WVR, HG_WvrPxiBridge);\n"
+        ],
+        [
+          113,
+          1,
+          "WVRResult WVR_TerminateAsync(WvrAsyncCallback callback, void *arg) {\n"
+        ],
+        [
+          126,
+          1,
+          "        PXI_SetFifoRecvCallback(PXI_FIFO_TAG_WVR, HG_WvrPxiBridge);\n"
+        ],
+        [
+          146,
+          1,
+          "    WVRResult result = (WVRResult)(data & 0xFF);\n"
+        ],
+        [
+          171,
+          1,
+          "void WvrDummyAsyncCallback(void *arg, WVRResult result) {\n"
+        ]
+      ]
+    },
+    "lib/include/nitro/wm/wm_internal.h": {
+      "sha256": "d9385da7eac7429a1de49eb0de810d90e7a8a6d0c0a483a3e9a15df9b38b79b1",
+      "output_sha256": "f6977f4c2a71f41abd2b479e452d26ac0e52d9342f0ac33450fd67c74bec4236",
+      "edits": [
+        [
+          154,
+          1,
+          "\n"
+        ],
+        [
+          158,
+          5,
+          "/* These DS labels share storage inside the native work area. */\n#define gWmCommandQueue (gWmWork.commandQueue)\n#define gWmCommandMessages (gWmWork.commandMessages)\n#define gWmPortEvent (gWmWork.portEvent)\n#define gWmPortEventMacAddress (gWmWork.portEvent.macAddress)\n#define gWmPortEventData (gWmWork.portEvent.ssid)\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/g2d/g2d_CellTransferManager.h": {
+      "sha256": "1f3c64ed7b333d6b042874d9a886af07eee678c8eae5c5a15c5387a5c4a93203",
+      "output_sha256": "4d3db8bcc70b7c4f525ba5e860a2ef53d57b338647fbc261e8084df65e2337e9",
+      "edits": [
+        [
+          23,
+          1,
+          "int NNS_G2dInitCellTransferStateManager(NNSG2dCellTransferState *pCellStateArray, u32 numCellState, VramTransferTaskRegisterFuncPtr pTaskRegisterFunc);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/snd_arc_internal.h": {
+      "sha256": "c0fab10caeded440a214fc44cd309be9a2175b059d3688bb16ed0fc0681cf21a",
+      "output_sha256": "ddcf43249b05ed1be36d376f4670257921f401686e4e515ffa507a4aadbdf7ff",
+      "edits": [
+        [
+          108,
+          1,
+          "} __attribute__((aligned(32))) SndHeapBlock;\n"
+        ],
+        [
+          169,
+          1,
+          "\n"
+        ],
+        [
+          172,
+          0,
+          "\n_Static_assert(sizeof(SndHeapBlock) % 32 == 0 && _Alignof(SndHeapBlock) == 32, \"Sound payload alignment\");\n_Static_assert(sizeof(((SndHeapBlock *)0)->data1) == sizeof(uintptr_t), \"Sound callback pointer width\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/snd_arc_strm_internal.h": {
+      "sha256": "cac7d0abd2dd15262135ef36489f37701c5e8361f3893142e02e6e7dd9101f16",
+      "output_sha256": "5e122ff8953a8fbcdf5fda0a15ee1568deaa6ac2a4159031a55b17e8762ebf3f",
+      "edits": [
+        [
+          11,
+          4,
+          "typedef SNDInstPos SndInstPos;\n"
+        ],
+        [
+          18,
+          7,
+          "typedef SNDInstData SndInstData;\n"
+        ],
+        [
+          29,
+          7,
+          "\n\n\n\n\n\n\n"
+        ],
+        [
+          132,
+          0,
+          "\n_Static_assert(sizeof(SNDInstPos) == 8 && sizeof(SNDInstData) == 12, \"DS instrument data widths\");\n_Static_assert(__builtin_offsetof(SNDInstData, param.wave[0]) == 2 && __builtin_offsetof(SNDInstData, param.wave[1]) == 4, \"DS instrument wave fields\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/snd_internal.h": {
+      "sha256": "4ea860cde36a50a652850002e93d5dfcef90e2757b2be3121ea089e1e48a12e2",
+      "output_sha256": "7f4fbcccdf3f8329866f8974f9425378a525da254ac397aeb31e93338dd6a632",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stddef.h>\n"
+        ],
+        [
+          13,
+          5,
+          "typedef PMSleepCallbackInfo PmSleepCallback;\n"
+        ],
+        [
+          19,
+          4,
+          ""
+        ],
+        [
+          24,
+          1,
+          ""
+        ],
+        [
+          26,
+          3,
+          "\n\n\n#define SND_DRIVER_INFO_SIZE sizeof(SNDDriverInfo)\ntypedef SNDDriverInfo SndDriverInfo;\n"
+        ],
+        [
+          34,
+          1,
+          "\n"
+        ],
+        [
+          39,
+          3,
+          "\n\n\n"
+        ],
+        [
+          43,
+          2,
+          "\n\n"
+        ],
+        [
+          49,
+          1,
+          "\n"
+        ],
+        [
+          55,
+          1,
+          "\n"
+        ],
+        [
+          57,
+          1,
+          "\n"
+        ],
+        [
+          59,
+          1,
+          "\n"
+        ],
+        [
+          224,
+          1,
+          "} __attribute__((may_alias)) SndPlayerInfoU16View;\n"
+        ],
+        [
+          229,
+          1,
+          "} __attribute__((may_alias)) SndPlayerInfoU32View;\n"
+        ],
+        [
+          234,
+          1,
+          "} __attribute__((may_alias)) SndPlayerInfoU8View;\n"
+        ],
+        [
+          362,
+          0,
+          "\n#define gSndMainPreSleepCallback (gSndMainState.preSleep)\n\n#define gSndMainPostSleepCallback (gSndMainState.postSleep)\n\n#define gSndPlayerInfoNumPlaying ((SndPlayerInfoU16View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, playerList.numObjects)))\n\n#define gSndPlayerInfoPlayableSeqCount ((SndPlayerInfoU32View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, playableSeqCount)))\n\n#define gSndPlayerInfoAllocChBitFlag ((SndPlayerInfoU32View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, allocChBitFlag)))\n\n#define gSndPlayerInfoVolume ((SndPlayerInfoU8View *)((unsigned char *)gSndPlayerInfo + offsetof(SndPlayerInfo, volume)))\n\n#define gSndCaptureMsgQueue (gSndCaptureWork.msgQueue)\n\n#define gSndCaptureState (gSndCaptureWork.state)\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/src/nitrocrypto_rc4.c": {
+      "sha256": "9ac53f05baa033fb757d7b454c71bdfa56e86ee83245647e7ee342bb056d10b3",
+      "output_sha256": "b80c1edb138690fe08a2e8926a5f78aaa02f61b58ea45956c597ad0d9dc88d14",
+      "edits": [
+        [
+          0,
+          40,
+          "#include \"library/nitrocrypto_rc4.h\"\n#include <stddef.h>\n_Static_assert(offsetof(CRYPTORC4Context, s) == 4 && sizeof(CRYPTORC4Context) == 260, \"RC4 ABI\");\nvoid CRYPTO_RC4Encrypt(void *context, const void *in, u32 length, void *out) {\n    CRYPTORC4Context *ctx = context;\n    const u8 *src = in; u8 *dst = out;\n    /* Original SUBS length,#1 / BMI skips the signed-negative count. */\n    if (length == 0 || length > 0x80000000U) return;\n    u8 i = (u8)(ctx->i + 1), j = ctx->j;\n    u8 a = ctx->s[i];\n    for (u32 n = 0; n < length; ++n) {\n        j = (u8)(j + a);\n        u8 b = ctx->s[j];\n        u8 value = src[n];\n        ctx->s[i] = b; ctx->s[j] = a;\n        u8 key = ctx->s[(u8)(a + b)];\n        i = (u8)(i + 1);\n        a = ctx->s[i]; /* original prefetch precedes the output store */\n        dst[n] = value ^ key;\n    }\n    ctx->i = (u8)(i - 1); ctx->j = j;\n"
+        ],
+        [
+          41,
+          1,
+          ""
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/src/nitrocrypto_rc4_fast.c": {
+      "sha256": "21c109973cd24847da150c828b013c28e261bbc9ecf6c8e660c89f35f6a115f2",
+      "output_sha256": "86aaa3dd889ffcb7c43f5ed614e6d149350c98d463ae980db7a647df6196ec80",
+      "edits": [],
+      "inputs": {}
+    },
+    "src/wifi_setup/wifi_setup_app.c": {
+      "sha256": "9194f4301a7b41a5e1a000fcba279ef5039e4c5c39c0f6ef4b36328d3823643a",
+      "output_sha256": "cf7ba8ca91efb08f9ef841ef2bddbf742a0cf140959957733d3a7224cd65417b",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <string.h>\n"
+        ],
+        [
+          171,
+          1,
+          "    G2x_SetBlendBrightness_((u64)(uintptr_t)(&reg_G2_BLDCNT), 63, 16);\n"
+        ],
+        [
+          187,
+          1,
+          "    G2x_SetBlendBrightness_((u64)(uintptr_t)(&reg_G2S_DB_BLDCNT), 63, 16);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "src/wifi_setup/wifi_setup_connection_menu.c": {
+      "sha256": "5acd047deb4917944b1deb9936fd4183bc786e28fb9b3ec14243c182131e56fa",
+      "output_sha256": "debb6687ff08515006a5282a79c84d6b767d001d2d446e8c4aeaf144941bd641",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          830,
+          1,
+          "void *WifiSetupConnectionTest_Alloc(uintptr_t arg, u32 size) {\n"
+        ],
+        [
+          834,
+          1,
+          "void WifiSetupConnectionTest_Free(uintptr_t arg, void *ptr, u32 size) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "src/wifi_setup/wifi_setup_local_wireless.c": {
+      "sha256": "af61ef884d1b16bf29fafcbc3b6a1a2ec805e3172cdb375358df8f3aa37eb444",
+      "output_sha256": "71ad37a9c190e469f1174e466620fac494a5c7ab4a5badb705c351dcd4531761",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <string.h>\n"
+        ],
+        [
+          2736,
+          1,
+          "    G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), gWifiSetupDialog->brightness);\n"
+        ],
+        [
+          2881,
+          1,
+          "    G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), gWifiSetupDialog->brightness);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "src/wifi_setup/wifi_setup_ui_system.c": {
+      "sha256": "21092dcad0a5d3a821aeaae539cde7ffadb035da29829c291dade61d22d5d568",
+      "output_sha256": "eea24a4a5cfdede6b25834bdba9f344d668fbfb2c97082e91f8f6214ebe5a4a9",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <string.h>\n"
+        ],
+        [
+          66,
+          5,
+          "\n\n\n\n\n"
+        ],
+        [
+          488,
+          1,
+          "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2S_DB_BLDCNT), brightness);\n"
+        ],
+        [
+          490,
+          1,
+          "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), brightness);\n"
+        ],
+        [
+          496,
+          1,
+          "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2S_DB_BLDCNT), end.values[fade->kind]);\n"
+        ],
+        [
+          498,
+          1,
+          "        G2x_ChangeBlendBrightness_((u64)(uintptr_t)((u16 *)&reg_G2_BLDCNT), end.values[fade->kind]);\n"
+        ],
+        [
+          1371,
+          1,
+          "    PMLEDPattern pattern;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/dwc_login.c": {
+      "sha256": "de2b057f9411f05d4a3a807b9036e018902e3b1de73124da4ccda30a8e404085",
+      "output_sha256": "a58253ba6d5102609ce5f922af5ad7bfa573e5400b0f471dc3e2007d8a896365",
+      "edits": [
+        [
+          200,
+          2,
+          "    if (gDwcLogin.state->token != token) strcpy(gDwcLogin.state->token, token);\n    if (gDwcLogin.state->challenge != challenge) strcpy(gDwcLogin.state->challenge, challenge);\n"
+        ],
+        [
+          233,
+          2,
+          "    params.alloc = DWC_Alloc;\n    params.free = DWC_Free;\n"
+        ],
+        [
+          275,
+          2,
+          "    params.alloc = DWC_Alloc;\n    params.free = DWC_Free;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/dwc_main.c": {
+      "sha256": "0f3961b5133f239091d6fb8841f776cee6a915e75274984d4acc7ee0a68ed48d",
+      "output_sha256": "a68850199a7e9712d7e772f45a62b92f24c6df96c493ab8387675bb5ca56c2c6",
+      "edits": [
+        [
+          33,
+          1,
+          "extern int gt2CreateSocket(void **socket, char *addr, u32 sendSize, u32 recvSize, void (*errorCallback)(void *socket));\n"
+        ],
+        [
+          40,
+          1,
+          "extern char *gt2AddressToString(u32 addr, u16 port, int flag);\n"
+        ],
+        [
+          445,
+          1,
+          "    char *addr;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/friend_callback.c": {
+      "sha256": "44839943777f78cc9054f86ce4a39402060475a060f73fe980d123779e508c09",
+      "output_sha256": "44839943777f78cc9054f86ce4a39402060475a060f73fe980d123779e508c09",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/friend_list.c": {
+      "sha256": "4a2dec1db1e5af677bc401d596ee769ebf4d09e867d3a25cfd4419001a42adb7",
+      "output_sha256": "4a2dec1db1e5af677bc401d596ee769ebf4d09e867d3a25cfd4419001a42adb7",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/friend_manager.c": {
+      "sha256": "62d33bc20903243400ca5fd46224ffe7a38910eac0387c547e9a273de19d220b",
+      "output_sha256": "62d33bc20903243400ca5fd46224ffe7a38910eac0387c547e9a273de19d220b",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/gp_api.c": {
+      "sha256": "84c5e0aeeef2a8da102108515b3d356f8383ee49feb9cf5165a3c92072e0ca69",
+      "output_sha256": "5f48cf7c6ef4444f551554dc3d57b2e80b47c12189ccb706c5bbc6caf87b74cb",
+      "edits": [
+        [
+          49,
+          1,
+          "    char *aliases[1];\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_buffer.c": {
+      "sha256": "1fe4490eb0e0e9dd69cb92d33386a01a4dd1d973feec6f4ef975adf412467f03",
+      "output_sha256": "e834f0ba41eb9ca7170c84fbce04a8003593d72c072a1fc2356ff3c394c93f2f",
+      "edits": [
+        [
+          431,
+          1,
+          "    GpCallbackData *data = DWCi_GsMalloc(sizeof(GpCallbackData));\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_connect.c": {
+      "sha256": "d321482a438435c7635c61f83c6b6eec827ff7f2b6b55d9974b2a7d8616126bf",
+      "output_sha256": "4ef946dbc843324d929ac7b2382627fde037ac998d2386684b1cc1cb129a91b0",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_main.c": {
+      "sha256": "52e2acea34044e06e2bc8f73d49ccdc31f9b0678a0aa657200be4c43a3937876",
+      "output_sha256": "af736f0d52c961be3c4657a9b089150b6d71f25501b2b330dc51f1563d87bf30",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_operation.c": {
+      "sha256": "a90c45179c259af7711c253b11a7d9d02fa5ebc265766c4278a53201b8ce4945",
+      "output_sha256": "7fb1dbc07852f17020ae8aa0ed8a704afbbaa7d2c742b625739700997ebeb3d3",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_peer.c": {
+      "sha256": "2c8c8d2942afa34322b1c56aec1e46b70f09913469239c0880a8c4ccd1a8ef7e",
+      "output_sha256": "f501b3d5a62d441993b0baecec6dec45169ccbdd5c4bae643cbb3cb8ab9836af",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_search.c": {
+      "sha256": "6ed75df90a1e3cfc9953a8d59608cff731900a3abe54c7ffd2c6926dbcdd0d9a",
+      "output_sha256": "14a48670bf9752565501133ab2d7c68a151660a0180e74d4e24a0a3db87e026f",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gp_utility.c": {
+      "sha256": "c0c8ac627d17185d6f41cfb242e1dbc85876ef217049b2f2148d9e17c125a0dc",
+      "output_sha256": "87cbf473820f6195ff5a90e241389012b7422f249465af6b49277c807f67bf24",
+      "edits": [
+        [
+          50,
+          1,
+          "\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gt_buffer.c": {
+      "sha256": "6f984f0c14533714824f9301905adb198ece168267233905bb7adf8fe3f159f3",
+      "output_sha256": "6f984f0c14533714824f9301905adb198ece168267233905bb7adf8fe3f159f3",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/gt_connection.c": {
+      "sha256": "e0bf6abae5c7d4c9e442f0de82e20f516fa4b7b1a4a184df01f545503d77ab18",
+      "output_sha256": "728805d1fc5598f78bf392929102fc89d2ce1699e57954b3fd34d41ba9e34f9c",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/gt_socket.c": {
+      "sha256": "d5f60c0a0d92d05d4fbd93eee159074818a37172cb6a7edb49092dfbcb20c6a1",
+      "output_sha256": "ae653335f548c485847ae6e619bdb599cb80b75d17e3e80212b9559dbc404394",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/http_engine_request.c": {
+      "sha256": "c9026967b77f96d325bc832c2053321d80a6eaaeb17d1bb04170c38841c1607c",
+      "output_sha256": "c6ea2070e8001789bd3b59ecfb57a59e19d0ab23dded24f02d8a0485b27d203e",
+      "edits": [
+        [
+          49,
+          1,
+          "#include <nitro/std/string.h>\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/http_request.c": {
+      "sha256": "53b967eff4b1a6dbdb0ba6297d69d9db70720c1d90ad38b675ae70dff9379ea0",
+      "output_sha256": "57cc7e55115f73be867266405da44445c797ef9cbc211b5d415938c5c6c61e97",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <string.h>\n"
+        ],
+        [
+          117,
+          1,
+          "    n = strcspn(p, sStr_ColonSlash);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/match_browse.c": {
+      "sha256": "5928e112673fdb47871aae59eb68534e6c0f55f177f6e68eabb7fcc30e9ee10e",
+      "output_sha256": "8fe3581b7ca69fe0db386a058a1536726e04d28dd4d7bbeb8fed43ec3ce89410",
+      "edits": [
+        [
+          34,
+          1,
+          "extern void DWC_Free(uintptr_t, void *, u32);\n"
+        ],
+        [
+          106,
+          1,
+          "    MIi_CpuClear32(0, (u32 *)gDwcMatchKeys, sizeof(gDwcMatchKeys[0]) * 154);\n"
+        ],
+        [
+          739,
+          2,
+          "    if (!gDwcMatchKeys[index].id) {\n"
+        ],
+        [
+          743,
+          2,
+          "    if (gDwcMatchKeys[index].isString) {\n        qr2_buffer_addA(out, gDwcMatchKeys[index].value);\n"
+        ],
+        [
+          746,
+          1,
+          "        qr2_buffer_add_int(out, *(int *)gDwcMatchKeys[index].value);\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/match_command.c": {
+      "sha256": "3e33037fce09bb619e0352eb5fdc3f5ac7dfcf6ea205c25f3827f5a1f08029cb",
+      "output_sha256": "c2328468538e8bce94ce4d5f5aec2fe0bd0bdc8dae5ce0419735c7338463f8d1",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/match_connect.c": {
+      "sha256": "9c740b867cccb4f8d6abcb5cb7f7a41b4f17f8088befa41a4af600e0b545c66e",
+      "output_sha256": "d293b01ef70b88585e0c1b7aac64f33b55ca8a45682893866b819275f674466c",
+      "edits": [
+        [
+          47,
+          1,
+          "#include \"ntr_native.h\"\n"
+        ],
+        [
+          62,
+          1,
+          "extern int gt2Connect(void *socket, void **connp, const char *remote, char *message, int size, int timeout, void *callbacks, int blocking);\n"
+        ],
+        [
+          66,
+          1,
+          "extern char *gt2AddressToString(u32 addr, u16 port, int flag);\n"
+        ],
+        [
+          131,
+          1,
+          "        u32 profile = NTR_StrToU32((char *)option, 0, 10);\n"
+        ],
+        [
+          245,
+          1,
+          "        values[i] = NTR_StrToU32(number, 0, 10);\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/match_join.c": {
+      "sha256": "ee56363ed4838bb66b73890096bc5be5aebb761030aa3dc2adbfdda65115ea12",
+      "output_sha256": "31ae29bb1225077e470d761704dbff0e51546434cfe737dd6a2dec2eaf0205f7",
+      "edits": [
+        [
+          5,
+          0,
+          "_Static_assert(sizeof(((MatchWork *)0)->aids[0]) == 1, \"AID byte indexing\");\n"
+        ],
+        [
+          27,
+          1,
+          "#include \"ntr_native.h\"\n"
+        ],
+        [
+          265,
+          1,
+          "            DWCi_GetMatchWork()->aids[index] = n;\n"
+        ],
+        [
+          281,
+          1,
+          "        DWCi_GetMatchWork()->aids[index] = n;\n"
+        ],
+        [
+          689,
+          1,
+          "        if (NTR_StrToU32(buf.ver, NULL, 10) != 3) {\n"
+        ],
+        [
+          692,
+          1,
+          "        a = NTR_StrToU32(buf.fme, NULL, 10);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/match_setup.c": {
+      "sha256": "72ce7c5640715c31e645835bdb2f9723463a630f5faa172355d92c8a767c5e1a",
+      "output_sha256": "ea75200b4f9d72f7388476861409802b2745ff5576cecba9c777f7a459dd7332",
+      "edits": [
+        [
+          43,
+          1,
+          "typedef struct QRBuffer QRBuffer;\ntypedef struct QRKeyList QRKeyList;\ntypedef void (*HGQRServer)(u8, QRBuffer *, void *);\ntypedef void (*HGQRIndexed)(u8, int, QRBuffer *, void *);\ntypedef void (*HGQRKeyList)(int, QRKeyList *, void *);\ntypedef int (*HGQRCount)(int, void *);\ntypedef void (*HGQRError)(int, char *, void *);\nextern void DWCi_QR2ServerKeyCallback(int, void *);\nextern void DWCi_QR2PlayerKeyCallback(void);\nextern void DWCi_QR2TeamKeyCallback(void);\nextern void DWCi_QR2KeyListCallback(int, void *);\nextern int DWCi_QR2CountCallback(void);\nextern int DWCi_QR2AddErrorCallback(unsigned);\nstatic void HGQR_Server(u8 key, QRBuffer *buffer, void *param) { (void)param; DWCi_QR2ServerKeyCallback(key, buffer); }\nstatic void HGQR_Player(u8 key, int index, QRBuffer *buffer, void *param) { (void)key; (void)index; (void)buffer; (void)param; DWCi_QR2PlayerKeyCallback(); }\nstatic void HGQR_Team(u8 key, int index, QRBuffer *buffer, void *param) { (void)key; (void)index; (void)buffer; (void)param; DWCi_QR2TeamKeyCallback(); }\nstatic void HGQR_Keys(int type, QRKeyList *list, void *param) { (void)param; DWCi_QR2KeyListCallback(type, list); }\nstatic int HGQR_Count(int type, void *param) { (void)type; (void)param; return DWCi_QR2CountCallback(); }\nstatic void HGQR_Error(int error, char *message, void *param) { (void)message; (void)param; (void)DWCi_QR2AddErrorCallback((unsigned)error); }\n\nextern int qr2_init_socketA(void **reporting, int a, int b, const char *gameName, const char *secretKey, int c, int d, HGQRServer cb0, HGQRIndexed cb1, HGQRIndexed cb2, HGQRKeyList cb3, HGQRCount cb4, HGQRError cb5, void *param);\n"
+        ],
+        [
+          239,
+          1,
+          "        result = qr2_init_socketA(&work->reporting, ip, port, names->gameName, DWCi_GetMatchWork()->secretKey, 1, 1, HGQR_Server, HGQR_Player, HGQR_Team, HGQR_Keys, HGQR_Count, HGQR_Error, 0);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/match_sync.c": {
+      "sha256": "d099c09d388dc3dda407b58975c646ecdcb09b08859889a45cb0e175efebd06c",
+      "output_sha256": "d099c09d388dc3dda407b58975c646ecdcb09b08859889a45cb0e175efebd06c",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/nat_negotiate.c": {
+      "sha256": "7210606568a18578cc204a3160f30338cb8d7b00b056e35502aebe6f9ac2de0c",
+      "output_sha256": "244b818ac285540244a685ed4f3d4625b960897d80dd44592d4f3e513cf2c368",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/net_common.c": {
+      "sha256": "631147aedf6251e31f534556d38d916b8e2c04bf11a2f7caefe65aedd6823942",
+      "output_sha256": "3292ba3ef2bf77be0e0ac8b7ad4460c7a4eda94bd51425ec7f7e6856553a1bff",
+      "edits": [
+        [
+          1,
+          0,
+          "#include <nitro/os/common/printf.h>\n"
+        ],
+        [
+          39,
+          1,
+          "\n"
+        ],
+        [
+          372,
+          1,
+          "        MI_CpuFill8(&p, 0, sizeof(p));\n"
+        ],
+        [
+          656,
+          1,
+          "    if (DWCi_Svl_Init(DWC_Alloc, DWC_Free) == 0) {\n"
+        ],
+        [
+          687,
+          1,
+          "    allocated = DWC_Alloc(4, sizeof(NetAuthWork));\n"
+        ],
+        [
+          693,
+          1,
+          "    MI_CpuFill8(allocated, 0, sizeof(NetAuthWork));\n"
+        ],
+        [
+          695,
+          2,
+          "    gDwcNasLoginWork->params.alloc = DWC_Alloc;\n    gDwcNasLoginWork->params.free = DWC_Free;\n"
+        ],
+        [
+          711,
+          1,
+          "        DWC_Free(4, gDwcNasLoginWork, sizeof(NetAuthWork));\n"
+        ],
+        [
+          716,
+          1,
+          "        DWC_Free(4, gDwcNasLoginWork, sizeof(NetAuthWork));\n"
+        ],
+        [
+          722,
+          1,
+          "        DWC_Free(4, gDwcNasLoginWork, sizeof(NetAuthWork));\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/sb_query_engine.c": {
+      "sha256": "e0d4da44f9d5315b6263920c626627e9fe8d627852e2a3593502660e63538510",
+      "output_sha256": "e0d4da44f9d5315b6263920c626627e9fe8d627852e2a3593502660e63538510",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroDWC/src/sb_server.c": {
+      "sha256": "6ad4efa7ff4b30c90279e2ea1ab2332fb1750f28e76990415f386ba9ade06951",
+      "output_sha256": "caa139bda3a4a79c1c986ebd77c5a6a0942768ec312581612841087aca7f5b2d",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/sb_serverlist.c": {
+      "sha256": "ebbc1acfd6d099d965855834df7ed965adce9d81a37e99e94ade19a0cdc76c5c",
+      "output_sha256": "c00bb09c8df36dac36086b7ad1c5f406c808fb8f01e00e817b2be68cf6364f9b",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/server_report.c": {
+      "sha256": "1f724d2f91dac6aed5fc0c5670ddf650779db1b6b00775fd338a84eeb879c92c",
+      "output_sha256": "9f4776089045635c6096dc6c8132d9060c57b9b24c223697614d2cd8d4854917",
+      "edits": [
+        [
+          14,
+          1,
+          "\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/transport.c": {
+      "sha256": "678ab0086f2df875fb77a80af180613b35ecd26dc76824418c1ede2070e34aeb",
+      "output_sha256": "21f22826553f7e34a48f4361496eda58aa7f7353b127fd77e2b5ad2cb784aa8b",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_beacon_fixed.c": {
+      "sha256": "4c1431dae5707fe1c0df601e6ac963ff15f0074d48f7f95015f4bf38e45aba3e",
+      "output_sha256": "170b577c2a52f82d616c78b1dcdf680b4e4d93454a41681032dfe253fc592d1c",
+      "edits": [
+        [
+          18,
+          2,
+          "    u32 gameInfo; /* 0x1c */\n    u32 src;                  /* 0x20 */\n"
+        ],
+        [
+          42,
+          2,
+          "#include <nitro/wm/wm_internal.h>\n"
+        ],
+        [
+          49,
+          3,
+          "void MBi_SendFixedBeacon(u32 a, u16 b, u8 c) {\n    uintptr_t end = (uintptr_t)((BeaconGameInfo *)MB_PTR(&S, 0x1c)) + 0x358;\n    uintptr_t len = (uintptr_t)((u8 *)MB_PTR(&S, 0x20)) + 0x62;\n"
+        ],
+        [
+          55,
+          1,
+          "        len = end - (uintptr_t)((u8 *)MB_PTR(&S, 0x20));\n"
+        ],
+        [
+          62,
+          1,
+          "    MIi_CpuCopy16((u16 *)((u8 *)MB_PTR(&S, 0x20)), (u16 *)(bsendBuff + 0xE), S.len);\n"
+        ],
+        [
+          74,
+          1,
+          "        MB_PTR(&S, 0x20) = (u8 *)MB_PTR(&S, 0x20) + 0x62;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_beacon_volat.c": {
+      "sha256": "abdc3dff08658d5968e1253bf18f3af0e3dad47ce9cf680c32f9b6a903029eab",
+      "output_sha256": "bb38581a9a539aaf922111b9b37b29acb34be8e7dcb45d43f6b66b24bb0733a8",
+      "edits": [
+        [
+          31,
+          1,
+          "    u32 callback; /* 0x14 */\n"
+        ],
+        [
+          33,
+          2,
+          "    u32 gameInfo; /* 0x1c */\n    u32 src;                  /* 0x20 */\n"
+        ],
+        [
+          59,
+          2,
+          "#include <nitro/wm/wm_internal.h>\n"
+        ],
+        [
+          66,
+          1,
+          "void MBi_SendVolatBeacon(u32 a, u16 b, u8 c) {\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_beacon_volat_init.c": {
+      "sha256": "711fb40a2a9785ba03e50b79bf0770a295ce4eba9bc575935ea0412569675ded",
+      "output_sha256": "b0453a634946d71c2e010f5a211a53259e6c214da43a2eded8fc7101378f0ee8",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          67,
+          2,
+          "    U16(MB_PTR(gMbBeaconState, 0x1c), 0x4b0) = 1;\n    U8(gMbBeaconState, 0x26) = U8(MB_PTR(gMbBeaconState, 0x1c), 0x4b4);\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_cache.c": {
+      "sha256": "56fd23edcd0a48fc91d03f848dd0a2c93ec127773191b75631a9ba98d7849dfb",
+      "output_sha256": "384b4a3f31ff44888cb7494d68b7341db21ea3e91a7950ba3f49bda15edd68ac",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          65,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          75,
+          6,
+          "\n"
+        ],
+        [
+          95,
+          0,
+          "    MB_NativeForget(p, 0x70);\n"
+        ],
+        [
+          112,
+          1,
+          "            e->data = 0;\n            MB_PTR(e, 8) = data;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_comm_params.c": {
+      "sha256": "b726ce48bbf94f5552d0556c673141b40a403518cb9cf4eea553a31c41ee5f9d",
+      "output_sha256": "980abc5f64628e5252033159f04440ee79a5dec034246e3a176ef96bf173cbcb",
+      "edits": [
+        [
+          56,
+          1,
+          "    u32 callback;\n"
+        ],
+        [
+          62,
+          4,
+          ""
+        ],
+        [
+          72,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          82,
+          6,
+          "\n"
+        ],
+        [
+          128,
+          1,
+          "        result = MBi_SetMPData(MB_IND(p), data, length, (u16)(p->delay == 0 ? 1000 : 0), bitmap);\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_disconnect.c": {
+      "sha256": "e034e7c75496ceb4073948b30241c3cd60ae847a60ace15eb85ccae7c65394ba",
+      "output_sha256": "8e5b04855fa49bbc35b423c990c5f56050aa7c20da085977daa57abb3390cabd",
+      "edits": [
+        [
+          42,
+          1,
+          "#define P ((Parent *)MB_PTR(&gMbGlobalState, 12))\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_download_info.c": {
+      "sha256": "bede53db87df386292a1376b99bb89ce9d7362f13f68d8b0ef9d14fbda875577",
+      "output_sha256": "1c4bf92b88154964f4b2370020e36ec5171baefcc49202cdcaaff288cb4b534c",
+      "edits": [
+        [
+          2,
+          0,
+          "#define mbc ((char *)MB_PTR(&gMbGlobalState, 12))\n"
+        ],
+        [
+          7,
+          1,
+          "    u32 source, destination;\n"
+        ],
+        [
+          37,
+          1,
+          "\n"
+        ],
+        [
+          56,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          62,
+          2,
+          "    u32 cache;\n    u32 payload;\n"
+        ],
+        [
+          70,
+          1,
+          "    u32 next;\n"
+        ],
+        [
+          77,
+          2,
+          "    u32 file;\n    u32 data;\n"
+        ],
+        [
+          82,
+          2,
+          "    u32 cache;\n    u32 payload;\n"
+        ],
+        [
+          85,
+          0,
+          "\ntypedef char NativeSlotStride[sizeof(Slot) == 0x5d4 ? 1 : -1];\ntypedef char NativeSlotFileOffset[offsetof(Slot, file) == 0x5b8 ? 1 : -1];\n"
+        ],
+        [
+          101,
+          1,
+          "    u32 a7;\n"
+        ],
+        [
+          156,
+          7,
+          "typedef MBNativeFile Entry;\n"
+        ],
+        [
+          169,
+          1,
+          "    u32 next;\n"
+        ],
+        [
+          175,
+          2,
+          "    u32 first, node, cursor;\n"
+        ],
+        [
+          188,
+          2,
+          "\n"
+        ],
+        [
+          232,
+          1,
+          "        MI_CpuFill8((u8 *)MB_PTR(s, 8) + first, 0, last - first);\n"
+        ],
+        [
+          234,
+          1,
+          "        MI_CpuCopy8((u8 *)MB_PTR(s, 4) + first, (u8 *)MB_PTR(s, 8) + first, last - first);\n"
+        ],
+        [
+          267,
+          1,
+          "        if (MB_PTR(mbc, 0x1d40 + i * 0x5d4) == file) {\n"
+        ],
+        [
+          281,
+          1,
+          "    MB_NativeForget(GetSlot(free), 0x5d4);\n    MB_PTR(mbc, 0x1d40 + offset) = file;\n"
+        ],
+        [
+          284,
+          1,
+          "    MI_CpuCopy8(((MBNativeFile *)file)->userData, (u8 *)info + 0xc4, 32);\n"
+        ],
+        [
+          286,
+          0,
+          "        MB_NativeForget(GetSlot(free), 0x5d4);\n"
+        ],
+        [
+          299,
+          1,
+          "            MB_PTR(mbc, 0x1d44 + offset) = data;\n"
+        ],
+        [
+          301,
+          1,
+          "            MB_PTR(mbc, 0x1d54 + offset) = cache;\n"
+        ],
+        [
+          303,
+          1,
+          "            MB_PTR(mbc, 0x1d58 + offset) = payload;\n"
+        ],
+        [
+          307,
+          1,
+          "    if (((W36016Cache *)MB_PTR(mbc, 0x1d54 + offset))->available && !MBi_IsTaskAvailable()) {\n"
+        ],
+        [
+          348,
+          1,
+          "        u32 addr = h->a7;\n"
+        ],
+        [
+          382,
+          2,
+          "        s->dst = MB_DS_ROM_HEADER;\n        s->src = MB_DS_ROM_HEADER;\n"
+        ],
+        [
+          455,
+          1,
+          "        if (address < MB_DS_ROM_HEADER || address + size > 0x27fff60) {\n"
+        ],
+        [
+          606,
+          1,
+          "    Node *q = ((Node *)MB_PTR(&gMbBeaconState, 0x18));\n"
+        ],
+        [
+          608,
+          1,
+          "        MB_PTR(&gMbBeaconState, 0x18) = p;\n"
+        ],
+        [
+          610,
+          2,
+          "        while (MB_PTR(q, 0x4bc)) {\n            q = MB_PTR(q, 0x4bc);\n"
+        ],
+        [
+          613,
+          1,
+          "        MB_PTR(q, 0x4bc) = p;\n"
+        ],
+        [
+          615,
+          1,
+          "    MB_PTR(p, 0x4bc) = NULL;\n"
+        ],
+        [
+          619,
+          2,
+          "    MB_NativeForget(&gMbBeaconState, 0x24);\n    MB_PTR(&gMbBeaconState, 0x18) = NULL;\n    MB_PTR(&gMbBeaconState, 0x1c) = NULL;\n"
+        ],
+        [
+          662,
+          1,
+          "    if (!((Node *)MB_PTR(&gMbBeaconState, 0x18))) {\n"
+        ],
+        [
+          670,
+          2,
+          "        if (((Node *)MB_PTR(&gMbBeaconState, 0x1c)) && MB_PTR(MB_PTR(&gMbBeaconState, 0x1c), 0x4bc)) {\n            next = MB_PTR(MB_PTR(&gMbBeaconState, 0x1c), 0x4bc);\n"
+        ],
+        [
+          673,
+          1,
+          "            next = ((Node *)MB_PTR(&gMbBeaconState, 0x18));\n"
+        ],
+        [
+          675,
+          1,
+          "        MB_PTR(&gMbBeaconState, 0x1c) = next;\n"
+        ],
+        [
+          678,
+          1,
+          "    gMbBeaconState.parameter = ((Node *)MB_PTR(&gMbBeaconState, 0x1c))->mode;\n"
+        ],
+        [
+          688,
+          1,
+          "    p = ((Node *)MB_PTR(&gMbBeaconState, 0x1c));\n"
+        ],
+        [
+          691,
+          1,
+          "        MB_PTR(&gMbBeaconState, 0x20) = (char *)p;\n"
+        ],
+        [
+          694,
+          1,
+          "        MB_PTR(&gMbBeaconState, 0x20) = (char *)p + 0x220;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_init.c": {
+      "sha256": "b0811a2b3f1a6662424e045fbda6b86c2a2a7936fbef802554313f23fc428551",
+      "output_sha256": "f32eb3b682ba7498352b569df85fb86aceecf898514772514b7b90721b58e401",
+      "edits": [
+        [
+          16,
+          2,
+          "    u32 work, parent;\n"
+        ],
+        [
+          40,
+          1,
+          "    if (((u8 *)MB_PTR(&gMbGlobalState, 12)) != NULL && H(((u8 *)MB_PTR(&gMbGlobalState, 12)), 0x1316) != 0) {\n"
+        ],
+        [
+          43,
+          2,
+          "    w = (u8 *)(((uintptr_t)work + 0x1f) & ~(uintptr_t)0x1f);\n    p = (u8 *)(((uintptr_t)w + 0x1f + 0x1e00) & ~(uintptr_t)0x1f);\n"
+        ],
+        [
+          55,
+          2,
+          "    MB_PTR(&gMbGlobalState, 8) = w;\n    MB_PTR(&gMbGlobalState, 12) = p;\n    MB_NativeForget(w, 0x1e00);\n    MB_NativeForget(p, 0x7d00);\n"
+        ],
+        [
+          81,
+          1,
+          "    MB_PTR(w, 0x504) = p + 0x400;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_calc_block.c": {
+      "sha256": "f97a673482a79e31aad21c074b3c1b45c4e14ef6da54f88111c3479b46b6dc57",
+      "output_sha256": "a83c0649254b9d6ee5d6a69d241d0a57c1e0a5ef94836226d69f648165a9b8c1",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          4,
+          0,
+          "extern u8 gMbGlobalState[];\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_comm.c": {
+      "sha256": "5689da945965c883d975c8aeda6e398a0110735bd296808413a57e67413e002c",
+      "output_sha256": "efd57fe392996e670f0de7d403c59db5042a2808ac9b861a2bc5979582cd3411",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          101,
+          1,
+          "    MB_PARENT(mbc) = cb;\n"
+        ],
+        [
+          170,
+          1,
+          "    void (*cb)(u32, u32, void *) = MB_PARENT(mbc);\n"
+        ],
+        [
+          287,
+          1,
+          "        void (*callback)(u32, u32, void *) = MB_PARENT(MB_PTR(&gMbGlobalState, 12));\n        MB_NativeForget(MB_PTR(&gMbGlobalState, 12), 0x7d00);\n        MB_NativeForget(gMbBeaconState, 0x24);\n"
+        ],
+        [
+          289,
+          1,
+          "        MB_PTR(&gMbGlobalState, 12) = NULL;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_data.c": {
+      "sha256": "8b0f3958b67a8dcccc7a5a850179fd0719053b965871d288ec09f1efc91f21cc",
+      "output_sha256": "de60c5f9a7cd653b8874cdbee420f269cdf032ed3a84a17b119f4f47bdcdcbe7",
+      "edits": [
+        [
+          16,
+          1,
+          "    u32 destination;\n"
+        ],
+        [
+          24,
+          1,
+          "    u32 archive;\n"
+        ],
+        [
+          29,
+          2,
+          "    u32 cache;\n    u32 owner;\n"
+        ],
+        [
+          53,
+          1,
+          "void MBi_ReloadCache(void *);\n"
+        ],
+        [
+          119,
+          3,
+          "void MBi_ReloadCache(void *context) {\n    Request *request = context;\n    Owner *owner = MB_PTR(request, 0x14);\n    Cache *c = MB_PTR(request, 0x10);\n"
+        ],
+        [
+          125,
+          1,
+          "        archive = MB_PTR(owner, 0x18);\n"
+        ],
+        [
+          129,
+          1,
+          "        if (FS_ReadFile(&file, MB_PTR(c, 8), c->size) == c->size) {\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_recv_child.c": {
+      "sha256": "9f544e6cf50cb9cd9fb1eaede9f62fb859d0b4f239765fdf70d2f56735dbdc6d",
+      "output_sha256": "798e3f6dc3265a2536ee76372f0b652bef3675ec48e2cb87685527635901393e",
+      "edits": [
+        [
+          1,
+          0,
+          "extern u8 gMbGlobalState[];\n"
+        ],
+        [
+          2,
+          0,
+          "#define mbc ((ReceiverParent *)MB_PTR(&gMbGlobalState, 12))\n"
+        ],
+        [
+          12,
+          5,
+          "typedef MBNativeFile ReceiverFile;\n"
+        ],
+        [
+          19,
+          1,
+          "    u32 file;\n"
+        ],
+        [
+          70,
+          1,
+          "\n"
+        ],
+        [
+          118,
+          1,
+          "        if (entry >= 16 || !mbc->files[entry].available || mbc->ids[child - 1] != ((ReceiverFile *)MB_PTR(mbc, 0x1d40 + entry * 0x5d4))->game) {\n"
+        ],
+        [
+          127,
+          1,
+          "            if (count >= ((ReceiverFile *)MB_PTR(mbc, 0x1d40 + entry * 0x5d4))->flag) {\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_send_block.c": {
+      "sha256": "ed7ecc5654c63429db5e937e87cce2331ace494d8cbc3a007da364c7ed1ccf06",
+      "output_sha256": "d70373365a581afea4644541277d48cd26c92508b922f5833910d4deca6592a5",
+      "edits": [
+        [
+          11,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          37,
+          5,
+          "\n"
+        ],
+        [
+          53,
+          2,
+          "    u32 cache; /* 0x1d54 */\n    u32 base;    /* 0x1d58 */\n"
+        ],
+        [
+          77,
+          2,
+          "    u32 cache;\n    u32 base;\n"
+        ],
+        [
+          125,
+          2,
+          "    addr = info.offset - SLOT(CUR)->table[info.seg] + ((u32 *)MB_PTR(mbc, 0x1d58 + CUR * 0x5d4))[info.seg];\n    cache = MB_PTR(mbc, 0x1d54 + CUR * 0x5d4);\n"
+        ],
+        [
+          147,
+          2,
+          "                MB_PTR(task, 0x10) = entry;\n                MB_PTR(task, 0x14) = cache;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_send_data.c": {
+      "sha256": "16c512d4b83d4a8b9cdded42fe00aef36da4cdfb014e37ef67452057e2775d5b",
+      "output_sha256": "69e81a57125310c6c397e759fd9c1ec9eff37fb6c4a809b3b1761c054c1d47d6",
+      "edits": [
+        [
+          2,
+          0,
+          "#define mbc ((char *)MB_PTR(&gMbGlobalState, 12))\nextern u8 gMbGlobalState[];\n"
+        ],
+        [
+          7,
+          1,
+          "\n"
+        ],
+        [
+          33,
+          1,
+          "void MBi_ReloadCache(void *);\n"
+        ],
+        [
+          45,
+          1,
+          "        switch (*(u32 *)((uintptr_t)root + 0x14e4 + i * 4)) {\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_start_end.c": {
+      "sha256": "efa156af8838b7f02f22501b870d6f378e7ee785b3ea0a09edc6b6081386086f",
+      "output_sha256": "c4deaf68b2bd265ac22145561f99521b68707ed553f6a0ff3ab8489947bcaaee",
+      "edits": [
+        [
+          25,
+          1,
+          "    u32 callback; // 0x508\n"
+        ],
+        [
+          30,
+          1,
+          "    u32 work; // 0x08\n"
+        ],
+        [
+          44,
+          1,
+          "    u32 work; // 0x08\n"
+        ],
+        [
+          47,
+          2,
+          "extern int WM_Initialize(void *, void (*)(void *), u16);\nextern void WM_SetIndCallback(void (*)(void *));\n"
+        ],
+        [
+          55,
+          2,
+          "extern void MBi_CommParentCallback(int, void *);\nextern void MBi_ParentCallback(void *);\n"
+        ],
+        [
+          70,
+          0,
+          "static void ResetAfterTask(void *unused) { (void)unused; (void)MBi_OnReset(); }\n"
+        ],
+        [
+          117,
+          4,
+          "                status = WM_Initialize(MB_PTR(gMbGlobalState, 4), MB_IND(MB_PTR(gMbGlobalState, 8)), dma);\n"
+        ],
+        [
+          126,
+          1,
+          "        WM_SetIndCallback(MB_IND(MB_PTR(gMbGlobalState, 8)));\n"
+        ],
+        [
+          130,
+          1,
+          "    WM_SetIndCallback(MB_IND(MB_PTR(gMbGlobalState, 8)));\n"
+        ],
+        [
+          139,
+          1,
+          "    void (*callback)(u32, u32, void *);\n"
+        ],
+        [
+          143,
+          2,
+          "    MB_PTR(gMbGlobalState, 4) = (void *)(((uintptr_t)parent + 0x7d1f) & ~(uintptr_t)31);\n    callback = MB_PARENT(parent);\n    MB_NativeForget(parent + 0x1340, 0x69c0);\n"
+        ],
+        [
+          158,
+          2,
+          "    MB_WM(MB_PTR(gMbGlobalState, 8)) = MBi_CommParentCallback;\n    MB_IND(MB_PTR(gMbGlobalState, 8)) = MBi_ParentCallback;\n"
+        ],
+        [
+          186,
+          1,
+          "    U32((void *)MB_PTR(gMbGlobalState, 12), 0x1320) = 1;\n"
+        ],
+        [
+          191,
+          1,
+          "    int result = WM_Reset(MB_IND(MB_PTR(gMbGlobalState, 8)));\n"
+        ],
+        [
+          206,
+          1,
+          "    if (!((MbEndWork *)MB_PTR(gMbGlobalState, 8))->active) {\n"
+        ],
+        [
+          210,
+          1,
+          "    if (((MbEndWork *)MB_PTR(gMbGlobalState, 8))->ending) {\n"
+        ],
+        [
+          213,
+          2,
+          "    ((MbEndWork *)MB_PTR(gMbGlobalState, 8))->scanning = 0;\n    ((MbEndWork *)MB_PTR(gMbGlobalState, 8))->ending = 1;\n"
+        ],
+        [
+          216,
+          1,
+          "        MBi_EndTaskThread(ResetAfterTask);\n"
+        ],
+        [
+          228,
+          1,
+          "    if (!U32((void *)MB_PTR(gMbGlobalState, 12), 0x1320)) {\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_parent_util.c": {
+      "sha256": "fe816ed143b3bfd4ba7184f7394816e3c2f9bbf4cf528f4d6ef5841f7bdcc3c8",
+      "output_sha256": "40e171c37262175158d47ffedb311719f4fe72c40d404481582b82d565c3298c",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_read_segment.c": {
+      "sha256": "53acd4b0ee05bd3df2b20fb50f6ec507407225f21defa66875deab1ed6becc8a",
+      "output_sha256": "cdab35dbee78518a735e9fe526d8b750019f975169a79f1e9b161267408ab4f0",
+      "edits": [
+        [
+          23,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          32,
+          1,
+          "    u32 archive;\n"
+        ],
+        [
+          39,
+          1,
+          "    u32 source, destination;\n"
+        ],
+        [
+          91,
+          0,
+          "    if (!file) { return 0; } /* Runtime blocker: DS self-image mapping unavailable. */\n"
+        ],
+        [
+          150,
+          1,
+          "            MB_PTR(cache, 0x18) = archive;\n"
+        ],
+        [
+          188,
+          14,
+          "                /* The self-image operation requires a DS address mapping. */\n                result = 0;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_task_piece_buffer.c": {
+      "sha256": "6ee2c6f0d887b4af907c67bf26f85cb496ddaf8ebc06beb9f2e514bbe5f8eff2",
+      "output_sha256": "f6db5eadc9fe55e7c0c091e3cfcb0ff270a07e06da8b5b98433cadf247b6d8c1",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          53,
+          2,
+          ""
+        ],
+        [
+          56,
+          11,
+          ""
+        ],
+        [
+          109,
+          0,
+          "    MB_NativeForget(p, 0x20);\n"
+        ],
+        [
+          116,
+          1,
+          "void MBi_SetTask(Task *t, MBNativeTaskCallback fn, MBNativeTaskCallback cb, u32 priority) {\n"
+        ],
+        [
+          118,
+          1,
+          "    Task *volatile *head = (Task *volatile *)((u8 *)thread + sizeof(OSThread));\n"
+        ],
+        [
+          142,
+          2,
+          "        MB_NativeReference(t, 8)->task = fn;\n        MB_NativeReference(t, 12)->task = cb;\n"
+        ],
+        [
+          145,
+          1,
+          "            if (t == (Task *)((u8 *)thread + sizeof(OSThread) + sizeof(void *))) {\n"
+        ],
+        [
+          152,
+          3,
+          "            if (t == (Task *)((u8 *)thread + sizeof(OSThread) + sizeof(void *))) {\n                while (MB_NativeReference(cur, 0)->next) {\n                    cur = MB_NativeReference(cur, 0)->next;\n"
+        ],
+        [
+          156,
+          1,
+          "                MB_NativeReference(cur, 0)->next = t;\n"
+        ],
+        [
+          161,
+          1,
+          "                    MB_NativeReference(t, 0)->next = cur;\n"
+        ],
+        [
+          168,
+          1,
+          "                    next = MB_NativeReference(cur, 0)->next;\n"
+        ],
+        [
+          172,
+          2,
+          "                    MB_NativeReference(t, 0)->next = next;\n                    MB_NativeReference(cur, 0)->next = t;\n"
+        ],
+        [
+          181,
+          1,
+          "void MBi_EndTaskThread(MBNativeTaskCallback cb) {\n"
+        ],
+        [
+          184,
+          1,
+          "        MBi_SetTask((Task *)((u8 *)gMbTaskWork + sizeof(OSThread) + sizeof(void *)), NULL, cb, 0);\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_task_thread.c": {
+      "sha256": "6bb2f330a068e269ee9d56dc538618149f5e94e5351784aa9416e3270f45181c",
+      "output_sha256": "5508f577c5993afa64b6f30728892d225600499bd22945c098f3f288f9aabf86",
+      "edits": [
+        [
+          8,
+          1,
+          "    u32 data;\n"
+        ],
+        [
+          18,
+          7,
+          "\n"
+        ],
+        [
+          54,
+          1,
+          "                MI_CpuCopy8((u8 *)MB_PTR(p, 8) + pos, buf, len);\n"
+        ],
+        [
+          69,
+          1,
+          "        MBNativeTaskCallback done;\n"
+        ],
+        [
+          77,
+          1,
+          "        w->queue = MB_PTR(w->queue, 0);\n"
+        ],
+        [
+          80,
+          1,
+          "        done = MB_NativeReference(task, 8)->task;\n"
+        ],
+        [
+          85,
+          1,
+          "        done = MB_NativeReference(task, 12)->task;\n"
+        ],
+        [
+          91,
+          1,
+          "        MB_PTR(task, 0) = NULL;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_wm_callbacks.c": {
+      "sha256": "18f311ef3251832976d933b5487249178cda5ed2080619b78b5a9c88ac4e8476",
+      "output_sha256": "152407e6558f654c466dbe132bce3dccbccfc59d51cebddae1c5adef1cd36703",
+      "edits": [
+        [
+          14,
+          1,
+          "    u32 receive; // 0x504\n"
+        ],
+        [
+          20,
+          1,
+          "    u32 callback; // 0x51C\n"
+        ],
+        [
+          74,
+          1,
+          "    u32 mpbuf; // 0x504\n"
+        ],
+        [
+          80,
+          2,
+          "    u32 notify; // 0x51C\n    u32 connect;               // 0x520\n"
+        ],
+        [
+          99,
+          0,
+          "typedef char MbChildMP[offsetof(MbChild, mpbuf) == 0x504 ? 1 : -1];\ntypedef char MbChildNotify[offsetof(MbChild, notify) == 0x51c ? 1 : -1];\ntypedef char MbChildConnect[offsetof(MbChild, connect) == 0x520 ? 1 : -1];\ntypedef char MbParentNotify[offsetof(MbParentControl, callback) == 0x51c ? 1 : -1];\n"
+        ],
+        [
+          106,
+          3,
+          "        u32 bytes;\n        u32 parentControl;\n        u32 child;\n"
+        ],
+        [
+          111,
+          1,
+          "        u32 parentWork;\n"
+        ],
+        [
+          114,
+          1,
+          "    u32 scanBuffer;    // 0x20\n"
+        ],
+        [
+          119,
+          0,
+          "\ntypedef char MbGlobalScanOffset[offsetof(MbGlobal, scanChannel) == 0x24 ? 1 : -1];\n"
+        ],
+        [
+          170,
+          1,
+          "    u8 *p = ((u8 *)MB_PTR(&gMbGlobalState, 8));\n"
+        ],
+        [
+          175,
+          1,
+          "    u8 *p = ((u8 *)MB_PTR(&gMbGlobalState, 8));\n"
+        ],
+        [
+          203,
+          1,
+          "    if (isParentFree() && *(u16 *)(((u8 *)MB_PTR(&gMbGlobalState, 8)) + 0x52a) != 0) {\n"
+        ],
+        [
+          217,
+          4,
+          "    void *parentOwner = MB_PTR(&gMbGlobalState, 12);\n    void (*cb)(int, void *);\n    *(u8 *)(((u8 *)MB_PTR(&gMbGlobalState, 8)) + 0x50d) = 0;\n    *(u16 *)((u8 *)((MbParentWork *)MB_PTR(&gMbGlobalState, 12)) + 0x1316) = 0;\n    cb = MB_WM(MB_PTR(&gMbGlobalState, 8));\n    MB_NativeForget(MB_PTR(&gMbGlobalState, 8), 0x1e00);\n\n"
+        ],
+        [
+          223,
+          0,
+          "    }\n    if (MB_PTR(&gMbGlobalState, 12) == parentOwner && !*(u16 *)((u8 *)parentOwner + 0x1316)) {\n        MB_NativeForget(parentOwner, 0x7d00);\n"
+        ],
+        [
+          227,
+          2,
+          "    MbParentControl *c = ((MbParentControl *)MB_PTR(&gMbGlobalState, 8));\n    MBi_CheckWmErrcode(14, WM_StartMPEx(MBi_ParentCallback, MB_PTR(c, 0x504), c->receiveSize, (u8 *)c + 64, c->sendSize, (u16)option, 0, 0, 0, 1, 1));\n"
+        ],
+        [
+          283,
+          1,
+          "            if (((MbParentControl *)MB_PTR(&gMbGlobalState, 8))->active == 0 && ((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->starting == 0) {\n"
+        ],
+        [
+          285,
+          1,
+          "                ((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->starting = 1;\n"
+        ],
+        [
+          311,
+          1,
+          "        ((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->starting = 0;\n"
+        ],
+        [
+          327,
+          1,
+          "        if (((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->delay) {\n"
+        ],
+        [
+          330,
+          1,
+          "                if (((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->children[i]) {\n"
+        ],
+        [
+          359,
+          1,
+          "        if (((MbParentWork *)MB_PTR(&gMbGlobalState, 12))->alternate == 0) {\n"
+        ],
+        [
+          433,
+          1,
+          "        MB_WM(MB_PTR(&gMbGlobalState, 8))(9, p);\n"
+        ],
+        [
+          440,
+          1,
+          "#define NOTIFY(code, arg)  MB_WM(c)((code), (arg))\n"
+        ],
+        [
+          461,
+          1,
+          "    return WM_StartMPEx(MBi_ChildCallback, MB_PTR(c, 0x504), c->recvSize, c->sendBuffer, c->sendSize, frequency, 0, 0, 0, 1, 1);\n"
+        ],
+        [
+          517,
+          1,
+          "    MbChild *c = ((MbChild *)MB_PTR(&gMbGlobalState, 8));\n"
+        ],
+        [
+          529,
+          1,
+          "        MB_PTR(&gMbGlobalState, 0x20) = c->scanImage;\n"
+        ],
+        [
+          567,
+          1,
+          "            void *cn = MB_PTR(c, 0x520);\n"
+        ],
+        [
+          627,
+          1,
+          "        if (!((MbChild *)MB_PTR(&gMbGlobalState, 8))->ending) {\n"
+        ],
+        [
+          638,
+          1,
+          "        ((MbChild *)MB_PTR(&gMbGlobalState, 8))->active = 0;\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/mb/mb_wm_error.c": {
+      "sha256": "20f388de9036cfdebf82b2ff7db1aac7af57aa6f4a7a02b92c96e6866429f2b4",
+      "output_sha256": "828403676c43207e61f8878fccbc89ac8ab61320e45383eb67e4c0bdb1755892",
+      "edits": [
+        [
+          1,
+          1,
+          ""
+        ],
+        [
+          74,
+          1,
+          "    cb = MB_WM(MB_PTR(gMbGlobalState, 8));\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroSDK/src/wm_requests.c": {
+      "sha256": "224be3a3adef3221a15676f8f54325fbc3b5c0b737155f7221b7b97ef3495c94",
+      "output_sha256": "224be3a3adef3221a15676f8f54325fbc3b5c0b737155f7221b7b97ef3495c94",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/fnd_expheap.c": {
+      "sha256": "061ef0c5417a0a73316e8603745c55a74eced798e1b2db91a6a4fecac566579c",
+      "output_sha256": "55d74c4c5f97e5f5f31821d12ef1aed1f49dd7f7e416bcd8f1510ce431707ffb",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          18,
+          1,
+          "    return start + size;\n"
+        ],
+        [
+          44,
+          1,
+          "    region->end = (u8 *)(block + 1) + block->blockSize;\n"
+        ],
+        [
+          122,
+          1,
+          "    freeRgnB.start = address + size;\n"
+        ],
+        [
+          159,
+          1,
+          "        u8 *aligned = (u8 *)(((uintptr_t)start + (uintptr_t)alignment) & ~(uintptr_t)alignment);\n"
+        ],
+        [
+          189,
+          2,
+          "        u8 *end = (start + block->blockSize);\n        u8 *aligned = (u8 *)((uintptr_t)(end - size) & ~(uintptr_t)(alignment - 1));\n"
+        ],
+        [
+          216,
+          1,
+          "        if ((uintptr_t)block < (uintptr_t)region->start) {\n"
+        ],
+        [
+          242,
+          3,
+          "    uintptr_t begin = (uintptr_t)startAddress;\n    uintptr_t alignment = _Alignof(ExpHeap);\n    if (_Alignof(ExpHeapBlock) > alignment) {\n        alignment = _Alignof(ExpHeapBlock);\n    }\n    uintptr_t mask = alignment - 1;\n    if (begin > UINTPTR_MAX - size || begin > UINTPTR_MAX - mask) {\n"
+        ],
+        [
+          247,
+          1,
+          "    uintptr_t end = (begin + size) & ~mask;\n    uintptr_t aligned = (begin + mask) & ~mask;\n    if (aligned > end ||\n        end - aligned < sizeof(ExpHeap) + sizeof(ExpHeapBlock) + 4) {\n        return NULL;\n    }\n    return (NNSFndHeapHandle)InitExpHeap((void *)aligned, (void *)end, optFlag);\n"
+        ],
+        [
+          257,
+          0,
+          "    const u32 mask = _Alignof(ExpHeapBlock) - 1;\n"
+        ],
+        [
+          260,
+          1,
+          "    if (size > UINT32_MAX - mask) {\n        return NULL;\n    }\n    size = (size + mask) & ~mask;\n"
+        ],
+        [
+          262,
+          0,
+          "        if (alignment < (int)_Alignof(ExpHeapBlock)) {\n            alignment = _Alignof(ExpHeapBlock);\n        }\n"
+        ],
+        [
+          263,
+          0,
+          "    }\n    if (alignment > -(int)_Alignof(ExpHeapBlock)) {\n        alignment = -(int)_Alignof(ExpHeapBlock);\n"
+        ],
+        [
+          281,
+          1,
+          "    const u32 mask = _Alignof(ExpHeapBlock) - 1;\n    if (size > UINT32_MAX - mask) {\n        return 0;\n    }\n    size = (size + mask) & ~mask;\n"
+        ],
+        [
+          287,
+          1,
+          "        adjacent = (ExpHeapBlock *)(((u8 *)(block + 1) + oldSize));\n"
+        ],
+        [
+          303,
+          1,
+          "            grow.start = (data + size);\n"
+        ],
+        [
+          319,
+          2,
+          "        shrink.start = (data + size);\n        shrink.end = ((u8 *)(block + 1) + block->blockSize);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/fnd_frameheap.c": {
+      "sha256": "8e8a639cf0f77984f2ebebc6b0e0bce826972bbb80542a964b90b6404837cc42",
+      "output_sha256": "6d73f11a466bf651cde0da1bbff917270c1a62ef441f13ae959b20ceb8aecbff",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <stddef.h>\n#include <limits.h>\n"
+        ],
+        [
+          9,
+          1,
+          "    FrameHeap *heap = (FrameHeap *)(\n        (u8 *)frameHead - offsetof(FrameHeap, frame));\n    return (u8)heap->head.attribute;\n"
+        ],
+        [
+          22,
+          4,
+          "    if (!alignment || (alignment & (alignment - 1))) {\n"
+        ],
+        [
+          28,
+          1,
+          "    uintptr_t cursor = (uintptr_t)old;\n    uintptr_t limit = (uintptr_t)frameHead->tail;\n    uintptr_t mask = (uintptr_t)alignment - 1;\n    if (cursor > limit || cursor > UINTPTR_MAX - mask) {\n        return NULL;\n    }\n    uintptr_t aligned = (cursor + mask) & ~mask;\n    if (aligned > limit || size > limit - aligned ||\n        aligned - cursor > UINT32_MAX - size) {\n        return NULL;\n    }\n    u8 *next = (u8 *)aligned;\n    u8 *end = (u8 *)(aligned + size);\n    u32 actual = (u32)(aligned + size - cursor);\n"
+        ],
+        [
+          38,
+          3,
+          "    if (!alignment || (alignment & (alignment - 1))) {\n"
+        ],
+        [
+          43,
+          1,
+          "    uintptr_t cursor = (uintptr_t)old;\n    uintptr_t floor = (uintptr_t)frameHead->head;\n    uintptr_t mask = (uintptr_t)alignment - 1;\n    if (cursor < floor || size > cursor - floor) {\n        return NULL;\n    }\n    uintptr_t aligned = (cursor - size) & ~mask;\n    if (aligned < floor || cursor - aligned > UINT32_MAX) {\n        return NULL;\n    }\n    u8 *next = (u8 *)aligned;\n    u32 actual = (u32)(cursor - aligned);\n"
+        ],
+        [
+          66,
+          3,
+          "    uintptr_t address = (uintptr_t)startAddress;\n    uintptr_t alignment = _Alignof(FrameHeap);\n    uintptr_t mask = alignment - 1;\n    if (address > UINTPTR_MAX - size ||\n        address > UINTPTR_MAX - mask) {\n"
+        ],
+        [
+          71,
+          1,
+          "    uintptr_t end = (address + size) & ~(uintptr_t)3;\n    uintptr_t begin = (address + mask) & ~mask;\n    if (begin > end || end - begin < sizeof(FrameHeap)) {\n        return NULL;\n    }\n    return &InitFrameHeap((FrameHeap *)begin, (void *)end, optFlag)->head;\n"
+        ],
+        [
+          79,
+          0,
+          "    if (alignment == 0 || alignment == INT_MIN) {\n        return NULL;\n    }\n"
+        ],
+        [
+          81,
+          0,
+          "    }\n    if (size > UINT32_MAX - 3) {\n        return NULL;\n"
+        ],
+        [
+          103,
+          3,
+          "    if (alignment == 0 || alignment == INT_MIN) {\n"
+        ],
+        [
+          108,
+          1,
+          "    alignment = abs(alignment);\n    uintptr_t a = (uintptr_t)alignment;\n    if (a & (a - 1)) {\n        return 0;\n    }\n    uintptr_t cursor = (uintptr_t)frameHeap->frame.head;\n    uintptr_t limit = (uintptr_t)frameHeap->frame.tail;\n    uintptr_t mask = a - 1;\n    if (cursor > limit || cursor > UINTPTR_MAX - mask) {\n        return 0;\n    }\n    uintptr_t aligned = (cursor + mask) & ~mask;\n    if (aligned > limit) {\n        return 0;\n    }\n    p = (void *)aligned;\n    uintptr_t available = limit - (uintptr_t)p;\n    return available > UINT32_MAX ? UINT32_MAX : (u32)available;\n"
+        ],
+        [
+          116,
+          1,
+          "    FrameHeapState *state = AllocFromHead__FrameHeap(&frameHeap->frame, sizeof(FrameHeapState), _Alignof(FrameHeapState));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/fnd_heapcommon.c": {
+      "sha256": "83094fea9a0502f7d786a83867024ef9bd53697562d4cc680fbe98f3f8df81c8",
+      "output_sha256": "e87c6651d8ece7f35541094a587497241190545756a75b52ac22cd4ed9779d37",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stddef.h>\n"
+        ],
+        [
+          3,
+          2,
+          "BOOL gFndRootHeapListInitialized; // root heap list initialised\nNNSFndList gFndRootHeapList;      // heaps that are not contained in another heap\n"
+        ],
+        [
+          34,
+          1,
+          "    NNS_FndInitList(&heap->childList, offsetof(NNSiFndHeapHead, link));\n"
+        ],
+        [
+          36,
+          1,
+          "        NNS_FndInitList(&gFndRootHeapList, offsetof(NNSiFndHeapHead, link));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_animation.c": {
+      "sha256": "af34134d74ff20d4f804201dd258344f4fa7054615f5b4b1c119f8fd0dfac4d5",
+      "output_sha256": "74632998790eb06b9ec70f4373ca69341032533f6e61aaaeb1bf706a7feb3125",
+      "edits": [
+        [
+          166,
+          1,
+          "    return (u16)(pAnimCtrl->pCurrent - pAnimCtrl->pAnimSequence->pAnmFrameArray);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_canvas_arrange.c": {
+      "sha256": "98757701380c9f6449d56c4c1113798576c8ef3137da9c500fde5b7ebc132d70",
+      "output_sha256": "e06fe28231ca6f3f3a15e49db504373b589c281720d8b5b6eb8a2822a1f0626b",
+      "edits": [
+        [
+          64,
+          1,
+          "    x = x ? __builtin_clz((unsigned int)x) : 32;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_cell_transfer_manager.c": {
+      "sha256": "ca555c1dceab145c91f6011ec0d750de22432769e612e6ac6dc9357f983bbaa9",
+      "output_sha256": "c57a7aeab4a47c80bab09b002fded665f2388718732f529e5799ff3cc4daa695",
+      "edits": [
+        [
+          29,
+          1,
+          ""
+        ],
+        [
+          31,
+          3,
+          "    gCellTransferStateManager.pTaskRegisterFunc = pTaskRegisterFunc;\n    gCellTransferStateManager.numCellState = numCellState;\n    gCellTransferStateManager.pCellStateArray = pCellStateArray;\n"
+        ],
+        [
+          35,
+          11,
+          "        NNSG2dCellTransferState *fields = (NNSG2dCellTransferState *)state;\n        NNSi_G2dInitializeVRamLocation(&fields->dstVramLocation);\n        fields->szDst = 0;\n        fields->pSrcNCGR = NULL;\n        fields->pSrcNCBR = NULL;\n        fields->szSrcData = 0;\n        fields->bActive = 0;\n        fields->bDrawn = 0;\n        fields->bTransferRequested = 0;\n        fields->srcOffset = 0;\n        fields->szByte = 0;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_char_canvas.c": {
+      "sha256": "59bff9c0a82025edcd43b5ef24ae801a93d4188bd039381b9a5d64e24e573ae8",
+      "output_sha256": "885d269b70db029a97a9e8c385047eb3eb012aa3c43c9063a796c2ec717dd614",
+      "edits": [
+        [
+          371,
+          1,
+          "    x = x ? __builtin_clz((unsigned int)x) : 32;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_char_canvas_util.c": {
+      "sha256": "12562a3a09749a33b4f7f2ac6a6354c3137c1139440160f4002f1a6aeead8d2b",
+      "output_sha256": "ebd3cae94dc9c1f4a751449292933045332a7fb4cfcefb1d683a69093d4e0184",
+      "edits": [
+        [
+          7,
+          1,
+          "    x = x ? __builtin_clz((unsigned int)x) : 32;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_font_load.c": {
+      "sha256": "725e9271fe4e8e413479b3bd68cd8b43566edc8e2b09a863e645a178625073dd",
+      "output_sha256": "05cc4d2776852a00ecd3d0ca020bc1437a454452dc54f07823b9864cb7a843a7",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"g2d/resource_native.h\"\n"
+        ],
+        [
+          44,
+          33,
+          "    if (!HG_ResourceView(pHeader, (u32)'FINF')) OS_Terminate();\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_load.c": {
+      "sha256": "b407d09b3d091d24d1d98f0ae831cc49e1a3d204c49f820b67db394d11ac9a15",
+      "output_sha256": "02be63919f6ec3d99590477c362a3d85a62171501c91d0b66045529bffd6ffd0",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include \"g2d/resource_native.h\"\n"
+        ],
+        [
+          19,
+          35,
+          "    HG_ResourceRequireNative(pAnimBank); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          67,
+          2,
+          "    if (!pCellBank->numCells) return NULL;\n    NNSG2dCellOAMAttrData *first = NNS_G2dGetCellDataByIdx(pCellBank, 0)->pOamAttrArray;\n    for (u16 i = 1; i < pCellBank->numCells; ++i) {\n        NNSG2dCellOAMAttrData *p = NNS_G2dGetCellDataByIdx(pCellBank, i)->pOamAttrArray;\n        if ((uintptr_t)p < (uintptr_t)first) first = p;\n"
+        ],
+        [
+          70,
+          1,
+          "    return first;\n"
+        ],
+        [
+          83,
+          7,
+          "    if (idx >= pCellBank->numCells) return NULL;\n    size_t stride = sizeof(NNSG2dCellData) + ((pCellBank->cellBankAttr & 1) ? 8 : 0);\n    return (const NNSG2dCellData *)((const u8 *)pCellBank->pCellDataArrayHead + idx * stride);\n"
+        ],
+        [
+          93,
+          23,
+          "    HG_ResourceRequireNative(pCellBank); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          130,
+          11,
+          "    HG_ResourceRequireNative(pMCBank); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          158,
+          1,
+          "    HG_ResourceRequireNative(pCharData); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          167,
+          1,
+          "    HG_ResourceRequireNative(pCharData); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          181,
+          1,
+          "    HG_ResourceRequireNative(pPltCmpInfo); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          185,
+          1,
+          "    HG_ResourceRequireNative(pPlttData); /* Already decoded: no second relocation. */\n"
+        ],
+        [
+          195,
+          10,
+          "    size_t size = HG_ResourceFileSize(pFile), payloadSize;\n    if (!size) return NULL;\n    char magic[4], tag[4] = {(char)signature, (char)(signature >> 8), (char)(signature >> 16), (char)(signature >> 24)};\n    memcpy(magic, pFile, 4);\n    const u8 *p = hg_g2d_block(pFile, size, magic, tag, &payloadSize);\n    return p ? (void *)(p - 8) : NULL;\n"
+        ],
+        [
+          208,
+          5,
+          "    HG_ResourceRequireNative(pAttrBank); /* Already decoded: no second relocation. */\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_oam.c": {
+      "sha256": "23a6d1cf8b44458bdce5f8eb7a223c4e64474fa2f35f10e5818daddb0c2e1a34",
+      "output_sha256": "5001e2762110960ec0cabe0717d9c899b377ba639682bc32860722d4c5a2ca7f",
+      "edits": [
+        [
+          206,
+          0,
+          "#ifdef SDK_64BIT\n        /*\n         * Preserve the full ARM64 host pointer.\n         * pMan->type is a buffer index, not an address.\n         */\n        oam = (u8 *)&gOamBuffers[pMan->type].oamBuffer[pMan->oam.first];\n#else\n"
+        ],
+        [
+          209,
+          0,
+          "#endif\n"
+        ],
+        [
+          218,
+          0,
+          "#ifdef SDK_64BIT\n        /*\n         * Preserve the full ARM64 host pointer.\n         * pMan->type is a buffer index, not an address.\n         */\n        oam = (u8 *)&gOamBuffers[pMan->type].oamBuffer[pMan->oam.first];\n#else\n"
+        ],
+        [
+          221,
+          0,
+          "#endif\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g2d_softsprite.c": {
+      "sha256": "1f3adbc4bcde2c50a968a29895315c597d9fb1bb76b5b80cd8e44e671b502770",
+      "output_sha256": "97b0e45ff605e536178e0ef1a9d33b79aabdda946e45028df4f9634d21d5521d",
+      "edits": [
+        [
+          9,
+          16,
+          "    G3_Begin(GX_BEGIN_QUADS);\n    G3_Direct1(G3OP_TEXCOORD, s0 | ((u32)t1 << 16));\n    G3_Direct2(G3OP_VTX_16, 0x10000000, 0);\n    G3_Direct1(G3OP_TEXCOORD, s1 | ((u32)t1 << 16));\n    G3_Direct2(G3OP_VTX_16, 0x10001000, 0);\n    G3_Direct1(G3OP_TEXCOORD, s1 | ((u32)t0 << 16));\n    G3_Direct2(G3OP_VTX_16, 0x1000, 0);\n    G3_Direct1(G3OP_TEXCOORD, s0 | ((u32)t0 << 16));\n    G3_Direct2(G3OP_VTX_16, 0, 0);\n    G3_End();\n"
+        ],
+        [
+          40,
+          1,
+          "    G3_StoreMtx(0);\n"
+        ],
+        [
+          53,
+          6,
+          "    G3_Translate((fx32)((u32)px << FX32_SHIFT),\n                 (fx32)((u32)py << FX32_SHIFT),\n                 (fx32)((u32)pz << FX32_SHIFT));\n    G3_Scale((fx32)((u32)sx << FX32_SHIFT),\n             (fx32)((u32)sy << FX32_SHIFT), FX32_ONE);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_anm_bma.c": {
+      "sha256": "c8dffd2cdf322ddfc31a43254a389fad0f13537e50bfaf74f9003d005c46db13",
+      "output_sha256": "c17b26de2dcffe26391f501d79386253df84484ed1ae717419eef2e251302d1e",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          144,
+          1,
+          "    uintptr_t dictAddr = (uintptr_t)pDict; // compared as an integer (needed for the match)\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_gecom.c": {
+      "sha256": "624cb68e415d5fba7e83fcf5dfd1decd6eb96bb62bd832dfe668388a5019bbff",
+      "output_sha256": "008c556fa9d330f8ed38010b9327d8780aff7e3f95c291a4c3455bbeed87dc2b",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <simulator/g3_handler.h>\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_kernel.c": {
+      "sha256": "b17970eef2a45f0fdc4c3d0ea9418199ac03e43727a00c56e43447e66a1a0711",
+      "output_sha256": "d701c4cd1eb04f94904d0f73833d4be5140d1593e12aa8c70bb2ddd63f8d67c6",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stddef.h>\n"
+        ],
+        [
+          8,
+          1,
+          "void GX_LoadTex(const void *src, u32 offset, u32 size);\n"
+        ],
+        [
+          11,
+          1,
+          "void GX_LoadTexPltt(const void *src, u32 offset, u32 size);\n"
+        ],
+        [
+          20,
+          1,
+          "        return (offsetof(NNSG3dAnmObj,mapData) + pResMdl->info.numMat * sizeof(u16) + (_Alignof(NNSG3dAnmObj)-1)) & ~(_Alignof(NNSG3dAnmObj)-1);\n"
+        ],
+        [
+          23,
+          1,
+          "        return (offsetof(NNSG3dAnmObj,mapData) + pResMdl->info.numNode * sizeof(u16) + (_Alignof(NNSG3dAnmObj)-1)) & ~(_Alignof(NNSG3dAnmObj)-1);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_model.c": {
+      "sha256": "20fe4a0b6e204a48001d1d9ad7b41ccff7856bdc9ce9016a4c0c5c9a344feb3e",
+      "output_sha256": "a64e9608fcff8b8c502c9351fa10a703024bb206b79324787280bd1e2fe705b7",
+      "edits": [
+        [
+          10,
+          1,
+          "        return (G3dResMat *)((u8 *)pResMdl + pResMdl->ofsMat);\n"
+        ],
+        [
+          90,
+          3,
+          "        u32 sizeUnit = *(u16 *)(pDict + ofsEntry);\n        u8 *pData = pDict + ofsEntry + 4;\n        return pData + sizeUnit * idx;\n"
+        ],
+        [
+          99,
+          3,
+          "        u8 *entry = GetDictData2(idx, pResMat + 4);\n        if (entry) {\n            return (G3dResMatData *)(pResMat + *(u32 *)entry);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_res_struct_accessor.c": {
+      "sha256": "1043cfb28f38d2a6dca3d960403365810d540f500384eaaa05d8f9888d985b39",
+      "output_sha256": "3de324329894d37dfd4db71e0dba1ec75c21fa5251c1c52fd2d12e352b4b74d8",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          54,
+          1,
+          "                child = *((const u8 *)((uintptr_t)pNode + dir) + 1); // idxLeft or idxRight\n"
+        ],
+        [
+          100,
+          1,
+          "                child = *((const u8 *)((uintptr_t)pNode + dir) + 1); // idxLeft or idxRight\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/g3d_sbc.c": {
+      "sha256": "93d2168671ec3d66d162e795415b4f299fce2921ec95a0b80de5724b38baedd3",
+      "output_sha256": "3b78e5e71aecf8dc9f14d233ea0dcdfc74623a822ea1731cbb83b53844737e1e",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <simulator/g3_handler.h>\n"
+        ],
+        [
+          49,
+          1,
+          "            if (!pRenderObj->anmVis || !(pRenderObj->hintVisAnmExist[nodeID >> 5] & (1 << (nodeID & 31))) || !pRenderObj->funcBlendVis((u32 *)pRS->pVisAnmResult, pRenderObj->anmVis, nodeID)) {\n"
+        ],
+        [
+          262,
+          1,
+          "void NNSi_G3dFuncSbc_SHP_InternalDefault(G3dRS *pRS, u32 opt, const G3dResShpData *pShpData, u32 unusedShpID) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/gfd_linked_list_pltt_vram_man.c": {
+      "sha256": "f8c8dcc8f206f148c046ff9661d9720d377e0abaf2f41d6c6048f033ed413cb2",
+      "output_sha256": "711650062051d78c214c14ea3bd0958fcf3fc0025315185a4e7a38ed1b620883",
+      "edits": [
+        [
+          6,
+          1,
+          "    return numMemBlk * sizeof(LnkVramBlock);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/gfd_linked_list_pltt_vram_man_reset.c": {
+      "sha256": "59c0f0801619e4189889d886c6923c3770bbc4db002e074c6d1d135bab5e480e",
+      "output_sha256": "85e0dc76b541378274f51420e801e42f165dc3d87d261a4ad6f8be2fc2d01de6",
+      "edits": [
+        [
+          11,
+          1,
+          "    gLnkPlttVramManager.blockPool = NNSi_GfdInitLnkVramBlockPool(gLnkPlttVramManager.pWork, gLnkPlttVramManager.szWork / sizeof(LnkVramBlock));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/gfd_vram_transfer_manager.c": {
+      "sha256": "8b077e3e5630bd4dfa55c5adf26f8a9cd6ec7da142c7b3fc76f74011143503f6",
+      "output_sha256": "6f435faa924007daf1ac9f5377c6167a0942d7bda5c46460c8c60c16411c06f6",
+      "edits": [
+        [
+          8,
+          1,
+          "void GX_LoadTex(const void *src, u32 offset, u32 size);\n"
+        ],
+        [
+          11,
+          1,
+          "void GX_LoadTexPltt(const void *src, u32 offset, u32 size);\n"
+        ],
+        [
+          14,
+          2,
+          "void GX_LoadClearImageColor(const void *src, u32 size);\nvoid GX_LoadClearImageDepth(const void *src, u32 size);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_arc.c": {
+      "sha256": "b3cda1dc40efbe71f3587bbb2654a2cf191de5208e40a2b7555975d0cf3e2eb4",
+      "output_sha256": "0bac54591690cefb9b91ccb27309cc8b560e8ddf84a6b07fa83e736d85510d0f",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_arc_loader.c": {
+      "sha256": "28942e35f8f173a8a66a77d366768da8878753c98084a0136ce0ab89b8d31dbc",
+      "output_sha256": "7bca89ea7dc668d456a4bc9d0a4d133c0d9da28f30eb7abfd845f4471433771c",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_arc_loader_wave.c": {
+      "sha256": "5cc08f33de9b8aa6bc1e6a2fb0c21e18b256f6a4fbc8b1fc7b66c8a20e87e43e",
+      "output_sha256": "e39686fcc772922123b73d5cf56d99cb1afbd674d6241d7aa136202a91acbbd3",
+      "edits": [
+        [
+          56,
+          1,
+          "    start = SND_GetWaveDataAddress(table, index) != NULL;\n"
+        ],
+        [
+          90,
+          2,
+          "        if (instData.type == SND_INST_PCM && waveArcIdx == instData.param.wave[1]) {\n            if (!LoadSingleWave(table, instData.param.wave[0], fileId, heap)) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_heap.c": {
+      "sha256": "0d3cf83bfca7c12933d88404f727ef4c1f1a2dc59c659f07e2b847938bfc8158",
+      "output_sha256": "f337bb932d16abe914e1fc83c60f98a4e7b00a19810b39654022264544c41f18",
+      "edits": [
+        [
+          7,
+          1,
+          "    uintptr_t alignedAddr = (uintptr_t)buffer + _Alignof(struct NNSSndHeap) - 1;\n"
+        ],
+        [
+          9,
+          1,
+          "    u8 *start = (u8 *)(alignedAddr & ~((uintptr_t)_Alignof(struct NNSSndHeap) - 1));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_player.c": {
+      "sha256": "60287a32f8edc3d38ecc40b96ebfb7f42493aedb3e3f44e632a601654de0cb64",
+      "output_sha256": "6b31a32090ceb277b0037c55df7d265d742043538ef5a196d3dfddf628f440d0",
+      "edits": [
+        [
+          135,
+          0,
+          "        if (targetVolume < 0) targetVolume = 0;\n        if (targetVolume > 127) targetVolume = 127;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_stream.c": {
+      "sha256": "139231d0dc08ac0314c1093128cad351094f5f9042d4aa80779707f86506acae",
+      "output_sha256": "5807bdbecd6c553eacee6b2b22b55c4c81103d942cbbae48f426273d0272a229",
+      "edits": [
+        [
+          11,
+          1,
+          "    strm->preSleep.callback = BeginSleep__Strm;\n"
+        ],
+        [
+          13,
+          1,
+          "    strm->postSleep.callback = EndSleep__Strm;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSystem/src/snd_system.c": {
+      "sha256": "1c23dc08ead8425ed0f793395306d5423f5dda6ea770645b026480e5b8ba0af5",
+      "output_sha256": "50fcdf345f0b8f456d2e5c1417043dff7349df92587ba4552fa7ec0a0abae1d4",
+      "edits": [
+        [
+          11,
+          1,
+          "    gSndMainState.preSleep.callback = BeginSleep;\n"
+        ],
+        [
+          13,
+          1,
+          "    gSndMainState.postSleep.callback = EndSleep;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroWiFi/src/soc.c": {
+      "sha256": "1bc63b2311035d84a0ed06db2910ad4f735a6e8990952a0dd638132d3b7e7514",
+      "output_sha256": "30d44e5e3c359327d6015debf699d54230040e4ae285bcaa75847560a9adfd33",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"wireless/native_network.h\"\n"
+        ],
+        [
+          7,
+          4,
+          "    return HG_NetSocket(domain, type, protocol);\n"
+        ],
+        [
+          14,
+          1,
+          "    return HG_NetBind(socket, address);\n"
+        ],
+        [
+          18,
+          1,
+          "    return HG_NetConnect(socket, address);\n"
+        ],
+        [
+          22,
+          1,
+          "    return HG_NetRecv(socket, buffer, length, flags, NULL);\n"
+        ],
+        [
+          26,
+          14,
+          "    return HG_NetRecv(socket, buffer, length, flags, from);\n"
+        ],
+        [
+          43,
+          1,
+          "    return HG_NetSend(socket, data, length, flags, NULL);\n"
+        ],
+        [
+          47,
+          10,
+          "    return HG_NetSend(socket, data, length, flags, to);\n"
+        ],
+        [
+          60,
+          1,
+          "    return HG_NetShutdown(socket, how);\n"
+        ],
+        [
+          64,
+          1,
+          "    return HG_NetClose(socket);\n"
+        ],
+        [
+          66,
+          0,
+          "\nHG_CHECK_SOC_LAYOUT(SocAddress, length, ip, SocPollFd);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroWiFi/src/soc_gethostbyname.c": {
+      "sha256": "337e9315dce7093746baeb19bde704eee4a9ca13348c3b204c6345a4c7bcbcfd",
+      "output_sha256": "3616b444e35889eafb82f21f32b3bb7c97c0e179319f1b5b34baa853443b436b",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"wireless/native_network.h\"\n"
+        ],
+        [
+          10,
+          1,
+          "    u32 nativeIp;\n    if (HG_NetResolve(name, &nativeIp) < 0) return NULL;\n    u32 ip = Socl_Swap32(nativeIp);\n"
+        ],
+        [
+          26,
+          0,
+          "\n_Static_assert(sizeof(SocAddress) == sizeof(HG_NetAddress), \"SOC address representation\");\n_Static_assert(sizeof(SocPollFd) == sizeof(HG_NetPollFd), \"SOC poll representation\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroWiFi/src/soc_inet.c": {
+      "sha256": "f96a2cce2d0559a931a6c898e5f85e1a4cf80a6574467efccaf17f7cdb60d897",
+      "output_sha256": "2a161751fc09d7bd86cdb9c27dcde898efaee9f32930539eca355c869b01736c",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"wireless/native_network.h\"\n"
+        ],
+        [
+          8,
+          15,
+          "    return HG_NetGetSockName(socket, address);\n"
+        ],
+        [
+          26,
+          1,
+          "    return HG_NetHostAddress();\n"
+        ],
+        [
+          34,
+          1,
+          "    return HG_NetListen(socket, backlog);\n"
+        ],
+        [
+          38,
+          9,
+          "    return HG_NetAccept(socket, address);\n"
+        ],
+        [
+          51,
+          16,
+          "    return HG_NetFcntl(socket, command, flags);\n"
+        ],
+        [
+          90,
+          14,
+          "    if (!config) return -28;\n    gSocState.alloc = config->alloc;\n    gSocState.free = config->free;\n    return HG_NetStart();\n"
+        ],
+        [
+          107,
+          1,
+          "    HG_NetStop(); return 0;\n"
+        ],
+        [
+          116,
+          6,
+          "    if (!name || !ip) return 0;\n    return HG_NetParseIPv4(name, ip);\n"
+        ],
+        [
+          148,
+          24,
+          "    return HG_NetPoll(fds, count, timeout);\n"
+        ],
+        [
+          173,
+          0,
+          "\nHG_CHECK_SOC_LAYOUT(SocAddress, length, ip, SocPollFd);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroWiFi/src/wcm_control.c": {
+      "sha256": "764aadf1be3bda8a676dd66980180f6cfb016a759e7627a25525c29b85ae0b80",
+      "output_sha256": "0f4c53027b3c7d64c1143e7801113defc91aeb9ab6001bfca23017b276ffc3b4",
+      "edits": [
+        [
+          129,
+          15,
+          "u32 WcmCountBits(u32 value) {\n    return (u32)__builtin_popcount(value);\n"
+        ],
+        [
+          148,
+          3,
+          "u32 WcmCountLeadingZero(u32 value) {\n    return value ? (u32)__builtin_clz(value) : 32;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/g3d/kernel.h": {
+      "sha256": "a96ee1f512d2a69fbc82ef2785e43bc93b88fe0610835b8f776137706e805134",
+      "output_sha256": "ade6dc5a4252cbe14e0d00ca2e2ef0afdf7bdc42e00a3938dbd92d02a899bbed",
+      "edits": [
+        [
+          28,
+          1,
+          "typedef BOOL (*NNSG3dFuncAnmBlendVis)(u32*, const NNSG3dAnmObj*, u32);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libCPS/src/cps_bignum.c": {
+      "sha256": "32e9d64dce1461277bab736ae11b05790907d49af90d8ac71d8cf7e118ddebb8",
+      "output_sha256": "b464163cb07b256ee6c000f974da03694b2f8f10fcd7cef9897976d2921cd584",
+      "edits": [
+        [
+          145,
+          1,
+          "        u32 product = (u32)b * a[i] + carry;\n"
+        ],
+        [
+          173,
+          1,
+          "            square = (u32)a[i] * a[i];\n"
+        ],
+        [
+          208,
+          5,
+          "u64 get48bits_2(const u16 *top) {\n    return ((u64)top[0] << 32) | ((u64)top[-1] << 16);\n"
+        ],
+        [
+          217,
+          6,
+          "u64 get48bits_3(const u16 *top) {\n    return ((u64)top[0] << 32) | ((u64)top[-1] << 16) | top[-2];\n"
+        ],
+        [
+          227,
+          8,
+          "u64 get64bits(const u16 *top) {\n    return ((u64)top[0] << 48) | ((u64)top[-1] << 32) | ((u64)top[-2] << 16) | top[-3];\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libCPS/src/cps_tcp.c": {
+      "sha256": "173fb300940e2fa14edad921fb942421c4507ab11913fcc55b7c996166a30f10",
+      "output_sha256": "d5a109886012534ae70c5e12d17495fa9c64f15f3f1b8f0deeb643ca2bee6e00",
+      "edits": [
+        [
+          135,
+          3,
+          "    gCpsRstSocket.localPort = CpsSwap16(tcp->destPort);\n    gCpsRstSocket.remotePort = CpsSwap16(tcp->sourcePort);\n    gCpsRstSocket.remoteIp = CpsRead32(ip->source);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libVCT/src/vct_audio.c": {
+      "sha256": "218f336119fe79569f1f805cd0ee1a9c0b3a8b44e3cde4c72650bdc603cc24bc",
+      "output_sha256": "cdae50ce7e89d7f90c9111f29e69964295b2817206a0967fa330b6198cbf32c3",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\nstatic uint32_t hg_vct_isqrt32(uint32_t n) {\n    uint32_t r = 0, bit = UINT32_C(1) << 30;\n    while (bit > n) bit >>= 2;\n    while (bit) {\n        if (n >= r + bit) {\n            n -= r + bit;\n            r = (r >> 1) + bit;\n        } else r >>= 1;\n        bit >>= 2;\n    }\n    return r;\n}\n"
+        ],
+        [
+          14,
+          0,
+          "u32 vct_guest32_packet_size(void) { return sAudioPacketSize; }\n"
+        ],
+        [
+          346,
+          4,
+          "    root = hg_vct_isqrt32(power);\n"
+        ],
+        [
+          512,
+          0,
+          "\nu32 hg_vct_audio_flag(void) { return sAudioFlag; }\nu32 hg_vct_audio_sessions(void) { return sAudioSessions; }\nu32 hg_vct_audio_packet_size(void) { return sAudioPacketSize; }\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libVCT/src/vct_fir.c": {
+      "sha256": "de55e3caf104013b0011755f3df01976652e8aec93f3ab686b67ea60b5fdc4cc",
+      "output_sha256": "fd701b85e29d80264ff46c2e7b121215db4a21eb36185d14c266e8be5a7b96e2",
+      "edits": [
+        [
+          0,
+          0,
+          "\n#include <stdint.h>\n\nstatic uint32_t hg_vct_isqrt32(uint32_t n) {\n    uint32_t r = 0, bit = UINT32_C(1) << 30;\n    while (bit > n) bit >>= 2;\n    while (bit) {\n        if (n >= r + bit) {\n            n -= r + bit;\n            r = (r >> 1) + bit;\n        } else {\n            r >>= 1;\n        }\n        bit >>= 2;\n    }\n    return r;\n}\n\n\nstatic uint32_t hg_vct_div64_32(int64_t numerator, int32_t denominator) {\n    return (uint32_t)(numerator / denominator);\n}\n\n"
+        ],
+        [
+          51,
+          6,
+          "    return hg_vct_div64_32(energy, bytes);\n"
+        ],
+        [
+          126,
+          13,
+          "    root = hg_vct_isqrt32(hg_vct_div64_32(energy, length));\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libVCT/src/vct_packet_buffer.c": {
+      "sha256": "c7788d610db1c84aa061aaae0a003d44d501b71ffa36c2facab234ff847c54d3",
+      "output_sha256": "316f0c5f16d656c4457f1f6e763b2b0ade8311d91db1a9a1f35b0aa33db495a9",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <vct/vct_ssp_internal.h>\n#include <vct/vct_audio_internal.h>\n#define HG_VCT_NATIVE_SLOT_SIZE ((sizeof(AudioPacket) > sizeof(PacketBuffer)) ? sizeof(AudioPacket) : sizeof(PacketBuffer))\n"
+        ],
+        [
+          17,
+          1,
+          "            u8(*arena)[count * HG_VCT_NATIVE_SLOT_SIZE] = (void *)base;\n"
+        ],
+        [
+          20,
+          2,
+          "            current->next = (PacketBuffer *)((u8 *)base + index * HG_VCT_NATIVE_SLOT_SIZE);\n            offset += HG_VCT_NATIVE_SLOT_SIZE;\n"
+        ],
+        [
+          24,
+          1,
+          "    ((PacketBuffer *)((u8 *)gVctPacketBuffers[1] + (count - 1) * HG_VCT_NATIVE_SLOT_SIZE))->next = NULL;\n"
+        ],
+        [
+          29,
+          1,
+          "    u32 count = bytes / HG_VCT_NATIVE_SLOT_SIZE;\n"
+        ],
+        [
+          37,
+          1,
+          "    if ((uintptr_t)buffer & 31) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/libVCT/src/vct_vad.c": {
+      "sha256": "53951299032d28c65cf8e58333a0ab4bf1e65ea9c4103cf90bf132f6a17064f3",
+      "output_sha256": "cbe7fb53522218abfd77d9f3497434ace95009b7571e903fcd70d85fd5a49cf8",
+      "edits": [
+        [
+          0,
+          0,
+          "\n#include <stdint.h>\n\nstatic uint32_t hg_vct_isqrt32(uint32_t n) {\n    uint32_t r = 0, bit = UINT32_C(1) << 30;\n    while (bit > n) bit >>= 2;\n    while (bit) {\n        if (n >= r + bit) {\n            n -= r + bit;\n            r = (r >> 1) + bit;\n        } else {\n            r >>= 1;\n        }\n        bit >>= 2;\n    }\n    return r;\n}\n\n"
+        ],
+        [
+          37,
+          4,
+          "    return hg_vct_isqrt32(sum >> 2);\n"
+        ],
+        [
+          63,
+          4,
+          "            r = hg_vct_isqrt32(sum >> 2);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/src/spl_draw_ptcl.c": {
+      "sha256": "751714974580317bbf57a9df491b5f531ed50adea59fa4bec580f44042ed8c5d",
+      "output_sha256": "303ed98db918ea7a518e06a278d1de3e5319d47c0dd4629781233474a9efc2e1",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/NitroDWC/src/tree-iterator4.h": {
+      "sha256": "5287c90cf46a74afd4e18d5f16e1a6a74982bda2952cfd6e7646c8efa4095b45",
+      "output_sha256": "b9b76f7d37928d3e71c58b7bdd388a903486ffe4718b68f04fdf98cb3b94c99a",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stddef.h>\n"
+        ],
+        [
+          8,
+          0,
+          "#ifndef SDK_64BIT\n"
+        ],
+        [
+          9,
+          0,
+          "#else\ntypedef char DwcTreeIteratorNativeSize[sizeof(Iterator)==sizeof(void*)?1:-1];\ntypedef char DwcTreeIteratorNativeOffset[offsetof(Iterator,current)==0?1:-1];\ntypedef char DwcTreeIteratorNativeMember[sizeof(((Iterator*)0)->current)==sizeof(void*)?1:-1];\n#ifdef __cplusplus\nstatic_assert(alignof(Iterator)==alignof(void*), \"Iterator alignment\");\n#else\n_Static_assert(_Alignof(Iterator)==_Alignof(void*), \"Iterator alignment\");\n#endif\n#endif\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/NitroSDK/src/card/card_spi_wait_cycles.c": {
+      "sha256": "65d6cf1f16ad44ca93bfb79fe452ef645fe0ed2e0b34ea905fdd198ffdd998b8",
+      "output_sha256": "65d6cf1f16ad44ca93bfb79fe452ef645fe0ed2e0b34ea905fdd198ffdd998b8",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/NitroSDK/src/card/card_spi_wait_init.c": {
+      "sha256": "2dbdf695362a0c97a30246a56a7109f63e05a96774887678c45e1f8b574c7126",
+      "output_sha256": "241c5a3fc5189a20a9b23c5d1d20852e54fffd4418902fd6275ecb71eebd9347",
+      "edits": [
+        [
+          15,
+          1,
+          "    _Alignas(8) u32 active;\n"
+        ],
+        [
+          18,
+          1,
+          "extern CardSpiWait gCardSpiWait;\n"
+        ],
+        [
+          24,
+          1,
+          "    gCardSpiWait.transfer.active = 1;\n"
+        ],
+        [
+          29,
+          0,
+          "\n_Static_assert(__builtin_offsetof(CardSpiWaitHead,active) == __builtin_offsetof(CardSpiWait,transfer.active), \"shared SPI head\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/dwc/auth_internal.h": {
+      "sha256": "0d632f161059b2558b9902a59e60b06daf0bc8164d9acdde94fe3be88f09e1f1",
+      "output_sha256": "71d111f606e16d8689af403b7bba468f1bb1f21cb4a103e1b4a4524ad61388be",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n"
+        ],
+        [
+          6,
+          2,
+          "typedef void *(*NasAllocFunc)(uintptr_t name, u32 size);\ntypedef void (*NasFreeFunc)(uintptr_t name, void *ptr, u32 size);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/dwc/chat_internal.h": {
+      "sha256": "f5fe7a323beabe9efe48773dde3df5b04af24373550ecae336a20b358745a521",
+      "output_sha256": "97b2bcdfec41f2a1896ff8bedd4fa43a0c861c30c7173775ffbc85bf8a025bf4",
+      "edits": [],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/include/dwc/http_internal.h": {
+      "sha256": "9aeb5aca28698d92541bf6fbc264ded87cb8ba573e0d60925ead2b82a5089c06",
+      "output_sha256": "ef7dd517459687bb175da6fe606a30d17439dfc326bb820340b0f23ef411b207",
+      "edits": [
+        [
+          209,
+          6,
+          "\n\n\n\n\n\n"
+        ]
+      ],
+      "inputs": {},
+      "host_declarations": true
+    },
+    "lib/include/dwc/net_common_internal.h": {
+      "sha256": "95521bd01d20b4b619f630aee8a29cb25815a8ef275272889b859183b1bd1fc4",
+      "output_sha256": "08bf6e4eb03adacde9b2c80853e642e52665440caeeed9e059089ca33f2481db",
+      "edits": [],
+      "inputs": {}
+    },
+    "lib/include/nitro/card/card_spi_wait_internal.h": {
+      "sha256": "7bc527d7f68f14131ba83db63dd661d33032449ece97658cfff6ef26fa0648bb",
+      "output_sha256": "1a62b6bf25213db9683048c30ccac7058f2a7bc68c377830bfe33723fe9b3c74",
+      "edits": [
+        [
+          19,
+          4,
+          "    CardSpiTransfer transfer;\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nitro/os/ownerInfo.h": {
+      "sha256": "6d2be5a4fc3b525bab2fbccbe9491e64aee4ff4206b479e958b1fac51452e67d",
+      "output_sha256": "bd96ffc6267af06b9f89d31fc87a070e69a9f1eb8a8453bef93ac29cfe4a34e1",
+      "edits": [
+        [
+          2,
+          23,
+          "#include <stddef.h>\n#include <nitro/os/common/ownerInfo.h>\n_Static_assert(sizeof(OSBirthday) == 2 && sizeof(OSOwnerInfo) == 84, \"DS owner data sizes\");\n_Static_assert(offsetof(OSOwnerInfo, birthday) == 2 && offsetof(OSOwnerInfo, nickName) == 4, \"DS owner fields\");\n_Static_assert(offsetof(OSOwnerInfo, nickNameLength) == 26 && offsetof(OSOwnerInfo, comment) == 28 && offsetof(OSOwnerInfo, commentLength) == 82, \"DS owner text offsets\");\n#endif\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nitro/os/printf.h": {
+      "sha256": "feaf5ec59b3aa04d3dfcefcf7673b058b9647dcca55c61f60e28958236111b5d",
+      "output_sha256": "f5eb75c69404eba001dfd8e2273fc0e0173c892aa724387d11adbaa24ceb1d9b",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <nitro/os/common/printf.h>\n"
+        ],
+        [
+          7,
+          1,
+          "\n"
+        ],
+        [
+          9,
+          1,
+          "\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/g3d_render_internal.h": {
+      "sha256": "a03442809818220f4e4ac550fd281ed459ddfb9b81fc52ad346d836ca5ba8d19",
+      "output_sha256": "ddc70675878c832f6870a69f4668a002bbfe14ad7a46e8e5bff1b1def989c584",
+      "edits": [
+        [
+          17,
+          2,
+          "\n\n"
+        ],
+        [
+          292,
+          1,
+          "void NNSi_G3dFuncSbc_SHP_InternalDefault(G3dRS *pRS, u32 opt, const G3dResShpData *pShpData, u32 unusedShpID);\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/nnsys/snd/sndarc.h": {
+      "sha256": "52744f491fb21979b3c1d26120540eab99bae56e2e09437f04ac2b1849856bb3",
+      "output_sha256": "96eff65a28e75bc1115c596a416f6c2c9a0ad89c4f8969b5f9f08a6e8b38245b",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stddef.h>\n#include <stdint.h>\n"
+        ],
+        [
+          8,
+          2,
+          "} __attribute__((packed, aligned(4))) NNSSndArcFileInfo;\n"
+        ],
+        [
+          79,
+          0,
+          "\n_Static_assert(sizeof(NNSSndArcFileInfo) == 16, \"SDAT FAT record stride\");\n_Static_assert(offsetof(NNSSndArcFileInfo, mem) == 8, \"SDAT runtime pointer slot\");\n_Static_assert(offsetof(NNSSndArcFat, files) == 12, \"SDAT FAT table offset\");\n"
+        ]
+      ],
+      "inputs": {}
+    },
+    "lib/include/vct/vct_audio_internal.h": {
+      "sha256": "02047561ef38d4b092847c17ed753a6f6c44a878d8e0a7e287a95423f7b7a4a1",
+      "output_sha256": "415f99095051198e472f70807a07e1af0db62bea8242f08356c1fb5cbdd22cda",
+      "edits": [
+        [
+          154,
+          1,
+          "\n"
+        ]
+      ],
+      "inputs": {}
+    }
+  },
+  "runtime_inputs": {
+    "lib/MSL_C/asm/MSL_Common_ctype.s": "831ce69dfd62d66f137850e67560c7685a915ed2d24175f5ee37d1146ad0ba65",
+    "lib/MSL_C/src/msl_qsort.c": "d14b0045fe9f5bde62b13ea2a9d522c4e94658616a2ea5336e6005b05389bf64",
+    "lib/MSL_C/src/msl_scanf_string_read.c": "d1369ccef2406f1cb4765a88f4251f5fd62991958017a82414ec8904df7f5574",
+    "lib/MSL_C/src/msl_strtoul.c": "7d26547fedb3c4716e9ba2f4a92f4f18f88c07cf7bbe1b553cc86d6170dbf1f8",
+    "lib/MSL_C/src/msl_strtoul_core.c": "00a4fd872ddc93e0f28ff017fd5ebe792a54eb24017e0ad657e1531976139079",
+    "lib/MSL_C/asm/msl_assert_data.s": "72e1bdff2d05aeec5bac95e2a3c9a48aa29e2f00d4a3db6ed3e87d834297c020"
+  },
+  "storage": {
+    "STORAGE": {
+      "nnsys_g3d_snd_bss.s": "gCurrentRenderState gGeBufferState gMatAnmResultBuffer gScaleCache gEvpMtxCache gSndMainState gSndDriverInfo gSndResourceMgr gSndWaveOuts gSndFreeSeqPlayerList gSndSeqPlayerPrioList gSndSeqPlayers gSndPlayerInfo gSndStrmListInitialized gSndStrmList gSndStrmCallbackBuffers gSndStrmChannels gSndCaptureWork gSndCurrentArc",
+      "nnsys_snd_arc_strm_bss.s": "_021E0950 gSndArcStrmFreeCommandList gSndArcStrmMutex gSndArcStrmCommandList gSndArcStrmPlayers",
+      "nnsys_g2d_bss.s": "gOamManagerNextId gOamBuffers gRendererWork gCellTransferStateManager gOamSoftEmuState gCurrentRndCore",
+      "vct_bss.s": "gVctDecoderList gVctDecoderCount gVctAudioQueueHead gVctAudioQueueCount gVctAudioQueueTail gVctSsp gVctPacketBuffers",
+      "vct_control_bss.s": "gVctControl"
+    },
+    "STORAGE_ALIASES": {
+      "gGeBufferStateIsLocked": [
+        "gGeBufferState",
+        "G3dGeBufferState",
+        "isLocked"
+      ],
+      "gScaleCacheScaleY": [
+        "gScaleCache",
+        "G3dScaleCacheEntry",
+        "scale.y"
+      ],
+      "gScaleCacheScaleZ": [
+        "gScaleCache",
+        "G3dScaleCacheEntry",
+        "scale.z"
+      ],
+      "gScaleCacheInvScale": [
+        "gScaleCache",
+        "G3dScaleCacheEntry",
+        "invScale"
+      ],
+      "gScaleCacheInvScaleY": [
+        "gScaleCache",
+        "G3dScaleCacheEntry",
+        "invScale.y"
+      ],
+      "gScaleCacheInvScaleZ": [
+        "gScaleCache",
+        "G3dScaleCacheEntry",
+        "invScale.z"
+      ],
+      "gEvpMtxCacheFirstDirMtx": [
+        "gEvpMtxCache",
+        "G3dEvpMtxCache",
+        "dirMtx"
+      ],
+      "gOamBufferMainOam": [
+        "gOamBuffers",
+        "OamManagerBuffer",
+        "oamBuffer"
+      ],
+      "gOamBufferMainAffineOwners": [
+        "gOamBuffers",
+        "OamManagerBuffer",
+        "affineOwners"
+      ],
+      "gOamBufferSubOamOwners": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[1].oamOwners"
+      ],
+      "gOamBufferSubOam": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[1].oamBuffer"
+      ],
+      "gOamBufferSubAffineOwners": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[1].affineOwners"
+      ],
+      "gOamBufferSoftOamOwners": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[2].oamOwners"
+      ],
+      "gOamBufferSoftOam": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[2].oamBuffer"
+      ],
+      "gOamBufferSoftAffineOwners": [
+        "gOamBuffers",
+        "OamManagerBuffer[3]",
+        "[2].affineOwners"
+      ],
+      "gRendererZStack": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "zStack"
+      ],
+      "gRendererMtxCacheRecords": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxCacheRecords"
+      ],
+      "_021D956C": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxCacheRecords[0].state"
+      ],
+      "gRendererMtxStack": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxStack"
+      ],
+      "gRendererMtxStackTransX": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxStack[0]._20"
+      ],
+      "gRendererMtxStackTransY": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxStack[0]._21"
+      ],
+      "gRendererAffineMtxStack": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "affineMtxStack"
+      ],
+      "gRendererMtxCaches": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "mtxCaches"
+      ],
+      "gRendererWorkB00": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "cellAnimMtxCaches"
+      ],
+      "gRendererCellAnimMtxCaches": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "cellAnimMtxCaches"
+      ],
+      "gRendererCellAnimMtxCacheTable": [
+        "gRendererWork",
+        "G2dRendererWork",
+        "cellAnimMtxCaches.pCaches"
+      ],
+      "gSndMainPreSleepCallback": [
+        "gSndMainState",
+        "SndMainState",
+        "preSleep"
+      ],
+      "gSndMainPostSleepCallback": [
+        "gSndMainState",
+        "SndMainState",
+        "postSleep"
+      ],
+      "gSndPlayerInfoNumPlaying": [
+        "gSndPlayerInfo",
+        "SndPlayerInfo",
+        "playerList.numObjects"
+      ],
+      "gSndPlayerInfoPlayableSeqCount": [
+        "gSndPlayerInfo",
+        "SndPlayerInfo",
+        "playableSeqCount"
+      ],
+      "gSndPlayerInfoAllocChBitFlag": [
+        "gSndPlayerInfo",
+        "SndPlayerInfo",
+        "allocChBitFlag"
+      ],
+      "gSndPlayerInfoVolume": [
+        "gSndPlayerInfo",
+        "SndPlayerInfo",
+        "volume"
+      ],
+      "gSndCaptureMsgQueue": [
+        "gSndCaptureWork",
+        "SndCaptureWork",
+        "msgQueue"
+      ],
+      "gSndCaptureState": [
+        "gSndCaptureWork",
+        "SndCaptureWork",
+        "state"
+      ],
+      "gVctRejectSession": [
+        "gVctSsp",
+        "SspBank",
+        "reject"
+      ],
+      "gVctServerSession": [
+        "gVctSsp",
+        "SspBank",
+        "server"
+      ],
+      "__vct": [
+        "gVctControl",
+        "Control",
+        "vct"
+      ]
+    },
+    "STORAGE_HASHES": {
+      "nnsys_g3d_snd_bss.s": "9bbefd083d3f43888cea3a587035ae172a3244c5d68a9008717760fe4d69d86a",
+      "nnsys_snd_arc_strm_bss.s": "0dd6ff53f387e0ef77d942879f24ddbcf75e42ac4ad04d5e6bb5b0c809b58539",
+      "nnsys_g2d_bss.s": "e7965b6eb25e8b0ac43c0e31a1f5f3b863cbb04a02696ebefc333f5c6c3388be",
+      "vct_bss.s": "9d8f0d77bd4ba6cf6665e79443d88543039981195053d9e69c93ecd854a3b0c1",
+      "vct_control_bss.s": "c00e8b80d2526f4043676710fc61cc8f00e8223fb752907d93dce2c06f04ea81"
+    }
+  },
+  "dwc": {
+    "wfc-auth-http": {
+      "sha256": "9cce6a117d4d7a1b684b5a00991f0c9a12a07e44962e485eadbb26e00c64d42e",
+      "output_sha256": "a46b0312d05fe567ce21168294cb5dd0b4fb109ccde9438a996cfe7e7ebe281f",
+      "edits": [
+        [
+          0,
+          0,
+          "#include \"wireless/native_http.h\"\nstatic int HG_NasHttpContinue(void *context);\nstatic void DwcHttpThread(void *context);\n#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n"
+        ],
+        [
+          6,
+          1,
+          "#include <base/dwc_error.h>\n"
+        ],
+        [
+          11,
+          3,
+          ""
+        ],
+        [
+          48,
+          18,
+          ""
+        ],
+        [
+          67,
+          1,
+          ""
+        ],
+        [
+          89,
+          5,
+          ""
+        ],
+        [
+          97,
+          1,
+          "    OS_CreateThread(&http->thread, DwcHttpThread, http, http->threadStack + 0x1000, 4096, priority);\n"
+        ],
+        [
+          116,
+          4,
+          ""
+        ],
+        [
+          121,
+          1,
+          "    if (http->stop == 1 || (http->cancelled && atomic_load(http->cancelled)) ||\n        (http->cancelledByCaller && atomic_load(http->cancelledByCaller))) {\n"
+        ],
+        [
+          128,
+          13,
+          ""
+        ],
+        [
+          297,
+          7,
+          ""
+        ],
+        [
+          526,
+          0,
+          "\nstatic int HG_NasHttpContinue(void *context) { return DWCi_Http_CheckAbort(context); }\n\nstatic void DwcHttpThread(void *context) { DWCi_Http_Thread(context); }\n"
+        ]
+      ],
+      "base": "lib/NitroDWC/src/auth_http.c"
+    },
+    "wfc-auth-request": {
+      "sha256": "a12ef441d615d7cef0c974552c02e88c0a29a7fc7f2bf4b9fe6b3b66f83471a0",
+      "output_sha256": "17d568a22c47731e5ac7c30e8e40ba411c887e7c33a9934656b30b005dd607fa",
+      "edits": [
+        [
+          9,
+          1,
+          "#include <base/dwc_error.h>\n#include <base/dwc_common.h>\n"
+        ],
+        [
+          13,
+          22,
+          ""
+        ],
+        [
+          40,
+          3,
+          ""
+        ],
+        [
+          86,
+          14,
+          ""
+        ],
+        [
+          161,
+          1,
+          "            if (atomic_load(&gDwcAuthState.work->cancelled) ||\n                (gDwcAuthState.work->cancelledByCaller && atomic_load(gDwcAuthState.work->cancelledByCaller))) {\n"
+        ],
+        [
+          168,
+          1,
+          "            OS_Sleep(100);\n"
+        ],
+        [
+          203,
+          1,
+          "            if (DWCi_AUTH_UpDateWiFiID(&gDwcAuthWiFiInfo, (void *)(((uintptr_t)block + 31) & ~(uintptr_t)31)) != 1) {\n"
+        ],
+        [
+          214,
+          1,
+          "        DWCi_AUTH_RemakeWiFiID(&gDwcAuthWiFiInfo);\n"
+        ],
+        [
+          242,
+          1,
+          "        DWC_Auth_SetNasTimeDiff(end);\n    }\n    char *status = DWCi_Http_GetEntry(gDwcAuthState.work->request, sStr_httpresult);\n    if (!status) {\n        gDwcAuthState.work->response.returncode = 20101;\n        return 12;\n"
+        ],
+        [
+          246,
+          2,
+          "    code = atol(status);\n    if (errno == ERANGE) {\n"
+        ],
+        [
+          255,
+          1,
+          "    if ((int)DWCi_Http_GetBase64Entry(gDwcAuthState.work->request, sStr_returncd, gDwcAuthState.work->response.retcode, 4) <= 0) {\n"
+        ],
+        [
+          259,
+          1,
+          "    value = strtol(gDwcAuthState.work->response.retcode, &end, 10);\n"
+        ],
+        [
+          261,
+          1,
+          "    if (end != work->response.retcode + strlen(work->response.retcode)) {\n"
+        ],
+        [
+          279,
+          1,
+          "            DWCauthingamesncheckresult = 1;\n"
+        ],
+        [
+          281,
+          1,
+          "            DWCauthingamesncheckresult = 2;\n"
+        ],
+        [
+          290,
+          1,
+          "    if (gDwcAuthWiFiInfo.userId == 0) {\n"
+        ],
+        [
+          302,
+          1,
+          "    if (!DWCi_Auth_FormatFields(&fields, (AuthWiFiInfo *)&gDwcAuthWiFiInfo)) {\n"
+        ],
+        [
+          305,
+          1,
+          "    if (!DWCi_Auth_AddCommonPostFields(http, &fields, FALSE)) {\n"
+        ],
+        [
+          313,
+          2,
+          "    if (DWCi_WStrLen(ingamesn) != 0) {\n        if (DWCi_Http_AddPostItem(http, sStr_ingamesn, ingamesn, DWCi_WStrLen(ingamesn) * 2) != 0) {\n"
+        ],
+        [
+          328,
+          11,
+          "    AuthWiFiInfo info = {0};\n    DWCi_BM_GetWiFiInfo(&info);\n    return DWCi_Auth_FormatFields(fields, &info);\n"
+        ],
+        [
+          343,
+          3,
+          "    OSOwnerInfo owner;\n    RTCDate date;\n    RTCTime time;\n"
+        ],
+        [
+          347,
+          1,
+          ""
+        ],
+        [
+          351,
+          3,
+          "    char *cursor;\n"
+        ],
+        [
+          355,
+          13,
+          "    MI_CpuFill8(out, 0, sizeof(*fields));\n    u64 userId = wifiInfo->userId ? wifiInfo->userId : wifiInfo->pseudoUserId;\n    OS_SNPrintf(out, 14, sFmt_Uint64, userId);\n    OS_SNPrintf(out + 14, 7, sFmt_Uint, (unsigned)wifiInfo->random);\n    if (!*((volatile u8 *)HW_ROM_HEADER_BUF + 0xC)) {\n"
+        ],
+        [
+          382,
+          8,
+          "    OS_GetOwnerInfo(&owner);\n    OS_SNPrintf(out + 44, 3, sFmt_Hex, (unsigned)(owner.language < 8 ? owner.language : 1));\n    MI_CpuCopy8(owner.nickName, out + 126, 20);\n    OS_SNPrintf(out + 47, 5, sFmt_HexHex, (unsigned)owner.birthday.month, (unsigned)owner.birthday.day);\n    if (RTC_GetDateTime(&date, &time) != 0) {\n"
+        ],
+        [
+          407,
+          8,
+          "    /* No DS ESSID is available on the host socket transport. */\n    DWC_AC_GetApSpotInfo((u8 *)out + 114);\n"
+        ],
+        [
+          458,
+          1,
+          "    if (DWCi_Http_AddPostItem(http, sStr_devname, fields->devname, DWCi_WStrLen(fields->devname) * 2)) {\n"
+        ]
+      ],
+      "base": "lib/NitroDWC/src/auth_request.c"
+    },
+    "wfc-auth-netcheck": {
+      "sha256": "90152ec5a85e19f5264331b846a45c2a19ad039f3c9ce39bba6b6939e19d0786",
+      "output_sha256": "3aca2de3129365d15db74fc5ba2d77e0edcbe3fafde34d05b689a5b01d97a064",
+      "edits": [
+        [
+          7,
+          1,
+          "#include <base/dwc_error.h>\n"
+        ],
+        [
+          12,
+          2,
+          "extern char sStr_HttpConntestNintendowifiNet[];\n"
+        ],
+        [
+          41,
+          2,
+          ""
+        ],
+        [
+          55,
+          7,
+          ""
+        ],
+        [
+          124,
+          0,
+          "NetCheckState gDwcNetCheckState;\n\n"
+        ],
+        [
+          144,
+          0,
+          "    atomic_init(&gDwcNetCheckState.work->cancelled, FALSE);\n"
+        ],
+        [
+          154,
+          0,
+          "    DWCi_NetCheck_Abort();\n"
+        ],
+        [
+          160,
+          1,
+          ""
+        ],
+        [
+          177,
+          4,
+          "    atomic_store(&gDwcNetCheckState.work->cancelled, TRUE);\n"
+        ],
+        [
+          207,
+          0,
+          "static void StartNetCheckHttp(void) {\n    gDwcNetCheckState.http->cancelled = &gDwcNetCheckState.work->cancelled;\n    DWCi_Http_StartThread(gDwcNetCheckState.http, OS_GetThreadPriority(OSi_ThreadInfo.current) - 1);\n}\n\n"
+        ],
+        [
+          227,
+          2,
+          "    while (!atomic_load(&gDwcNetCheckState.work->cancelled)) {\n        const char *testUrl = gDwcNetCheckState.work->callbacks.url;\n        gDwcNetCheckState.httpParams.url = testUrl ? testUrl : sStr_HttpConntestNintendowifiNet;\n"
+        ],
+        [
+          245,
+          1,
+          "        StartNetCheckHttp();\n"
+        ],
+        [
+          311,
+          1,
+          "                StartNetCheckHttp();\n"
+        ],
+        [
+          357,
+          1,
+          "            int authError = DWCi_Auth_Start(&gDwcNetCheckState.authParams, &gDwcNetCheckState.work->cancelled);\n            if (authError != DWCAUTH_E_NOERR) {\n                if (authError != DWCAUTH_E_MEMERR) {\n                    DWCi_Auth_Destroy();\n                }\n"
+        ],
+        [
+          419,
+          1,
+          "        StartNetCheckHttp();\n"
+        ],
+        [
+          578,
+          1,
+          "        StartNetCheckHttp();\n"
+        ],
+        [
+          612,
+          1,
+          "        while (waitMs > 0 && !atomic_load(&gDwcNetCheckState.work->cancelled)) {\n            int interval = waitMs > 100 ? 100 : waitMs;\n            OS_Sleep(interval);\n            waitMs -= interval;\n        }\n"
+        ],
+        [
+          632,
+          72,
+          "SvcLocWork *gDwcSvcLocWork;\n"
+        ],
+        [
+          772,
+          1,
+          "    DWCi_Http_StartThread(&gDwcSvcLocWork->http, OS_GetThreadPriority(OSi_ThreadInfo.current) - 1);\n"
+        ],
+        [
+          821,
+          1,
+          "        DWC_Auth_SetNasTimeDiff(v);\n"
+        ],
+        [
+          852,
+          2,
+          "    DWCi_Http_GetBase64Entry(&p->http, sStr_svchost, gDwcSvcLocWork->output->svlhost, 64);\n    DWCi_Http_GetBase64Entry(&p->http, sStr_servicetoken, gDwcSvcLocWork->output->svltoken, 300);\n"
+        ],
+        [
+          857,
+          1,
+          "        gDwcSvcLocWork->output->status = 1;\n"
+        ],
+        [
+          859,
+          1,
+          "        gDwcSvcLocWork->output->status = 0;\n"
+        ]
+      ],
+      "base": "lib/NitroDWC/src/auth_netcheck.c"
+    },
+    "wfc-auth-internal": {
+      "sha256": "0d632f161059b2558b9902a59e60b06daf0bc8164d9acdde94fe3be88f09e1f1",
+      "output_sha256": "343a434e53a2c9d2a215f3bc5b5c77505f59d2a4d0ac1ee269ba2bca78da4c1e",
+      "edits": [
+        [
+          0,
+          0,
+          "#include <stdint.h>\n#include <stdatomic.h>\n"
+        ],
+        [
+          6,
+          2,
+          "#include <auth/dwc_auth.h>\n#include <auth/dwc_svl.h>\n#include <dwc/dwc_bm_internal.h>\n\ntypedef DWCAuthAlloc NasAllocFunc;\ntypedef DWCAuthFree NasFreeFunc;\n"
+        ],
+        [
+          80,
+          0,
+          "    const atomic_bool *cancelled;\n    const atomic_bool *cancelledByCaller;\n"
+        ],
+        [
+          93,
+          18,
+          "typedef DWCAuthParam AuthParams;\ntypedef DWCAuthResult AuthResult;\n"
+        ],
+        [
+          120,
+          1,
+          "    NasHttp *request;\n    NasHttp http;\n    const atomic_bool *cancelledByCaller;\n"
+        ],
+        [
+          123,
+          1,
+          "    atomic_bool cancelled;\n"
+        ],
+        [
+          127,
+          1,
+          ""
+        ],
+        [
+          130,
+          1,
+          ""
+        ],
+        [
+          133,
+          5,
+          "typedef DwcWiFiInfo AuthWiFiInfo;\nextern AuthWiFiInfo gDwcAuthWiFiInfo;\n"
+        ],
+        [
+          159,
+          1,
+          "    const char *url;\n"
+        ],
+        [
+          168,
+          1,
+          "    NetCheckCallbacks callbacks;\n    atomic_bool cancelled;\n"
+        ],
+        [
+          188,
+          6,
+          "typedef DWCSvlResult SvcLocResult;\n"
+        ],
+        [
+          206,
+          2,
+          ""
+        ],
+        [
+          211,
+          1,
+          "int DWCi_Auth_Start(AuthParams *params, const atomic_bool *cancelled);\n"
+        ],
+        [
+          263,
+          1,
+          ""
+        ],
+        [
+          271,
+          0,
+          "\nBOOL DWC_Auth_SetNasTimeDiff(const char *date);\n"
+        ]
+      ]
+    },
+    "nd-http-engine-init": {
+      "sha256": "dbf6debbd13df90419d33a3c878a362c120cfee47a2da2593d64e102d74f8eb6",
+      "output_sha256": "3599eb572985a244e9215944fc4808e1aa6861df264d0e31ee0576fd23fd967f",
+      "edits": [
+        [
+          2,
+          0,
+          "#include \"nd_internal.h\"\n#include <ac/dwc_ac.h>\n"
+        ],
+        [
+          5,
+          25,
+          ""
+        ],
+        [
+          36,
+          7,
+          ""
+        ],
+        [
+          45,
+          1,
+          ""
+        ],
+        [
+          64,
+          1,
+          ""
+        ],
+        [
+          67,
+          1,
+          ""
+        ],
+        [
+          80,
+          1,
+          "int NdEngine_Init(DWCNdAlloc allocFunc, DWCNdFree freeFunc, const char *a, const char *b, const char *small, const char *big, DWCNdCallback callback);\n"
+        ],
+        [
+          282,
+          1,
+          "int NdEngine_Init(DWCNdAlloc allocFunc, DWCNdFree freeFunc, const char *a, const char *b, const char *small, const char *big, DWCNdCallback callback) {\n"
+        ],
+        [
+          285,
+          1,
+          "    gNdWork.callback = callback;\n"
+        ],
+        [
+          311,
+          0,
+          "        NdEngine_DestroyBusyFlag();\n"
+        ],
+        [
+          314,
+          0,
+          "    gNdWork.token = NULL;\n    gNdWork.url = NULL;\n"
+        ],
+        [
+          323,
+          0,
+          "    gNdWork.token = NULL;\n    gNdWork.url = NULL;\n"
+        ],
+        [
+          333,
+          1,
+          "    DWCNdCleanupCallback callback = gNdWork.shutdownCallback;\n    gNdWork = (NdEngineWork){0};\n    if (callback) callback();\n"
+        ],
+        [
+          337,
+          1,
+          "    gNdWork.active = -1;\n"
+        ],
+        [
+          356,
+          14,
+          "    u8 type = DWC_AC_GetApType();\n    if (type >= 100) return 0;\n    text.chars[0] = (char)('0' + type / 10);\n    text.chars[1] = (char)('0' + type % 10);\n    u8 spot[10];\n    if ((type == DWC_AC_AP_TYPE_SHOP || type == DWC_AC_AP_TYPE_NINTENDOSPOT) &&\n            DWC_AC_GetApSpotInfo(spot)) {\n        NdEngine_MemCopy(text.chars + 4, (const char *)spot, 9);\n"
+        ],
+        [
+          371,
+          1,
+          "    NdEngine_Base64Encode(out, text.chars, 13);\n    return 1;\n"
+        ]
+      ]
+    },
+    "nd-http-engine-request": {
+      "sha256": "c9026967b77f96d325bc832c2053321d80a6eaaeb17d1bb04170c38841c1607c",
+      "output_sha256": "4a0618d91e924d0e0129ef314198b3d50d80b63f9570412dfdedc3f5f4aa15ce",
+      "edits": [
+        [
+          3,
+          0,
+          "#include <dwc/dwc_bm_internal.h>\n"
+        ],
+        [
+          18,
+          1,
+          "typedef DWCNdCallback HttpEngineCallback;\n"
+        ],
+        [
+          24,
+          1,
+          ""
+        ],
+        [
+          32,
+          16,
+          ""
+        ],
+        [
+          49,
+          14,
+          ""
+        ],
+        [
+          66,
+          1,
+          "extern const u64 gNdPowersOfTen[];  // 10^16, 10^15, ..., 10\n"
+        ],
+        [
+          71,
+          1,
+          ""
+        ],
+        [
+          101,
+          1,
+          "void NdEngine_RequestCallback(int error, HttpResponse *response, void *context);\n"
+        ],
+        [
+          133,
+          1,
+          "    DwcWiFiInfo info;\n"
+        ],
+        [
+          135,
+          1,
+          "    NdEngine_MemClear(&info, sizeof(info));\n"
+        ],
+        [
+          144,
+          1,
+          "    NdEngine_Base64Encode(gameCode, (const char *)(HW_ROM_HEADER_BUF + 12), 4);\n"
+        ],
+        [
+          152,
+          1,
+          "void NdEngine_RequestCallback(int error, HttpResponse *response, void *context) {\n    HttpEngineRequest *req = context;\n"
+        ],
+        [
+          154,
+          1,
+          ""
+        ],
+        [
+          184,
+          1,
+          "                    while (i < len && *p != '=') {\n"
+        ],
+        [
+          195,
+          1,
+          "                    while (i < len && *q != '&' && *q != '\\r' && *q != '\\0') {\n"
+        ],
+        [
+          204,
+          2,
+          "                            if (m > 0 && m < sizeof(dec)) {\n                                dec[m] = '\\0';\n                                value = NdEngine_ParseDecimal(dec, m);\n                            }\n"
+        ],
+        [
+          267,
+          4,
+          "\n"
+        ],
+        [
+          286,
+          1,
+          "    r = gNdWork.allocFunc(sizeof(*r), _Alignof(HttpEngineRequest));\n"
+        ],
+        [
+          292,
+          1,
+          ""
+        ],
+        [
+          298,
+          1,
+          "    d = NHTTP_CreateRequest(gNdWork.url, HTTP_SOCKET_METHOD_POST, body, bodyCapacity, NdEngine_RequestCallback, r);\n"
+        ],
+        [
+          307,
+          3,
+          ""
+        ],
+        [
+          360,
+          1,
+          "    if (id >= 0) {\n"
+        ]
+      ]
+    },
+    "nd-http-socket-queue": {
+      "sha256": "338b0a3d65db63959a94e81499a0b9fbe63d8ea91b21360f05e16af995a32f2c",
+      "output_sha256": "e3b085e8b096ee1dad1894e25a6a8deb3b43face4e8e401f20b30489dd2ac479",
+      "edits": [
+        [
+          9,
+          1,
+          "static OSThread cleanupThread;\nstatic _Alignas(16) u8 cleanupStack[2048];\nstatic void (*cleanupCallback)(void);\n"
+        ],
+        [
+          14,
+          1,
+          ""
+        ],
+        [
+          16,
+          1,
+          "int NHTTP_Startup(void *(*allocFunc)(u32 size, int align), void (*freeFunc)(void *ptr), int priority) {\n"
+        ],
+        [
+          23,
+          1,
+          "    atomic_init(&gNhttpWork.quit, FALSE);\n"
+        ],
+        [
+          45,
+          2,
+          "    cleanupCallback = callback;\n    OS_CreateThread(&cleanupThread, NHTTPi_CleanupThread, NULL, cleanupStack + sizeof(cleanupStack), sizeof(cleanupStack), 16);\n    OS_WakeupThreadDirect(&cleanupThread);\n"
+        ],
+        [
+          50,
+          0,
+          "    atomic_store(&gNhttpWork.quit, TRUE);\n"
+        ],
+        [
+          55,
+          1,
+          "    cleanupCallback();\n"
+        ],
+        [
+          71,
+          1,
+          "int NHTTPi_SetField(HttpField **list, const char *name, const char *value) {\n"
+        ],
+        [
+          88,
+          0,
+          "    size_t size = strlen(value) + 1;\n    if (size > UINT32_MAX) return 0;\n    char *copy = gNhttpWork.allocFunc((u32)size, 4);\n    if (!copy) {\n        gNhttpWork.error = 1;\n        return 0;\n    }\n    memcpy(copy, value, size);\n"
+        ],
+        [
+          89,
+          1,
+          "        gNhttpWork.freeFunc(field->value);\n        field->value = copy;\n"
+        ],
+        [
+          91,
+          1,
+          "        HttpField *newField = gNhttpWork.allocFunc(sizeof(*newField), _Alignof(HttpField));\n"
+        ],
+        [
+          93,
+          0,
+          "            gNhttpWork.freeFunc(copy);\n"
+        ],
+        [
+          97,
+          1,
+          "        newField->value = copy;\n"
+        ],
+        [
+          103,
+          14,
+          ""
+        ],
+        [
+          134,
+          1,
+          "int NHTTPi_UpdateBoundary(HttpRequest *request, const char *value, int length) {\n"
+        ],
+        [
+          136,
+          1,
+          "    const char *key;\n"
+        ],
+        [
+          139,
+          1,
+          "    if (NHTTPi_FindBytes(value, length, request->boundary + 2, 18) < 0) {\n"
+        ],
+        [
+          142,
+          1,
+          "    key = gNhttpDefaultBoundary + 19;\n"
+        ],
+        [
+          144,
+          2,
+          "        position = request->boundary + index;\n        ch = (signed char)*position;\n"
+        ],
+        [
+          148,
+          1,
+          "            *position = ch;\n"
+        ],
+        [
+          152,
+          1,
+          "            if (NHTTPi_FindBytes(value, length, request->boundary + 2, 18) < 0) {\n"
+        ],
+        [
+          164,
+          1,
+          "    return NHTTPi_SetField(&request->headers, name, value);\n"
+        ],
+        [
+          174,
+          2,
+          "    if (NHTTPi_UpdateBoundary(request, value, length)) {\n        ok = NHTTPi_SetField(&request->posts, name, value);\n"
+        ],
+        [
+          183,
+          9,
+          ""
+        ],
+        [
+          194,
+          1,
+          "    HttpJob *job = gNhttpWork.allocFunc(sizeof(HttpJob), _Alignof(HttpJob));\n"
+        ],
+        [
+          212,
+          1,
+          ""
+        ],
+        [
+          261,
+          0,
+          "            NHTTPi_Unlock();\n"
+        ],
+        [
+          262,
+          0,
+          "            NHTTPi_Lock();\n"
+        ],
+        [
+          275,
+          1,
+          "    HttpJob *job = gNhttpWork.jobs;\n    if (!job) return NULL;\n    if (job == job->prev) {\n        gNhttpWork.jobs = NULL;\n    } else {\n        job->prev->next = job->next;\n        job->next->prev = job->prev;\n        gNhttpWork.jobs = job->next;\n    }\n    return job;\n"
+        ],
+        [
+          486,
+          17,
+          ""
+        ]
+      ]
+    },
+    "nd-http-socket-request": {
+      "sha256": "1c9be14b2859a4bd6e11cdbe51b76492d94f177e1c17f3cc17dca48950cac28b",
+      "output_sha256": "9c8d8f6ae5de2ca856bf2ed60d317760db3508d3a9075d6c2bcc716c5579b29c",
+      "edits": [
+        [
+          9,
+          33,
+          ""
+        ],
+        [
+          45,
+          6,
+          ""
+        ],
+        [
+          71,
+          1,
+          "    request = gNhttpWork.allocFunc(sizeof(HttpRequest), _Alignof(HttpRequest));\n"
+        ],
+        [
+          77,
+          1,
+          "    atomic_init(&request->cancel, FALSE);\n    request->contentLength = -1;\n    request->response = gNhttpWork.allocFunc(sizeof(HttpResponse), _Alignof(HttpResponse));\n"
+        ],
+        [
+          205,
+          16,
+          ""
+        ],
+        [
+          229,
+          6,
+          ""
+        ],
+        [
+          254,
+          0,
+          "        gNhttpWork.freeFunc(last->value);\n"
+        ],
+        [
+          268,
+          6,
+          ""
+        ],
+        [
+          290,
+          1,
+          "    id = atomic_load(&gNhttpWork.quit) ? -1 : NHTTPi_AddJob(request);\n"
+        ],
+        [
+          306,
+          2,
+          "            ok = 1;\n"
+        ],
+        [
+          320,
+          2,
+          "        }\n"
+        ],
+        [
+          324,
+          27,
+          ""
+        ],
+        [
+          418,
+          0,
+          "        if (!response->headerValue) return -1;\n"
+        ],
+        [
+          427,
+          0,
+          "    if (!response->headerValue || response->headerLength < 12) return -1;\n"
+        ],
+        [
+          439,
+          97,
+          ""
+        ],
+        [
+          598,
+          79,
+          ""
+        ]
+      ]
+    },
+    "nd-http-socket-worker": {
+      "sha256": "28199b6107ce984ce25ae8564e28bd07b5546eef4181557f1b1c599518c68426",
+      "output_sha256": "621b4dd723bf2df7a09d81b59733884e08c7b867010cf79efe8dc600d515619a",
+      "edits": [
+        [
+          9,
+          16,
+          "extern const u32 gNhttpDecimalDivisors[9]; // 1000000000, 100000000, ..., 10\n"
+        ],
+        [
+          43,
+          7,
+          ""
+        ],
+        [
+          70,
+          15,
+          "#define SEND(p, n) do { if (!NHTTPi_AppendWire(wire, (p), (n))) return FALSE; } while (0)\nBOOL NHTTPi_BuildWireRequest(HttpRequest *req, NhttpWireRequest *wire) {\n    int offset, n, length, multipart, urlLength;\n"
+        ],
+        [
+          86,
+          24,
+          ""
+        ],
+        [
+          111,
+          125,
+          "    urlLength = NHTTPi_StrLen(req->url);\n    switch (req->method) {\n    case 0:\n        SEND(sStr_GET_2, 4);\n        break;\n    case 1:\n        SEND(sStr_POST_2, 5);\n        break;\n    case 2:\n        SEND(sStr_HEAD_2, 5);\n        break;\n    }\n    offset = req->pathStart;\n    if (urlLength > offset) {\n        n = urlLength - offset;\n"
+        ],
+        [
+          239,
+          15,
+          "    } else {\n        SEND(sStr_Slash_3, 1);\n    }\n    SEND(sStr_HTTP_1_1_2, 11);\n    SEND(sStr_Host_3, 6);\n    offset = req->secure ? 8 : 7;\n    n = req->hostEnd - offset;\n    if (n) {\n        SEND(req->url + offset, n);\n    }\n    SEND(sStr_CrLf_4, 2);\n    entry = req->headers;\n    while (entry) {\n        n = NHTTPi_StrLen(entry->name);\n        if (n) {\n            SEND(entry->name, n);\n"
+        ],
+        [
+          255,
+          56,
+          "        SEND(sStr_ColonSpace_3, 2);\n        n = NHTTPi_StrLen(entry->value);\n        if (n) {\n            SEND(entry->value, n);\n"
+        ],
+        [
+          313,
+          25,
+          "        if (entry == req->headers->prev) break;\n        entry = entry->next;\n    }\n    if (req->method == 1) {\n        length = 0;\n        multipart = 0;\n        entry = req->posts;\n        {\n            HttpField *p = entry;\n            while (p) {\n                if (p->isFile) {\n                    multipart = 1;\n                    break;\n"
+        ],
+        [
+          339,
+          26,
+          "                if (p == req->posts->prev) {\n                    break;\n"
+        ],
+        [
+          366,
+          0,
+          "                p = p->next;\n"
+        ],
+        [
+          368,
+          4,
+          "        if (multipart) {\n            while (entry) {\n                length += 22;\n                length += NHTTPi_StrLen(entry->name) + 41;\n                if (entry->isFile) {\n                    length += 75;\n                }\n                length = length + 2;\n                length = length + entry->length;\n                length = length + 2;\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n"
+        ],
+        [
+          373,
+          2,
+          "            length += 24;\n            SEND(sStr_ContentTypeMultipartFormDataBoundary, 44);\n            SEND(req->boundary + 2, 18);\n            SEND(sStr_CrLf_4, 2);\n        } else {\n            while (entry) {\n                length += NHTTPi_UrlEncodedLength(entry->name);\n                length++;\n                length += NHTTPi_UrlEncodedLength(entry->value);\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n                length++;\n            }\n            SEND(sStr_ContentTypeApplicationX_WwwFormUrlencoded, 49);\n        }\n        SEND(sStr_ContentLength_6, 16);\n        n = NHTTPi_FormatDecimal(temp, length);\n        if (n) {\n            SEND(temp, n);\n        }\n        SEND(sStr_CrLf_4, 2);\n    }\n    SEND(sStr_CrLf_4, 2);\n    if (req->method == 1) {\n        if (multipart) {\n            entry = req->posts;\n            while (entry) {\n                SEND(req->boundary, 20);\n                SEND(sStr_CrLf_4, 2);\n                SEND(gNhttpFormDataHeader, 38);\n                n = NHTTPi_StrLen(entry->name);\n                if (n) {\n                    SEND(entry->name, n);\n                }\n                SEND(sStr_QuoteCrLf, 3);\n                if (entry->isFile) {\n                    SEND(gNhttpOctetStreamHeader, 75);\n                }\n                SEND(sStr_CrLf_4, 2);\n                n = entry->length;\n                if (n) {\n                    SEND(entry->value, n);\n                }\n                SEND(sStr_CrLf_4, 2);\n                if (entry == req->posts->prev) {\n                    break;\n                }\n                entry = entry->next;\n            }\n            SEND(req->boundary, 20);\n            SEND(sStr_DashDashCrLf, 4);\n        } else {\n            int index;\n            HttpField *form = req->posts;\n            while (form) {\n                for (index = 0; form->name[index]; index++) {\n                    n = NHTTPi_UrlEncodeChar(temp, form->name[index]);\n                    if (n) {\n                        SEND(temp, n);\n                    }\n                }\n                SEND(sStr_Eq_2, 1);\n                for (index = 0; form->value[index]; index++) {\n                    n = NHTTPi_UrlEncodeChar(temp, form->value[index]);\n                    if (n) {\n                        SEND(temp, n);\n                    }\n                }\n                if (form == req->posts->prev) {\n                    break;\n                }\n                SEND(sStr_Amp_2, 1);\n                form = form->next;\n"
+        ],
+        [
+          377,
+          242,
+          ""
+        ],
+        [
+          620,
+          5,
+          "    return TRUE;\n"
+        ],
+        [
+          626,
+          1,
+          ""
+        ],
+        [
+          737,
+          1,
+          ""
+        ],
+        [
+          744,
+          1,
+          "        u32 p = gNhttpDecimalDivisors[i];\n"
+        ]
+      ]
+    },
+    "nd-http-socket-internal": {
+      "sha256": "3a441b87948f5f578f6ef389c2a5b9e70e86a045cc999530163a20ecfff65e05",
+      "output_sha256": "d285995069295d307ccbf7fe2d810915b53a92efa9550fab2d6eeb7b32741c43",
+      "edits": [
+        [
+          2,
+          0,
+          "\n#include <stdatomic.h>\n"
+        ],
+        [
+          18,
+          1,
+          "    char *value;\n"
+        ],
+        [
+          41,
+          10,
+          ""
+        ],
+        [
+          55,
+          1,
+          "    atomic_bool cancel;                  // 0x04\n"
+        ],
+        [
+          60,
+          3,
+          ""
+        ],
+        [
+          74,
+          1,
+          "// Node of the circular job queue (gNhttpWork.jobs) and the job being processed (gNhttpWork.currentJob).\n"
+        ],
+        [
+          80,
+          1,
+          ""
+        ],
+        [
+          86,
+          5,
+          "    int error;                               // 0x04, gNhttpWork.error\n    void *(*allocFunc)(u32 size, int align); // 0x08, gNhttpWork.allocFunc\n    void (*freeFunc)(void *ptr);             // 0x0C, gNhttpWork.freeFunc\n    HttpJob *currentJob;                     // 0x10, gNhttpWork.currentJob\n    atomic_bool quit;                                // 0x14, gNhttpWork.quit\n"
+        ],
+        [
+          92,
+          2,
+          "    int nextJobId;                           // 0x1C, gNhttpWork.nextJobId\n    HttpJob *jobs;                           // 0x20, gNhttpWork.jobs\n"
+        ],
+        [
+          97,
+          7,
+          ""
+        ],
+        [
+          112,
+          1,
+          "int NHTTP_Startup(void *(*allocFunc)(u32 size, int align), void (*freeFunc)(void *ptr), int priority);\n"
+        ],
+        [
+          115,
+          2,
+          "int NHTTPi_SetField(HttpField **list, const char *name, const char *value);\n"
+        ],
+        [
+          118,
+          1,
+          "int NHTTPi_UpdateBoundary(HttpRequest *request, const char *value, int length);\n"
+        ],
+        [
+          121,
+          1,
+          ""
+        ],
+        [
+          142,
+          2,
+          ""
+        ],
+        [
+          153,
+          1,
+          ""
+        ],
+        [
+          158,
+          9,
+          ""
+        ],
+        [
+          173,
+          6,
+          ""
+        ]
+      ]
+    }
+  }
+}

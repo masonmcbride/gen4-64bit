@@ -15,19 +15,21 @@ int main(int argc, char **argv) {
     strvec_t files = {.data = malloc(64 * sizeof(char *)), .cap = 64};
     char *cursor = data;
     int status = EXIT_FAILURE;
-    if (!files.data || strlen(data) != size) goto done;
+    if (!files.data) goto done;
+    if (!data || !size || memchr(data, 0, size)) goto invalid;
     while (*cursor) {
         char *name = cursor;
         char *end = strchr(cursor, '\n');
         if (end) { *end = 0; cursor = end + 1; }
         else cursor += strlen(cursor);
         /* All callers supply original flat, ordered archive member names. */
-        if (!*name || strchr(name, '/') || strchr(name, '\\') ||
-            strchr(name, '\r') || strvec_has(&files, name)) goto done;
+        if (!*name || strpbrk(name, "/\\\r") || strvec_has(&files, name)) goto invalid;
         if (strvec_push(&files, name)) goto done;
     }
-    if (!files.size) goto done;
     status = write_index(argv[1], true, true, &files);
+    goto done;
+invalid:
+    fprintf(stderr, "Invalid ordered member list: %s\n", argv[2]);
 done:
     free(files.data);
     free(data);

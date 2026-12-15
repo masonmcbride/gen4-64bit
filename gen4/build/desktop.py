@@ -1,4 +1,4 @@
-"""Install clickable entries for the native games."""
+"""Install and launch the native games."""
 import argparse
 import json
 import subprocess
@@ -11,11 +11,6 @@ import struct
 from tempfile import TemporaryDirectory
 
 from dependencies import ROOT
-RUNTIME_FILES = {
-    'CARTRIDGE': 'source-cartridge.nds',
-    'RADIO_STATION': 'distributions/beacons',
-    'LOCAL_AUTH_CONFIG': 'casesignal-plaza-auth.json',
-}
 
 
 def runtime_directories(game):
@@ -27,23 +22,13 @@ def runtime_directories(game):
     return directories
 
 
-def runtime_paths(game, cartridge):
-    directory = os.environ.get('GEN4_RUNTIME_DIR')
-    if directory:
-        directories = [Path(directory).resolve()]
-    else:
-        directories = runtime_directories(game)
-    paths = {}
-    for variable, filename in RUNTIME_FILES.items():
-        default = directories[0] / filename
-        if variable == 'CARTRIDGE' and cartridge is not None and cartridge.is_file():
-            if not directory:
-                paths[variable] = cartridge
-                continue
-            default = cartridge
-        paths[variable] = next((directory / filename for directory in directories
-                               if (directory / filename).exists()), default)
-    return paths
+def runtime_file(game, name, packaged=None):
+    custom = os.environ.get('GEN4_RUNTIME_DIR')
+    if not custom and packaged and packaged.is_file():
+        return packaged
+    roots = [Path(custom).resolve()] if custom else runtime_directories(game)
+    default = packaged if packaged and packaged.is_file() else roots[0] / name
+    return next((root / name for root in roots if (root / name).exists()), default)
 
 
 TITLES = {'heartgold': 'HeartGold', 'platinum': 'Platinum'}
@@ -61,11 +46,6 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
         install_macos(games, title, game, output, cartridge, env, run)
         return
 
-    defaults = runtime_paths(game, cartridge)
-    if game == 'platinum':
-        defaults = {}
-    defaults['CARTRIDGE'] = cartridge
-    variables = {f'{game.upper()}_{name}': project_path(path) for name, path in defaults.items()}
     work = output / 'generated/desktop'
     work.mkdir(parents=True, exist_ok=True)
     icon = source_icon(game).read_bytes()
@@ -82,12 +62,6 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
         'game_executable': wide(PureWindowsPath(project_path(output / 'bin' / (game + '.exe')))),
     }
     settings = [f'static const wchar_t {name}[] = {value};' for name, value in definitions.items()]
-    settings.append('static const wchar_t *const game_environment[][2] = {')
-    settings.extend(f'    {{ {wide(name)}, {wide(PureWindowsPath(path))} }},' for name, path in variables.items())
-    if game == 'heartgold':
-        settings.extend(('    { L"HEARTGOLD_AUDIO_RENDERER", L"enhanced" },',
-                         '    { L"HEARTGOLD_FAST_TRANSITIONS", L"1" },'))
-    settings.append('};')
     (work / 'launcher_config.h').write_text('\n'.join(settings) + '\n')
 
     tools = toolchain / 'bin'
@@ -97,7 +71,7 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
     pending = work / (title + '.exe')
     run([tools / (triple + '-clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows',
          '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game-icon.o',
-         '-luser32', '-o', pending], output / 'logs/desktop-launcher.log', env)
+         '-luser32', '-Wl,--no-insert-timestamp', '-o', pending], output / 'logs/desktop-launcher.log', env)
     installed = games / pending.name
     os.replace(pending, installed)
     print(f'Installed {installed.relative_to(ROOT)}', flush=True)
@@ -109,39 +83,19 @@ def source_icon(game):
 
 
 def macos_launcher(game, executable, cartridge):
-    directories = ' '.join(shlex.quote(str(project_path(path))) for path in runtime_directories(game))
-    lines = ['#!/bin/sh', 'set -eu', 'cd -P "$(dirname "$0")/../../../.."',
-             'export GEN4_PROJECT_DIR="$PWD"', '',
-             'set_runtime_path() {',
-             f'    set -- "$1" "$2" "$3" {directories}',
-             '    if [ -n "${GEN4_RUNTIME_DIR:-}" ]; then set -- "$1" "$2" "$3" "$GEN4_RUNTIME_DIR"; fi',
-             '    name=$1 filename=$2 fallback=$3',
-             '    shift 3',
-             '    default=${fallback:-$1/$filename}',
-             '    if [ -z "${GEN4_RUNTIME_DIR:-}" ] && [ -n "$fallback" ] && [ -f "$fallback" ]; then',
-             '        export "$name=$fallback"',
-             '        return',
-             '    fi',
-             '    for directory do',
-             '        if [ -e "$directory/$filename" ]; then',
-             '            export "$name=$directory/$filename"',
-             '            return',
-             '        fi',
-             '    done',
-             '    if [ "$name" != HEARTGOLD_RADIO_STATION ]; then export "$name=$default"; fi',
-             '}', '']
-    files = ('CARTRIDGE',) if game == 'platinum' else RUNTIME_FILES
-    for variable in files:
-        name = f'{game.upper()}_{variable}'
-        fallback = str(project_path(cartridge)) if variable == 'CARTRIDGE' else ''
-        expansion = '+x' if variable == 'RADIO_STATION' else ':-'
-        lines.append(f'if [ -z "${{{name}{expansion}}}" ]; then '
-                     f'set_runtime_path {name} {RUNTIME_FILES[variable]} {shlex.quote(fallback)}; fi')
-    if game == 'heartgold':
-        lines.extend(('export HEARTGOLD_AUDIO_RENDERER="${HEARTGOLD_AUDIO_RENDERER:-enhanced}"',
-                      'export HEARTGOLD_FAST_TRANSITIONS="${HEARTGOLD_FAST_TRANSITIONS:-1}"'))
-    lines.append(f'exec {shlex.quote(str(project_path(executable)))} "$@"')
-    return '\n'.join(lines) + '\n'
+    # Keep the packaged cartridge visible to tools wrapping the game. An
+    # explicit runtime directory delegates selection to the native resolver.
+    key = game.upper() + '_CARTRIDGE'
+    path = shlex.quote(str(project_path(cartridge)))
+    return f'''#!/bin/sh
+set -eu
+cd -P "$(dirname "$0")/../../../.."
+export GEN4_PROJECT_DIR="$PWD"
+if [ -z "${{{key}:-}}" ] && [ -z "${{GEN4_RUNTIME_DIR:-}}" ] && [ -f {path} ]; then
+    export {key}={path}
+fi
+exec {shlex.quote(str(project_path(executable)))} "$@"
+'''
 
 
 def install_macos(games, title, game, output, cartridge, env, run):
@@ -220,22 +174,40 @@ def execute_windows(executable, args=(), environment=None, log=None, *, quiet=Fa
     env['WSLENV'] = ':'.join(exports)
     return call([str(executable), *args], env=env)
 
+def setup_tinygrad():
+    root = ROOT / 'build/tinygrad'
+    python = root / 'venv/bin/python'
+    env = dict(os.environ, UV_CACHE_DIR=str(ROOT / 'build/uv'), UV_PYTHON_INSTALL_DIR=str(root / 'python'))
+    if not os.access(python, os.X_OK):
+        subprocess.run(['uv', 'venv', '--managed-python', '--python', '3.12.12', root / 'venv'],
+                       check=True, env=env)
+    return subprocess.call(['uv', 'pip', 'install', '--python', python, 'tinygrad==0.11.0'], env=env)
+
+
 def main():
     from build import GAMES, TARGETS, default_target, update_matrix
     parser=argparse.ArgumentParser(description=__doc__, epilog='You can also put the game first, as in ./run_cmd platinum.')
     parser.add_argument('--game', choices=GAMES, default='heartgold')
     parser.add_argument('--target', choices=TARGETS, default=default_target())
     parser.add_argument('--configuration', choices=('release','debug','relwithdebinfo'), default='release')
-    tests = parser.add_mutually_exclusive_group()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--setup-tinygrad', action='store_true', help='Install the optional Metal backend in build/tinygrad')
+    mode.add_argument('--tinygrad', action='store_true', help='Use Tinygrad on macOS at render scale 16 by default')
     for flag, suite in (('host', 'host_tests'), ('source', 'original_source_test'),
                         ('guest', 'guest32_test'), ('sdk', 'sdk_tests'), ('game', 'game_tests')):
-        tests.add_argument('--' + flag + '-tests', action='store_const', dest='suite', const=suite)
+        mode.add_argument('--' + flag + '-tests', action='store_const', dest='suite', const=suite)
     arguments = sys.argv[1:]
     if arguments and arguments[0].lower() in GAMES:
         arguments = ['--game', arguments[0].lower(), *arguments[1:]]
     args, rest=parser.parse_known_args(arguments)
     output=ROOT/'build'/args.target/args.game/args.configuration
     config = GAMES[args.game]
+    if (args.tinygrad or args.setup_tinygrad) and args.target != 'macos-arm64':
+        parser.error('Tinygrad requires the macOS Metal renderer.')
+    if args.setup_tinygrad:
+        if rest:
+            parser.error('Run --setup-tinygrad separately from the game.')
+        return setup_tinygrad()
     if args.suite:
         if args.target != 'windows-x86_64':
             parser.error('The Win32 test suites require a windows-x86_64 build.')
@@ -245,6 +217,12 @@ def main():
         status = ('failed-on-' if result else 'passed-on-') + runtime_host()
         update_matrix(args.game, args.target, **{args.suite: status})
         return result
+    if rest[:1] == ['--wfc-server']:
+        if args.game not in ('heartgold', 'platinum') or any(
+                option not in ('--self-test', '--enroll-existing') for option in rest[1:]):
+            parser.error('Use heartgold or platinum with --wfc-server [--self-test] [--enroll-existing].')
+        server = ROOT / 'gen4/common/wireless/local_wfc.py'
+        os.execv(sys.executable, [sys.executable, '-B', server, '--game', args.game, *rest[1:]])
     if rest==['--help-env']:
         print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
         return 0
@@ -270,8 +248,10 @@ def main():
             native_cartridge = output / 'obj/cartridge' / cartridge.name
             if native_cartridge.is_file():
                 cartridge = native_cartridge
-    defaults = runtime_paths(args.game, cartridge)
     env = dict(os.environ, GEN4_EXECUTABLE=str(executable), GEN4_PROJECT_DIR=str(ROOT))
+    if args.tinygrad:
+        env['HEARTGOLD_GRAPHICS_BACKEND'] = 'tinygrad'
+        env['HEARTGOLD_RENDER_SCALE'] = env.get('HEARTGOLD_RENDER_SCALE') or '16'
     if directory := env.get('GEN4_RUNTIME_DIR'):
         env['GEN4_RUNTIME_DIR'] = str(Path(directory).resolve())
     prefix=config['runtime_prefix']
@@ -280,7 +260,7 @@ def main():
         configured = env.get(key)
         if not configured and name != 'CARTRIDGE':
             continue
-        value = Path(configured or defaults['CARTRIDGE'])
+        value = Path(configured or runtime_file(args.game, 'source-cartridge.nds', cartridge))
         if args.target == 'macos-arm64':
             value = value.absolute()
         env[key] = str(value)
@@ -288,19 +268,15 @@ def main():
             continue
         if not value.is_file() or not value.stat().st_size:
             raise SystemExit(f'Missing or empty runtime input: {value}')
-    if args.game != 'platinum':
-        env.setdefault('HEARTGOLD_LOCAL_AUTH_CONFIG', str(defaults['LOCAL_AUTH_CONFIG']))
-        if args.target.startswith('windows-') or defaults['RADIO_STATION'].is_dir():
-            env.setdefault('HEARTGOLD_RADIO_STATION', str(defaults['RADIO_STATION']))
     if rest[:1]==['--gift'] and args.game!='platinum':
         stations={'arceus':'beacons','raikou-shinsegae':'beacons-raikou-shinsegae','raikou-cgv':'beacons-raikou-cgv'}
         if len(rest)<2 or rest[1] not in stations:parser.error('Unknown gift station.')
-        env['HEARTGOLD_RADIO_STATION']=str(defaults['RADIO_STATION'].parent/stations[rest[1]]);rest=rest[2:]
-    if args.game != 'platinum':
-        env.setdefault('HEARTGOLD_AUDIO_RENDERER', 'enhanced')
-        env.setdefault('HEARTGOLD_FAST_TRANSITIONS', '1')
+        directory = runtime_file(args.game, 'distributions/beacons').parent
+        env['HEARTGOLD_RADIO_STATION'] = str(directory / stations[rest[1]])
+        rest = rest[2:]
     if args.target == 'macos-arm64':
         if rest[:1] == ['--plaza'] and args.game == 'heartgold':
+            env.setdefault('HEARTGOLD_LOCAL_AUTH_CONFIG', str(runtime_file(args.game, 'casesignal-plaza-auth.json')))
             return subprocess.call(['uv', 'run', '--script', 'wireless/run_local_plaza.py', *rest[1:]],
                                    cwd=ROOT / 'gen4/heartgold', env=env)
         if rest in (['--debug'], ['-d']):
