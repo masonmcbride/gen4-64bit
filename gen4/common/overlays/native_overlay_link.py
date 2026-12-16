@@ -1,9 +1,10 @@
-"""Derive explicit Mach-O and PE import contracts from actual native archives.
+"""Prepare Mach-O bindings and Windows overlay sections from native archives.
 
 No undefined dynamic lookup fallback: only emitted providers may be imported.
 The final executable linker must still satisfy the complete dependency closure.
 """
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
 import argparse
@@ -21,7 +22,7 @@ import re
 import hashlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler"))
-from compilation import compiler_output, verify_tools
+from compilation import compiler_output, compiler_workers, map_jobs, verify_tools
 from source_rules import (dispatch, file_identity, file_sha256, image_manifest, image_owners,
                           path_parser, replace_if_changed, write_if_changed)
 
@@ -348,185 +349,82 @@ def main():
     if read_symbols is not None:read_symbols.validate()
 
 
-def pe_symbols(nm, rows, include_weak=False):
-    owners = {Path(path).as_posix(): owner for owner, path in rows}
-    definitions = defaultdict(dict)
-    undefined = defaultdict(set)
-    if not owners:
-        return definitions, undefined
-    # Archive inventories can exceed the Windows CreateProcess command limit.
-    paths = list(owners)
-    batches = (subprocess.check_output([nm, '-g', '-P', '-A', *paths[i:i + 32]], text=True)
-               for i in range(0, len(paths), 32))
-    for line in (line for output in batches for line in output.splitlines()):
-        origin, sep, record = line.partition(': ')
-        fields = record.split()
-        if not sep or len(fields) < 2:
+def tag_windows_archive(source, destination, ident):
+    """Group overlay sections by DS ID. Keep every COFF symbol, member offset and relocation intact."""
+    data = bytearray(source.read_bytes())
+    if data[:8] != b'!<arch>\n':
+        raise ValueError(f'Expected an LLVM archive at {source}')
+    offset = 8
+    initializers = 0
+    while offset < len(data):
+        header = data[offset:offset+60]
+        if header[58:] != b'`\n':
+            raise ValueError(f'Invalid archive member at {offset} in {source}')
+        start = offset + 60
+        size = int(header[48:58])
+        offset = start + size + (size & 1)
+        if start + size > len(data):
+            raise ValueError(f'Truncated archive {source}')
+        if header[:16].strip() in (b'/', b'//'):
             continue
-        path = origin.split('[', 1)[0] if '.a[' in origin else origin
-        owner = owners[Path(path).as_posix()]
-        name, kind = fields[:2]
-        # COFF emits these externally visible COMDATs for MinGW data references.
-        # They belong to the importing object's relocation, never to an image API.
-        if name.startswith(('.', '__imp_')) and kind != 'U':
-            continue
-        if kind == 'U':
-            undefined[owner].add(name.removeprefix('__imp_'))
-        elif kind in ('T', 'D', 'R', 'B', 'S', 'G') or (include_weak and kind in ('W', 'V')):
-            symbol_is_code = kind in ('T', 'W')
-            prior = definitions[owner].setdefault(name, symbol_is_code)
-            if prior != symbol_is_code:
-                raise ValueError(f'Incompatible COFF declarations of {name} in {owner}')
-    return definitions, undefined
-
-
-def cpp_runtime_symbol(name):
-    return name.startswith(('_ZSt', '_ZNSt', '_ZTISt', '_ZTSSt', '_ZTVSt', '_ZTTSt',
-                            '_ZTVN10__cxxabiv1', '_Zn', '_Zd', '__cxa_', '__gxx_', '_Unwind_'))
-
-
-def pe_contract(args):
-    args.output = args.output.resolve()
-    modules = {}
-    rows = []
-    for line in args.manifest.read_text().splitlines():
-        owner, filename, *archives = line.split('\t')
-        modules[owner] = filename
-        rows.extend((owner, path) for path in archives if path)
-    definitions, undefined = pe_symbols(args.nm, rows)
-    standard, _ = pe_symbols(args.nm, [('main', path) for path in args.cxx_runtime], include_weak=True)
-    # Keep exception TLS and C++ allocator state in the launcher. Only actual
-    # symbols from the selected C++ runtime archives may be supplied this way.
-    available = {owner: {name: code for name, code in definitions[owner].items()
-                         if name != '__clang_call_terminate' and not cpp_runtime_symbol(name)}
-                 for owner in modules}
-    available['main'].update((name, code) for name, code in standard['main'].items()
-                             if cpp_runtime_symbol(name))
-    providers = symbol_owners(available)
-    imports = {owner: image_imports(providers, owner, undefined[owner] - definitions[owner].keys())
-               for owner in modules}
-    exports = defaultdict(dict)
-    for edges in imports.values():
-        for owner, names in edges.items():
-            exports[owner].update((name, available[owner][name]) for name in names)
-    for owner in modules.keys() - {'main'}:
-        markers = (f'HG_NativeOverlay{owner}_ID', 'HG_OverlayCRTBegin', 'HG_OverlayCRTEnd', 'HG_OverlayLinkABI')
-        exports[owner].update(dict.fromkeys(markers, False))
-
-    args.output.mkdir(parents=True, exist_ok=True)
-    for owner, filename in modules.items():
-        definition = args.output / f'{owner}.def'
-        functions = [f'    {name}' if code else f'    {name} DATA'
-                     for name, code in sorted(exports[owner].items())]
-        write_if_changed(definition, '\n'.join(['EXPORTS', *functions, '']))
-        output = args.output / f'{owner}.lib'
-        with tempfile.TemporaryDirectory(dir=args.output) as temp:
-            staged = Path(temp) / output.name
-            subprocess.run([args.dlltool, '-m', args.machine, '-D', filename,
-                            '-d', definition, '-l', staged], check=True)
-            replace_if_changed(staged, output)
-        links = sorted(imports[owner])
-        if owner == 'main':
-            # The reference registers every original logical image, including
-            # archives that are reached only through the cartridge overlay ID.
-            links.extend(key for key in modules if key != 'main' and key not in links)
-        paths = [definition, *(args.output / f'{key}.lib' for key in links)]
-        response_file(args.output / f'{owner}.rsp', paths)
-
-    write_if_changed(args.output / 'providers.json', json.dumps({
-        'modules': modules,
-        'imports': {owner: {dep: sorted(names) for dep, names in edges.items()}
-                    for owner, edges in imports.items()},
-        'exports': {owner: sorted(values) for owner, values in exports.items()},
-    }, indent=2, sort_keys=True) + '\n')
-    print(f'PE import contracts for {len(modules) - 1} overlay images, '
-          f'{sum(len(names) for edges in imports.values() for names in edges.values())} symbol bindings')
-
-
-def pe_sections(path):
-    data = path.read_bytes()
-    header = struct.unpack_from('<I', data, 0x3c)[0]
-    if data[header:header + 4] != b'PE\0\0':
-        raise ValueError(f'Invalid PE image: {path}')
-    coff = header + 4
-    count = struct.unpack_from('<H', data, coff + 2)[0]
-    optional_size = struct.unpack_from('<H', data, coff + 16)[0]
-    first = coff + 20 + optional_size
-    for offset in range(first, first + count * 40, 40):
-        name, size, *_, flags = struct.unpack_from('<8sIIIIIIHHI', data, offset)
-        if size:
-            yield name.rstrip(b'\0').decode(), size, flags
-
-
-def audit_runtime_data(path):
-    crt_storage = {
-        'lib64_libmingw32_a-pseudo-reloc.o:(.bss)',
-        'lib64_libmingw32_a-pseudo-reloc-list.o:(.bss)',
-        'lib64_libucrt_extra_a-ucrt___local_stdio_printf_options.o:(.data)',
-        'lib64_libucrt_extra_a-ucrt___local_stdio_scanf_options.o:(.data)',
-    }
-    in_data = False
-    for line in path.read_text().splitlines():
-        output = re.fullmatch(r'[0-9a-f]+ [0-9a-f]+ +\d+ (\.[\w.]+)', line)
-        if output:
-            in_data = output[1] == '.data'
-        elif in_data and ':(' in line:
-            _, size, _, member = line.split(maxsplit=3)
-            if int(size, 16) and member not in crt_storage:
-                raise ValueError(f'{path.name} has writable storage outside the overlay reset ranges: {member}')
-
-
-def audit_pe(args):
-    providers = json.loads((args.output / 'providers.json').read_text())
-    names = {filename: owner for owner, filename in providers['modules'].items()}
-    initializers = json.loads(args.initializers.read_text()) if args.initializers else {}
-    inputs = {args.bin / name: owner for name, owner in names.items() if owner != 'main'}
-    for image, owner in inputs.items():
-        count = 0
-        for name, size, flags in pe_sections(image):
-            if name == '.ntrinit':
-                if size % 8:
-                    raise ValueError(f'{image.name} has a partial initializer pointer')
-                count = size // 8
-            if flags & 0x80000000 and name not in {'.data', '.idata', '.ntrdata', '.ntrbss'}:
-                raise ValueError(f'{image.name} has unsupported writable PE section {name}')
-            if name == '.data':
-                audit_runtime_data(args.maps / f'{image.stem}.map')
-        expected = initializers.get(owner, 0)
-        if args.initializers and count != expected:
-            raise ValueError(f'{image.name} has {count} initializers, expected {expected}')
-
-    output = subprocess.check_output([args.readobj, '--coff-imports', *inputs], text=True)
-    actual_count = 0
-    owner = provider = None
-    for line in output.splitlines():
-        if line.startswith('File: '):
-            owner = inputs[Path(line.removeprefix('File: '))]
-        elif line.startswith('  Name: '):
-            provider = names.get(line.removeprefix('  Name: '))
-        elif provider is not None and line.startswith('  Symbol: '):
-            name = line.removeprefix('  Symbol: ').rsplit(' (', 1)[0]
-            if name not in providers['imports'].get(owner, {}).get(provider, ()):
-                raise ValueError(f'Unexpected PE provider for {name}: image {owner} imports it from {provider}')
-            actual_count += 1
-    print(f'Validated {len(inputs)} PE overlays and {actual_count} live cross-image imports')
+        machine, count, _, symbols, entries, optional, _ = struct.unpack_from('<HHIIIHH', data, start)
+        if machine != 0x8664 or optional or 20 + 40 * count > size:
+            raise ValueError(f'Expected x64 COFF objects in {source}')
+        for section in range(start + 20, start + 20 + count * 40, 40):
+            length, = struct.unpack_from('<I', data, section + 16)
+            if not length:
+                continue
+            name = data[section:section+8].rstrip(b'\0')
+            if name.startswith(b'/'):
+                pos = start + symbols + entries * 18 + int(name[1:])
+                name = data[pos:data.index(0, pos, start + size)]
+            flags, = struct.unpack_from('<I', data, section + 36)
+            if name.startswith((b'.CRT', b'.ctors', b'.tls')):
+                raise ValueError(f'Unexpected automatic initialization in {source}')
+            if name == b'.ntrinit':
+                if length % 8 or flags & 0x80000000:
+                    raise ValueError(f'Invalid initializer list in {source}')
+                initializers += length // 8
+                group = 'i'
+            elif flags & 0x80000000:
+                group = 'b' if flags & 0x80 else 'd'
+            elif name.split(b'$', 1)[0] == b'.text':
+                group = 't'
+            elif name.split(b'$', 1)[0] == b'.rdata':
+                group = 'r'
+            else:
+                continue
+            # LLD sorts COFF $ suffixes. The C registry places A/Z markers on either side of M.
+            data[section:section+8] = f'.{group}${ident:03}M'.encode().ljust(8, b'\0')
+    destination.write_bytes(data)
+    return initializers
 
 
 def cli_pe():
-    p = path_parser(__doc__, 'output', optional=('manifest',))
-    p.add_argument('--nm')
-    p.add_argument('--dlltool')
-    p.add_argument('--machine')
-    p.add_argument('--cxx-runtime', action='append', default=[])
-    p.add_argument('--bin', type=Path)
-    p.add_argument('--maps', type=Path)
-    p.add_argument('--readobj')
-    p.add_argument('--initializers', type=Path)
-    args = p.parse_args()
-    if args.bin:
-        audit_pe(args)
-    else:
-        pe_contract(args)
+    parser = path_parser(__doc__, 'manifest', 'output')
+    parser.add_argument('--initializers', type=Path)
+    args = parser.parse_args()
+    expected = json.loads(args.initializers.read_text()) if args.initializers else {}
+    markers, rows = [], []
+    for row in args.manifest.read_text().splitlines()[1:]:
+        owner, kind, *archives = row.split('\t')
+        ident = int(owner)
+        if not 0 <= ident <= 999 or kind != 'linked':
+            raise ValueError(f'Invalid overlay {row}')
+        count = sum(tag_windows_archive(Path(path), args.output / f'{ident}-{i}.lib', ident)
+                    for i, path in enumerate(archives))
+        if count != expected.get(owner, 0):
+            raise ValueError(f'Overlay {ident} has {count} initializers, expected {expected.get(owner, 0)}')
+        for edge in 'AZ':
+            label = f'{ident:03}{edge}'
+            markers += [f'#pragma clang section bss=".b${label}" data=".d${label}" text=".t${label}" rodata=".r${label}"',
+                        f'HG_OVERLAY_MARKERS(ov{label})',
+                        f'#pragma clang section rodata=".i${label}"',
+                        f'static void (*const ov{label}_init)(void) = 0;']
+        rows.append(f'    HG_OVERLAY_ROW({ident}, ov{ident:03}A, ov{ident:03}Z, {count}),')
+    markers += ['#pragma clang section bss="" data="" text="" rodata=""',
+                'static const OverlayBounds overlays[] = {', *rows, '};', '']
+    write_if_changed(args.output / 'registry.inc', '\n'.join(markers))
 
 
 def provider_registry_provider(original, exported, owner, artifact, representation, **evidence):

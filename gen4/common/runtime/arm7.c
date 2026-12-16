@@ -76,6 +76,14 @@ void *SIM_sndAlarm(void *arg)
     return NULL;
 }
 
+#ifdef _WIN32
+static int sound_alarm_thread(void *argument)
+{
+    SIM_sndAlarm(argument);
+    return 0;
+}
+#endif
+
 static void sound_timers(const SNDCommand *command, BOOL start)
 {
     for (unsigned i = 0; i < 16; ++i) {
@@ -88,10 +96,19 @@ static void sound_timers(const SNDCommand *command, BOOL start)
         if (!(command->arg[2] & (1u << i))) continue;
         WIN_snd_alarm_info *alarm = &win_snd_alarms[i];
         if (__atomic_exchange_n(&alarm->isRunning, 0, __ATOMIC_ACQ_REL))
+#ifdef _WIN32
+            HG_WaitThread(alarm->thread, NULL);
+#else
             pthread_join(alarm->thread, NULL);
+#endif
         if (start) {
             __atomic_store_n(&alarm->isRunning, 1, __ATOMIC_RELEASE);
+#ifdef _WIN32
+            alarm->thread = HG_CreateThread(sound_alarm_thread, "sound alarm", alarm);
+            if (!alarm->thread) abort();
+#else
             if (pthread_create(&alarm->thread, NULL, SIM_sndAlarm, alarm)) abort();
+#endif
         }
     }
 }

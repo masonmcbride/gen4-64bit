@@ -38,16 +38,15 @@ def wireless_members(middleware, manifest):
     yield from cmake_set('wireless_adaptations', (name for name in rules if '/' in name))
 
 
-def arm7(game, build, out, compiler, codegen=None, depfile=None):
+def arm7(sdk, build, out, compiler, codegen=None, depfile=None):
     manifest = json.loads((port / 'overlays/libraries.json').read_text())
-    sdk = game / 'subprojects/NitroSDK-4.2.30001'
     defines = ['SDK_TS', 'SDK_4M', 'SDK_CW', 'SDK_FINALROM', 'SDK_CODE_ARM', 'NNS_FINALROM',
                'POKEPLATINUM_GENERATED_ENUM', '_MSL_RESTRICT=', 'POKEPLATINUM_REVISION=1',
-               'SDK_ARM7', 'SDK_WIRELESS_IN_VRAM', 'SDK_NOINIT']
+               'SDK_ARM7', 'SDK_BUILD_ARM', 'SDK_32BIT', 'SDK_VERSION_MAJOR=4', 'SDK_WIRELESS_IN_VRAM', 'SDK_NOINIT']
     commands = {}
     for directory, members in manifest['arm7'].items():
         library = sdk.joinpath(*Path(directory).parts[:2])
-        extra = ([library / 'include', library / 'include/ARM7'] if library.name == 'wm'
+        extra = ([library / 'include'] if library.name == 'wm_arm7'
                  else [sdk / 'include/nitro_wl/ARM7', library / 'include'])
         includes = [library, sdk / 'gen', sdk / 'include', *extra]
         for member in members:
@@ -327,7 +326,7 @@ def main():
         sub.set_defaults(task=task)
         return sub
 
-    driver = command(arm7, 'game', 'build', 'out', 'compiler')
+    driver = command(arm7, 'game', 'libntr', 'build', 'out', 'compiler')
     driver.add_argument('--codegen', type=Path)
     driver.add_argument('--depfile', type=Path)
     command(ack, 'layouts', 'abi', 'native')
@@ -344,7 +343,7 @@ def main():
     wifi.add_argument('--object-format', choices=('macho', 'coff'), default='macho')
     args = parser.parse_args()
     if args.task == arm7:
-        arm7(args.game.resolve(), args.build.resolve(), args.out.resolve(), args.compiler.resolve(), args.codegen, args.depfile)
+        arm7(args.libntr.resolve(), args.build.resolve(), args.out.resolve(), args.compiler.resolve(), args.codegen, args.depfile)
     else:
         args.task(args)
 

@@ -305,7 +305,7 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual((record["command"], record["status"]), (command, 7))
         self.assertIn("available", record["resources"])
 
-    def test_windows_package_copies_only_the_linked_game_and_resources(self):
+    def test_windows_install_copies_only_the_linked_game_and_resources(self):
         from desktop import install_windows_runtime
         games, output = self.root / "games", self.root / "build"
         games.mkdir()
@@ -319,7 +319,7 @@ class DependencyTests(unittest.TestCase):
         cartridge = output / "platinum-source-cartridge.nds"
         cartridge.write_bytes(b"resources")
         def install():
-            install_windows_runtime(games, "platinum", output, cartridge, os.environ, lambda *_: None)
+            return install_windows_runtime(games, "platinum", output, cartridge, os.environ, lambda *_: None)
         install()
         package = games / "runtime/platinum"
         self.assertEqual({p.name for p in (package / "bin").iterdir()}, {"platinum.exe", "platinum-ov2.dll"})
@@ -335,6 +335,150 @@ class DependencyTests(unittest.TestCase):
         manifest.write_text("main\tplatinum.exe\n2\t../test.exe\n")
         with self.assertRaisesRegex(ValueError, "Unexpected game image"):
             install()
+        manifest.write_text("main\tplatinum.exe\n2\tlinked\tsource.lib\n")
+        self.assertEqual({p.name for p in install()}, {"platinum.exe", cartridge.name})
+        manifest.write_text("main\tplatinum.exe\n2\tlinked\n2\tlinked\n")
+        with self.assertRaisesRegex(ValueError, "Unexpected overlay"):
+            install()
+
+    def test_windows_build_uses_only_managed_python(self):
+        script = (ROOT / "build.ps1").read_text()
+        self.assertIn("https://astral.sh/uv/", script)
+        self.assertIn("--managed-python", script)
+        self.assertIn("--isolated", script)
+        self.assertIn("--script", script)
+        for file in ("build.ps1", "build.cmd", "play.cmd", "gen4/build/benchmark.ps1"):
+            self.assertNotRegex((ROOT / file).read_text().lower(), r"\.zip|\.bundle|source_kit|--package")
+        self.assertNotRegex(script.lower(), r"python[\d.]*\.exe|pip install|tools\.tar|pacman|msys|mingw")
+        pins = (ROOT / "gen4/build/sources.lock.json").read_text().lower()
+        self.assertNotRegex(pins, r"msys|mingw|python-build-standalone")
+        self.assertEqual(project.settings("windows-x86_64")["GEN4_TRIPLE"], "x86_64-pc-windows-msvc")
+
+    def test_windows_auto_fetch_and_reuse(self):
+        lock = {"repositories": {self.name: self.pin}, "toolchains": {"windows": {"glslang": self.pin}},
+                "platinum_subprojects": {"metang": self.pin}}
+        # Use a real local Git remote and verify that subsequent builds stay offline.
+        origin = Path(self.pin["url"])
+        (origin / ".gitignore").write_text("subprojects/\n")
+        self.git(origin, "add", ".gitignore")
+        self.git(origin, "commit", "-m", "Ignore nested checkout")
+        self.pin["revision"] = dependencies.git(origin, "rev-parse", "HEAD")
+        self.lock.write_text(json.dumps(lock))
+        compiled = []
+        def build_tools():
+            compiled.append(dependencies.git(self.root / "upstream/windows/glslang", "rev-parse", "HEAD"))
+        dependencies.setup("platinum", windows=True, build_tools=build_tools)
+        self.assertEqual(compiled, [self.pin["revision"]])
+        nested = self.checkout / "subprojects/metang"
+        self.assertEqual(dependencies.git(nested, "rev-parse", "HEAD"), self.pin["revision"])
+        with patch.object(dependencies, "clone") as fetch:
+            dependencies.setup("platinum", windows=True)
+            fetch.assert_not_called()
+
+    def test_windows_source_selection(self):
+        with patch.object(dependencies, "LOCK_FILE", ROOT / "gen4/build/sources.lock.json"):
+            def selected(game):
+                with patch.object(dependencies, "clone") as fetch, patch.object(dependencies, "validate"), patch.object(dependencies, "git"):
+                    dependencies.setup(game, windows=True)
+                    return {call.args[0].relative_to(self.root).as_posix() for call in fetch.call_args_list}
+            shared = {"upstream/pokeheartgold", "upstream/libntr", "upstream/windows/libpng",
+                      "upstream/windows/zlib", "upstream/windows/Vulkan-Headers", "upstream/windows/glslang"}
+            self.assertEqual(selected("heartgold"), shared)
+            self.assertEqual(selected("platinum"), shared | {
+                "upstream/pokeplatinum", "upstream/windows/yyjson", "upstream/pokeplatinum/subprojects/metang"})
+        for file in ("build.cmd", "build.ps1", "gen4/build/benchmark.ps1", "README.md"):
+            self.assertNotRegex((ROOT / file).read_text(), r"--dependencies|--approve|LOCK_ID|--depth[ =]1")
+
+    def test_platinum_uses_libntr_for_wireless_and_resource_types(self):
+        root = ROOT / "gen4/platinum"
+        plan = json.loads((root / "assets/data.json").read_text())
+        commands = [row[0] for layer in plan["layers"] for row in layer]
+        word_bank, = (cmd for cmd in commands if cmd[0].endswith("/compile-data.sh"))
+        self.assertIn("../platinum-source/libntr/include", word_bank)
+        self.assertFalse(any("NitroSDK-" in arg for cmd in commands for arg in cmd))
+        for name in ("libraries.json", "sources.json"):
+            self.assertNotRegex((root / "overlays" / name).read_text(), r"subprojects/|sdk/(?:Nitro|libvct)")
+        self.assertEqual(sum(len(files) for files in
+                             json.loads((root / "overlays/libraries.json").read_text())["arm7"].values()), 62)
+
+    def test_platinum_sparse_heartgold_expansion_is_automatic(self):
+        origin = Path(self.pin["url"])
+        for name in ("src/wifi_setup/shared.c", "files/cartridge.txt"):
+            file = origin / name
+            file.parent.mkdir(parents=True)
+            file.write_text(name)
+        self.git(origin, "add", ".")
+        self.git(origin, "commit", "-m", "Shared and game-only sources")
+        self.git(origin, "config", "uploadpack.allowFilter", "true")
+        pin = dict(self.pin, revision=dependencies.git(origin, "rev-parse", "HEAD"))
+        self.lock.write_text(json.dumps({"repositories": {"upstream/pokeheartgold": pin},
+                                         "toolchains": {"windows": {}}, "platinum_subprojects": {}}))
+        dependencies.setup("platinum", windows=True)
+        shared = self.root / "upstream/pokeheartgold"
+        self.assertTrue((shared / "src/wifi_setup/shared.c").exists())
+        self.assertFalse((shared / "files").exists())
+        dependencies.setup("heartgold", windows=True)
+        self.assertTrue((shared / "files/cartridge.txt").exists())
+
+    def test_windows_allocator_abi(self):
+        import shutil
+        if not shutil.which("clang") or not (ROOT / "upstream/libntr/include/nitro.h").is_file():
+            self.skipTest("Requires LLVM and libntr")
+        # MSVC uses 32-bit long even when the callback tag is a 64-bit pointer.
+        source = """
+#include <auth/dwc_auth.h>
+#include <base/dwc_memfunc.h>
+_Static_assert(sizeof(uintptr_t) == 8, "pointer size");
+_Static_assert(sizeof(DWCAuthParam) == 80, "64-bit authentication arguments");
+DWCAuthAlloc alloc = DWC_Alloc;
+DWCAuthFree release = DWC_Free;
+"""
+        subprocess.run(["clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-Werror",
+                        "-DSDK_BUILD_WIN64", "-DSDK_DATA_ONLY", "-I", ROOT / "gen4/platinum/sdk",
+                        "-I", ROOT / "upstream/libntr/include", "-x", "c", "-c", "-", "-o", "auth.obj"],
+                       cwd=self.root, input=source, text=True, check=True)
+        for cmake in ("common/compiler/native_sources.cmake", "heartgold/CMakeLists.txt", "platinum/CMakeLists.txt"):
+            self.assertNotIn("-mno-ms-bitfields", (ROOT / "gen4" / cmake).read_text())
+
+    def test_windows_overlay_section_boundaries(self):
+        import shutil
+        if not all(shutil.which(tool) for tool in ("clang", "llvm-ar", "lld-link")):
+            self.skipTest("Requires LLVM with LLD")
+        def run(*args):
+            subprocess.run(args, cwd=self.root, check=True)
+        overlays = ROOT / "gen4/common/overlays"
+        (self.root / "member.c").write_text("""
+int initialized = 4, zero;
+const int value = 2;
+int callback(void) { return initialized + zero + value; }
+__attribute__((used, section(".ntrinit"))) static void (*const init)(void) = 0;
+""")
+        cc = ["clang", "--target=x86_64-pc-windows-msvc", "-ffreestanding", "-O1", "-c"]
+        run(*cc, "member.c", "-o", "member.obj")
+        run("llvm-ar", "rcs", "source.lib", "member.obj")
+        (self.root / "manifest").write_text("main\tgame.exe\n5\tlinked\tsource.lib\n7\tlinked\n")
+        (self.root / "counts").write_text('{"5": 1}')
+        run(sys.executable, "-B", overlays / "native_overlay_link.py", "--task", "pe",
+            "--manifest", "manifest", "--output", ".", "--initializers", "counts")
+        (self.root / "bounds.c").write_text('#include "windows/overlay_registry.h"\n'
+            '__declspec(dllexport) const OverlayBounds *bounds(void) {return overlays;}\n')
+        run(*cc, "-I", overlays, "-I.", "bounds.c", "-o", "bounds.obj")
+        run("lld-link", "/dll", "/nodefaultlib", "/noentry", "/opt:noicf", "/wholearchive:5-0.lib",
+            "bounds.obj", "/out:bounds.dll", "/map:bounds.map")
+        layout = (self.root / "bounds.map").read_text()
+        for kind in "bdirt":
+            entries = re.findall(r" (\d+):[0-9a-f]+\s+[0-9a-f]+H \." + kind + r"\$(\d{3}[AMZ])", layout, re.I)
+            self.assertEqual([tag for _, tag in entries], ["005A", "005M", "005Z", "007A", "007Z"])
+            self.assertEqual(len({section for section, _ in entries}), 1)
+
+    def test_nitro_members_rebuild_from_individual_inputs(self):
+        with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), *sys.path]):
+            from archives import assemble, split
+            for kind in (b"NARC", b"SDAT"):
+                files = [b"one", b"two", b"", b"abcd", b"last!"]
+                binary = assemble(files, kind)
+                self.assertEqual(list(split(binary)), files)
+                self.assertEqual(assemble(list(split(binary)), kind), binary)
 
     def test_inventory_counts_new_files_and_embedded_source(self):
         import gzip
@@ -393,29 +537,41 @@ class DependencyTests(unittest.TestCase):
     def test_setup_reuses_checkout_and_preserves_guidance(self):
         guidance = self.root / "AGENTS.md"
         guidance.write_text("user guidance\n")
-        dependencies.setup()
+        dependencies.setup(windows=False)
         identity = (self.checkout / ".git").stat().st_ino
-        dependencies.setup()
+        dependencies.setup(windows=False)
         self.assertEqual((self.checkout / ".git").stat().st_ino, identity)
         self.assertEqual(guidance.read_text(), "user guidance\n")
         self.assertFalse((self.root / "platinum-decomp").exists())
 
+    def test_heartgold_skips_platinum_and_platinum_fetches_only_the_pin(self):
+        origin = Path(self.pin["url"])
+        self.git(origin, "commit", "--allow-empty", "-m", "Pinned revision")
+        self.pin["revision"] = dependencies.git(origin, "rev-parse", "HEAD")
+        self.write_lock()
+        self.git(origin, "commit", "--allow-empty", "-m", "Newer upstream revision")
+        dependencies.setup("heartgold", windows=False)
+        self.assertFalse(self.checkout.exists())
+        dependencies.setup("platinum", windows=False)
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), self.pin["revision"])
+        self.assertEqual(dependencies.git(self.checkout, "rev-list", "--all", "--count"), "1")
+
     def test_dirty_checkout_is_preserved(self):
-        dependencies.setup()
+        dependencies.setup(windows=False)
         source = self.checkout / "source.c"
         source.write_text("int uncommitted;\n")
         with self.assertRaisesRegex(ValueError, "local work preserved"):
-            dependencies.setup()
+            dependencies.setup(windows=False)
         self.assertEqual(source.read_text(), "int uncommitted;\n")
 
     def test_other_revision_is_preserved(self):
-        dependencies.setup()
+        dependencies.setup(windows=False)
         (self.checkout / "source.c").write_text("int second;\n")
         self.git(self.checkout, "-c", "user.name=Workspace Test", "-c",
                  "user.email=workspace@example.invalid", "commit", "-am", "Fixture update")
         head = dependencies.git(self.checkout, "rev-parse", "HEAD")
         with self.assertRaisesRegex(ValueError, "local work preserved"):
-            dependencies.setup()
+            dependencies.setup(windows=False)
         self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), head)
 
     def test_owned_sdk_uses_main_and_preserves_local_changes(self):
@@ -423,12 +579,12 @@ class DependencyTests(unittest.TestCase):
         self.checkout = self.root / self.name
         self.pin["branch"] = "main"
         self.write_lock()
-        dependencies.setup()
+        dependencies.setup(windows=False)
         self.assertEqual(dependencies.git(self.checkout, "branch", "--show-current"), "main")
         self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), self.pin["revision"])
         source = self.checkout / "source.c"
         source.write_text("int user_work;\n")
-        dependencies.setup()
+        dependencies.setup(windows=False)
         self.assertEqual(source.read_text(), "int user_work;\n")
 
     def test_sdk_commits_survive_setup(self):
@@ -436,12 +592,12 @@ class DependencyTests(unittest.TestCase):
         self.checkout = self.root / self.name
         self.pin["branch"] = "main"
         self.write_lock()
-        dependencies.setup()
+        dependencies.setup(windows=False)
         (self.checkout / "source.c").write_text("int further_sdk_work;\n")
         self.git(self.checkout, "-c", "user.name=Workspace Test", "-c",
                  "user.email=workspace@example.invalid", "commit", "-am", "Make a local SDK fix")
         head = dependencies.git(self.checkout, "rev-parse", "HEAD")
-        dependencies.setup()
+        dependencies.setup(windows=False)
         self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), head)
         self.assertEqual(dependencies.git(self.checkout, "branch", "--show-current"), "main")
 
@@ -450,11 +606,11 @@ class DependencyTests(unittest.TestCase):
         self.pin["revision"] = "a" * 40
         self.write_lock()
         with self.assertRaisesRegex(ValueError, "unavailable"):
-            dependencies.setup()
+            dependencies.setup(windows=False)
         self.assertFalse(self.checkout.exists())
         self.pin["revision"] = revision
         self.write_lock()
-        dependencies.setup()
+        dependencies.setup(windows=False)
         self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), revision)
 
 
@@ -881,8 +1037,8 @@ def main():
         return ctest(build, TITLES[args.game], args.jobs, args.match,
                      args.report_dir or output / "logs/tests")
     if sys.platform != "darwin" or os.uname().machine != "arm64":
-        parser.error("Use ./build.sh --tests for the Windows build and tests from WSL")
-    dependencies.setup()
+        parser.error("On Windows use build.cmd --tests")
+    dependencies.setup(args.game)
     selected = ("heartgold", "platinum") if args.game == "all" else (args.game,)
     result = 0
     for game in selected:

@@ -20,23 +20,16 @@ _Static_assert(DWC_AC_STATE_TEST == HG_AC_TEST && DWC_AC_STATE_COMPLETE == HG_AC
 static HGNetCheck check;
 static BOOL requiresAccessPoint;
 
-static void *AllocNetCheck(unsigned long name, long size)
+static void *AllocNetCheck(uintptr_t name, u32 size)
 {
     (void)name;
-    if (config.alloc == (void *(*)(u32, s32))DWC_Alloc) {
-        return DWC_Alloc(DWC_ALLOCTYPE_AC, (u32)size);
-    }
-    return config.alloc(DWC_ALLOCTYPE_AC, (s32)size);
+    return config.alloc(DWC_ALLOCTYPE_AC, size);
 }
 
-static void FreeNetCheck(unsigned long name, void *ptr, long size)
+static void FreeNetCheck(uintptr_t name, void *ptr, u32 size)
 {
     (void)name;
-    if (config.free == (void (*)(u32, void *, s32))DWC_Free) {
-        DWC_Free(DWC_ALLOCTYPE_AC, ptr, (u32)size);
-        return;
-    }
-    config.free(DWC_ALLOCTYPE_AC, ptr, (s32)size);
+    config.free(DWC_ALLOCTYPE_AC, ptr, size);
 }
 
 BOOL DWC_AC_Create(DWCACConfig *requested)
@@ -118,26 +111,26 @@ BOOL DWCi_NativeInetLinkReady(void)
 _Static_assert(sizeof(DWCAuthResult) == 0x1c4, "Platinum NAS response ABI");
 _Static_assert(sizeof(DWCSvlResult) == 0x174, "Platinum service locator response ABI");
 
-static void *AllocAuth(unsigned long label, long size)
+static void *AllocAuth(uintptr_t label, u32 size)
 {
     (void)label;
-    return DWC_Alloc(DWC_ALLOCTYPE_AUTH, (u32)size);
+    return DWC_Alloc(DWC_ALLOCTYPE_AUTH, size);
 }
 
-static void FreeAuth(unsigned long label, void *ptr, long size)
+static void FreeAuth(uintptr_t label, void *ptr, u32 size)
 {
     (void)label;
-    DWC_Free(DWC_ALLOCTYPE_AUTH, ptr, (u32)size);
+    DWC_Free(DWC_ALLOCTYPE_AUTH, ptr, size);
 }
 
 /* The Nintendo SDK passes DWC_Alloc/DWC_Free as the tagged auth allocator.
-   Keep those calls typed on ARM64 and keep tags available to custom allocators. */
+   Keep the original string tags available to custom allocators. */
 static void AdaptAllocators(DWCAuthAlloc *alloc, DWCAuthFree *release)
 {
-    if (*alloc == (DWCAuthAlloc)DWC_Alloc) {
+    if (*alloc == DWC_Alloc) {
         *alloc = AllocAuth;
     }
-    if (*release == (DWCAuthFree)DWC_Free) {
+    if (*release == DWC_Free) {
         *release = FreeAuth;
     }
 }
@@ -449,7 +442,7 @@ BOOL DWCi_WdsChooseAp(DWCWDSData *output, const WdsBeacon *beacons, unsigned cou
 
 
 /* HeartGold's host transport has no Nintendo DS firmware AP slot or hotspot record. */
-u8 DWC_AC_GetApType(void)
+int DWC_AC_GetApType(void)
 {
     return DWC_AC_AP_TYPE_FALSE;
 }
@@ -458,4 +451,14 @@ BOOL DWC_AC_GetApSpotInfo(u8 *apSpotInfo)
 {
     (void)apSpotInfo;
     return FALSE;
+}
+
+int HG_NativeACIsActive(void)
+{
+    return check.active;
+}
+
+int HG_NativeACPhase(void)
+{
+    return check.active ? (HG_NetCheckReady(&check) ? 9 : 3) : 0;
 }

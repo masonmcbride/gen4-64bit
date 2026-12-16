@@ -1,6 +1,10 @@
 // Bulk reads and fixed-size SHA encoding for declared asset inputs. MIT.
 #ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <bcrypt.h>
 #else
 #include <openssl/sha.h>
 #endif
@@ -45,6 +49,11 @@ static std::string sha(const std::string &Bytes) {
   unsigned char Digest[32];
 #ifdef __APPLE__
   CC_SHA256(Bytes.data(),CC_LONG(Bytes.size()),Digest);
+#elif defined(_WIN32)
+  if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
+                 reinterpret_cast<PUCHAR>(const_cast<char *>(Bytes.data())), ULONG(Bytes.size()),
+                 Digest, sizeof Digest) < 0)
+    throw std::runtime_error("SHA-256 failed for asset input");
 #else
   if (!SHA256(reinterpret_cast<const unsigned char *>(Bytes.data()), Bytes.size(), Digest))
     throw std::runtime_error("SHA-256 failed for asset input");

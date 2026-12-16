@@ -413,20 +413,12 @@ def resource_getters(text):
 def native_callback_words(name, source):
     """Preserve pointer-valued callback arguments in the native SDK ABI."""
     text = source
-    sound_sdk = name.startswith('sdk/NitroSystem-') and '/snd/' in name
-    if sound_sdk or name.startswith(('lib/include/nnsys/snd_', 'lib/NitroSystem/src/snd_')):
+    if name.startswith(('lib/include/nnsys/snd_', 'lib/NitroSystem/src/snd_')):
         # Sound heap callbacks carry an archive or wave table through data1.
         # data2 may hold a pointer as well. The file IDs and sizes stay u32.
         text = re.sub(r'\bu32 (data[12])\b', r'uintptr_t \1', text)
         text = re.sub(r'(\b(?:NNS_SndHeapAlloc|NNSi_SndArcLoadFile)\([^;\n]*)\(u32\)(arc|table)\b',
                       r'\1(uintptr_t)\2', text)
-        if sound_sdk:
-            # Some SDK implementations omit names on the unused disposal arguments.
-            text = re.sub(r'(DisposeCallback \(void \* mem, u32, )(?:u32|uintptr_t( data1)), u32\)',
-                          r'\1uintptr_t\2, uintptr_t)', text)
-            text = re.sub(r'\(u32\)(NNS_SndArcGetCurrent\(\)|waveArc\b|player\b)', r'(uintptr_t)\1', text)
-            # The heap header defines the callback type for all sound clients.
-            return '#include <stdint.h>\n\n' + text if name.endswith('/snd/heap.h') else text
     if name.startswith('lib/NitroDWC/src/auth_'):
         # NAS passes a string label through the allocator's heap argument.
         text = re.sub(r'\((sStr_(?:ALLOC|FREE)_\w+),', r'((uintptr_t)\1,', text)

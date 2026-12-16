@@ -1,0 +1,66 @@
+/* The native Windows tools consume and emit byte streams, including script pipes. */
+#include <stdarg.h>
+#include <stdint.h>
+#include <direct.h>
+typedef intptr_t ssize_t;
+#include <fcntl.h>
+#include <io.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+__attribute__((constructor)) static void binary_streams(void)
+{
+    _set_fmode(_O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+}
+
+static inline ssize_t getline(char **line, size_t *size, FILE *stream)
+{
+    size_t length = 0;
+    int ch;
+    while ((ch = getc(stream)) != EOF) {
+        if (length + 1 >= *size) {
+            *size = *size ? *size * 2 : 256;
+            *line = (char *)realloc(*line, *size);
+            if (!*line) abort();
+        }
+        (*line)[length++] = (char)ch;
+        if (ch == '\n') break;
+    }
+    if (!length) return -1;
+    (*line)[length] = 0;
+    return (ssize_t)length;
+}
+
+static inline char *strndup(const char *source, size_t length)
+{
+    length = strnlen(source, length);
+    char *copy = (char *)malloc(length + 1);
+    if (copy) {
+        memcpy(copy, source, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+static inline int vasprintf(char **output, const char *format, va_list args)
+{
+    va_list copy;
+    va_copy(copy, args);
+    int size = _vscprintf(format, copy);
+    va_end(copy);
+    if (size < 0 || !(*output = (char *)malloc((size_t)size + 1))) return -1;
+    return vsnprintf(*output, (size_t)size + 1, format, args);
+}
+
+static inline int asprintf(char **output, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int size = vasprintf(output, format, args);
+    va_end(args);
+    return size;
+}

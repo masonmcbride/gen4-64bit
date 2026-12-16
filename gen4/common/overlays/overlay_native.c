@@ -205,11 +205,6 @@ static int inspect_mapping(HG_OverlayImage *image, const void *anchor)
     }
     for (const void *const *p=crt_begin;p<=crt_end;++p)
         if (*p) { errno=ENOTSUP;return 0; }
-    /* The build validates the remaining MinGW relocation bookkeeping
-     * against the link map before putting an image in the game launcher. */
-    const uint32_t *link_abi = (const void *)GetProcAddress(module, "HG_OverlayLinkABI");
-    int has_relocation_bookkeeping = (uintptr_t)link_abi >= low &&
-        (uintptr_t)link_abi <= high - sizeof(*link_abi) && *link_abi == NTR_PE_OVERLAY_LINK_ABI;
     const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(header);
     for (unsigned i = 0; i < header->FileHeader.NumberOfSections; ++i, ++section) {
         size_t size = section->Misc.VirtualSize;
@@ -231,8 +226,7 @@ static int inspect_mapping(HG_OverlayImage *image, const void *anchor)
                    !memcmp(section->Name, ".ntrbss", 8)) {
             if (!remember_storage(image, address, size, section->Characteristics & IMAGE_SCN_MEM_WRITE)) return 0;
         } else if ((section->Characteristics & IMAGE_SCN_MEM_WRITE) &&
-                   memcmp(section->Name, ".idata", 6) &&
-                   !(has_relocation_bookkeeping && !memcmp(section->Name, ".data", 6))) {
+                   memcmp(section->Name, ".idata", 6)) {
             errno = ENOTSUP; return 0;
         }
     }
@@ -302,6 +296,30 @@ static int inspect_mapping(HG_OverlayImage *image, const void *anchor)
 #endif
     return 1;
 }
+
+#ifdef _WIN32
+HG_OverlayImage *HG_InspectLinkedOverlay(const OverlayBounds *b)
+{
+    if (b->data > b->data_end || b->bss > b->bss_end || b->text > b->text_end ||
+        b->rodata > b->rodata_end || b->init > b->init_end ||
+        b->init_end - b->init != b->count * sizeof(void (*)(void))) {
+        errno = ENOEXEC;
+        return NULL;
+    }
+    HG_OverlayImage *image = calloc(1, sizeof(*image));
+    if (!image) return NULL;
+    if (!claim_header(image, b) ||
+        !set_initializers(image, b->init, b->init_end - b->init) ||
+        !add_range(&image->segments, b->text, b->text_end - b->text, NULL) ||
+        !add_range(&image->segments, b->rodata, b->rodata_end - b->rodata, NULL) ||
+        !add_range(&image->segments, b->data, b->data_end - b->data, NULL) ||
+        !add_range(&image->segments, b->bss, b->bss_end - b->bss, NULL) ||
+        !remember_storage(image, b->data, b->data_end - b->data, 1) ||
+        !remember_storage(image, b->bss, b->bss_end - b->bss, 1))
+        return discard(image);
+    return publish(image);
+}
+#endif
 
 HG_OverlayImage *HG_InspectOverlayImage(const void *anchor)
 {

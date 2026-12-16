@@ -1,90 +1,75 @@
-# Windows PowerShell 5.1 and PowerShell 7. All managed tools stay in the checkout.
+# Use the pinned uv environment for both cmd.exe and PowerShell.
 $ErrorActionPreference = 'Stop'
-$tools = Join-Path $PSScriptRoot 'build\toolchains\windows'
-$managed = !$env:GEN4_MSYS2_ROOT
-$root = if ($managed) { Join-Path $tools 'msys64' } else { $env:GEN4_MSYS2_ROOT }
-$bash = Join-Path $root 'usr\bin\bash.exe'
-$clang = Join-Path $root 'clang64'
-$python = Join-Path $clang 'bin\python.exe'
-$lock = Join-Path $PSScriptRoot 'gen4\build\sources.lock.json'
-$pin = (Get-Content -Raw -LiteralPath $lock | ConvertFrom-Json).toolchains.windows
-$packages = @($pin.msys) + @($pin.clang64 | ForEach-Object { "mingw-w64-clang-x86_64-$_" })
-$stamp = Join-Path $tools 'installed.txt'
-$signature = "$root $($pin.sha256) $($packages -join ' ')"
-$refresh = $args -contains '--bootstrap'
-$buildArgs = @($args | Where-Object { $_ -ne '--bootstrap' })
-
-function Install-Gen4Tools {
-    Write-Host 'First build. Downloading the Windows build tools into build\toolchains ...'
-    $archive = Join-Path $tools ([IO.Path]::GetFileName($pin.url))
-    if (!(Test-Path -LiteralPath $archive) -or
-        (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $pin.sha256) {
-        $ProgressPreference = 'SilentlyContinue'
-        Invoke-WebRequest -UseBasicParsing -Uri $pin.url -OutFile "$archive.download"
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath "$archive.download").Hash -ne $pin.sha256) {
-            throw 'Windows tool download failed checksum verification. Retry the build.'
-        }
-        Move-Item -Force -LiteralPath "$archive.download" -Destination $archive
+$lockFile = "$PSScriptRoot/gen4/build/sources.lock.json"
+$lock = Get-Content -Raw -LiteralPath $lockFile | ConvertFrom-Json
+$tools = $lock.toolchains
+if ($args.Count -and $args[0] -in 'platinum','heartgold') {
+    $args = @('--game', $args[0]) + @($args | Select-Object -Skip 1)
+}
+if (!(Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    throw 'Git for Windows is required on PATH.'
+}
+if (!(Test-Path -LiteralPath "$PSScriptRoot/.git")) { throw 'Run this command in your Git checkout.' }
+# Probe the native compiler before fetching anything. No Visual Studio installer.
+$llvm = $env:GEN4_LLVM_ROOT
+if (!$llvm) {
+    $clang = Get-Command clang.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($clang) {
+        $llvm = $clang.Directory.Parent.FullName
+    } elseif (Test-Path -LiteralPath "$env:ProgramFiles\LLVM\bin\clang.exe" -PathType Leaf) {
+        $llvm = "$env:ProgramFiles\LLVM"
+    } else {
+        throw 'LLVM 23 is missing. Set GEN4_LLVM_ROOT or put native clang.exe on PATH.'
     }
-    $stage = Join-Path $tools "unpack-$PID"
-    & $archive -y "-o$stage"
-    if ($LASTEXITCODE) { throw "Windows tool extraction failed ($LASTEXITCODE)." }
-    Move-Item -LiteralPath (Join-Path $stage 'msys64') -Destination $root
-    [IO.Directory]::Delete($stage)
 }
-
-function Invoke-Gen4Setup([string]$command) {
-    & $bash -lc $command
-    if ($LASTEXITCODE) { throw "Tool setup failed ($LASTEXITCODE). Rerun .\build.cmd to retry." }
+$llvm = (Resolve-Path -LiteralPath $llvm).Path
+foreach ($name in 'clang','clang++','lld-link','llvm-ar','llvm-ranlib','llvm-rc','llvm-readelf','llvm-objcopy') {
+    if (!(Test-Path -LiteralPath "$llvm/bin/$name.exe" -PathType Leaf)) { throw "Missing $llvm/bin/$name.exe" }
 }
-
-function Test-Gen4Tools {
-    foreach ($name in 'bash', 'gcc', 'g++', 'python3', 'ninja', 'pkgconf', 'patch') {
-        if (!(Test-Path -LiteralPath (Join-Path $root "usr\bin\$name.exe"))) { return $false }
-    }
-    foreach ($name in 'python', 'git', 'clang', 'clang++', 'llvm-objcopy', 'llvm-windres', 'cmake', 'ninja', 'glslangValidator', 'spirv-val') {
-        if (!(Test-Path -LiteralPath (Join-Path $clang "bin\$name.exe"))) { return $false }
-    }
-    return $true
+$target = & "$llvm/bin/clang.exe" -dumpmachine
+if ($LASTEXITCODE -or $target -notmatch '^x86_64-pc-windows-msvc') {
+    throw "Expected native Windows x64 LLVM. This Clang targets $target."
 }
-
-if ($managed) {
-    [IO.Directory]::CreateDirectory($tools) | Out-Null
-    if (!(Test-Path -LiteralPath $root)) { Install-Gen4Tools }
-    if ($refresh -or !(Test-Gen4Tools) -or !(Test-Path -LiteralPath $stamp) -or
-        [IO.File]::ReadAllText($stamp) -ne $signature) {
-        Write-Host 'Preparing compilers and resource tools. The first build can take several minutes.'
-        Invoke-Gen4Setup 'true'
-        # MSYS2 updates its core first. Resume in a new shell for the other packages.
-        Invoke-Gen4Setup 'pacman -Syuu --noconfirm'
-        Invoke-Gen4Setup 'pacman -Syuu --noconfirm'
-        Invoke-Gen4Setup "pacman -S --needed --noconfirm $($packages -join ' ')"
-        if (!(Test-Gen4Tools)) { throw 'Windows tool setup is incomplete. Rerun .\build.cmd.' }
-        [IO.File]::WriteAllText($stamp, $signature)
-    }
-} elseif ($refresh) {
-    Invoke-Gen4Setup "pacman -S --needed --noconfirm $($packages -join ' ')"
-} elseif (!(Test-Gen4Tools)) {
-    throw 'GEN4_MSYS2_ROOT points to an incomplete installation. Unset it to use local tools or run .\build.cmd --bootstrap.'
-}
-
-$variables = @{
-    GEN4_MSYS2_ROOT = $root
-    GEN4_LLVM_ROOT = $clang
-    GEN4_WINDOWS_TOOLCHAIN = $clang
-    GEN4_VULKAN_INCLUDE = Join-Path $clang 'include'
-    PYTHONDONTWRITEBYTECODE = '1'
-    PYTHONUTF8 = '1'
-    PATH = "$(Join-Path $clang 'bin');$env:PATH"
-}
-$previous = @{}
+$probe = Join-Path $env:TEMP ("gen4-" + [guid]::NewGuid().ToString('N') + '.exe')
 try {
-    foreach ($key in $variables.Keys) {
-        $previous[$key] = [Environment]::GetEnvironmentVariable($key)
-        [Environment]::SetEnvironmentVariable($key, $variables[$key])
-    }
-    & $python (Join-Path $PSScriptRoot 'gen4\build\build.py') @buildArgs
-    if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)." }
+    @'
+#include <windows.h>
+#include <vector>
+static_assert(__clang_major__ == 23);
+int main() { return std::vector<int>{int(GetCurrentProcessId())}.empty(); }
+'@ | & "$llvm/bin/clang++.exe" -std=c++17 -fuse-ld=lld -x c++ - -o $probe
+    if ($LASTEXITCODE) { throw 'LLVM 23 could not link against the local Windows SDK and MSVC libraries. No downloads started.' }
 } finally {
-    foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
+    [IO.File]::Delete($probe)
 }
+
+# Ignore environment overrides for installers, Python distributions and indexes.
+Get-ChildItem Env:UV_* | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Name, $null) }
+$uvDir = Join-Path $env:LOCALAPPDATA "gen4/uv/$($tools.uv_version)"
+$uv = Join-Path $uvDir 'uv.exe'
+if (!(Test-Path -LiteralPath $uv -PathType Leaf)) {
+    [void][IO.Directory]::CreateDirectory($uvDir)
+    $installer = Join-Path $uvDir 'install.ps1'
+    & "$env:SystemRoot/System32/curl.exe" -fsSL --proto '=https' "https://astral.sh/uv/$($tools.uv_version)/install.ps1" -o $installer
+    if ($LASTEXITCODE) { throw 'Could not download the Astral uv installer.' }
+    $env:UV_UNMANAGED_INSTALL = $uvDir
+    & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File $installer
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $uv)) { throw 'Could not install uv.' }
+}
+$version = & $uv --version
+if ($LASTEXITCODE -or ($version -split ' ')[1] -ne $tools.uv_version) { throw 'Unexpected uv version.' }
+$env:UV_PYTHON_INSTALL_DIR = & $uv python dir --no-config
+if ($LASTEXITCODE -or !$env:UV_PYTHON_INSTALL_DIR) { throw 'uv could not locate its managed Python directory.' }
+$env:GEN4_LLVM_ROOT = $llvm
+$env:PATH = "$llvm\bin;$env:PATH"
+$env:PYTHONUTF8 = '1'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:PYTHONNOUSERSITE = '1'
+$env:PYTHONHOME = $null
+$env:PYTHONPATH = $null
+$env:VIRTUAL_ENV = $null
+$env:CONDA_PREFIX = $null
+& $uv run --no-config --isolated --managed-python --no-project --python "cpython-$($tools.python_version)" --no-build `
+    --with "cmake==$($tools.cmake_version)" --with "ninja==$($tools.ninja_version)" `
+    --script "$PSScriptRoot/gen4/build/build.py" @args
+exit $LASTEXITCODE

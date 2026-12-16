@@ -2,7 +2,6 @@
 """Prepare native compile inputs from Platinum's link specification and source libraries."""
 
 import argparse
-import configparser
 import json
 from pathlib import Path
 import re
@@ -23,37 +22,15 @@ def git(path, *args):
     return subprocess.check_output(['git', '--no-optional-locks', '-C', str(path), *args], text=True).strip()
 
 
-def wrap_checkouts(game):
-    roots = {}
-    for path in (game / 'subprojects').glob('*.wrap'):
-        wrap = configparser.ConfigParser(interpolation=None)
-        wrap.read(path)
-        if 'wrap-git' not in wrap:
-            continue
-        info = wrap['wrap-git']
-        name = info.get('directory', path.stem)
-        root = game / 'subprojects' / name
-        if root.is_dir():
-            if git(root, 'rev-parse', 'HEAD') != info['revision']:
-                # Tool-only wraps can pin a release tag rather than a commit.
-                if git(root, 'rev-parse', f'{info["revision"]}^{{commit}}') != git(root, 'rev-parse', 'HEAD'):
-                    raise ValueError(f'SDK wrap revision drift: {root}')
-            dirty = git(root, 'status', '--porcelain', '--untracked-files=all')
-            if any(line != '?? .meson-subproject-wrap-hash.txt' for line in dirty.splitlines()):
-                raise ValueError(f'SDK wrap contains local changes: {root}')
-            roots[name] = root
-    return roots
-
-
-def source_libraries(manifest, images, game, assets, wraps):
+def source_libraries(manifest, images, game, assets):
     owners = image_owners(images, 'libraries')
 
     def resolve(name):
         path = Path(name)
         if path.parts[:1] == ('@assets',):
             return assets.joinpath(*path.parts[1:])
-        if path.parts[:1] == ('subprojects',) and path.parts[1] not in wraps:
-            raise ValueError(f'Unpinned middleware path: {name}')
+        if name == '@sdk':
+            return port / 'sdk'
         return game / path
 
     def options(record):
@@ -172,34 +149,7 @@ def platform_source(name, text):
             def declare(match):
                 return ('static ' if match[1] in local else '') + match[0]
             text = re.sub(r'^(?!static )\w[^\n;=]*?\b(\w+)\[\][^\n;=]*;$', declare, text, flags=re.M)
-    if name.startswith('sdk/NitroDWC-') and name.endswith(('/nonport.h', '/nonport.c', '/ghttpCommon.c')):
-        # Windows hosts still build the Nitro GameSpy implementation.
-        text = text.replace('defined(_WIN32)', 'defined(GSI_WIN32)').replace('#ifdef WIN32', '#ifdef GSI_WIN32')
     return text
-
-
-def guard_legacy_functions(text, ranges):
-    """Guard complete SDK function groups that desktop Windows does not link."""
-    if not ranges:
-        return text
-
-    def body(name):
-        function = re.compile(r'^([ \t]*)(?:\w+[ \t*]+)+' + re.escape(name)
-                              + r'\s*\([^;{]*\)\s*\{.*?^\1}\n', re.M | re.S)
-        matches = list(function.finditer(text))
-        if len(matches) != 1:
-            raise ValueError(f'Expected one SDK definition of {name}, found {len(matches)}')
-        return matches[0]
-
-    cursor, chunks = 0, []
-    for first, last in ranges:
-        start, end = body(first).start(), body(last).end()
-        if not cursor <= start < end:
-            raise ValueError('Overlapping SDK function groups: ' + first)
-        chunks.extend([text[cursor:start], '/* The Silicon launcher dead-strips this legacy middleware path. */\n',
-                       '#if !defined(_WIN32)\n', text[start:end], '#endif\n'])
-        cursor = end
-    return ''.join([*chunks, text[cursor:]])
 
 
 def original_images(game):
@@ -209,7 +159,6 @@ def original_images(game):
 
 def prepare(game, ntr, assets, output, middleware_root=None):
     middleware_root = middleware_root or port.parents[1] / 'upstream/pokeheartgold'
-    wraps = wrap_checkouts(game)
     manifest = json.loads(Path(__file__).with_name('libraries.json').read_text())
     images = list(original_images(game).values())
     members = [member for image in images for member in image['objects'] if member.endswith('.c')]
@@ -230,20 +179,13 @@ def prepare(game, ntr, assets, output, middleware_root=None):
     files = {}
     adaptations = load_catalogue(catalogue)
 
-    def prepare_source(name, text):
-        guarded = guard_legacy_functions(text, adaptations[name].get('exclude_windows', ()))
-        return platform_source(name, guarded)
-
     for name, record in adaptations.items():
-        if name.startswith('sdk/'):
-            _, wrap, relative = name.split('/', 2)
-            source = wraps[wrap] / relative
-        elif name.startswith('libntr/'):
+        if name.startswith('libntr/'):
             source = ntr / name.removeprefix('libntr/')
         else:
             source = game / name
         adapted = 'adapted/' + name
-        plan[adapted] = apply_patch_record(name, source.read_text(), record, prepare_source)
+        plan[adapted] = apply_patch_record(name, source.read_text(), record, platform_source)
         files[source] = output / adapted
     overlay = clang_overlay(files, global_names=True)
     plan['vfs.json'] = json.dumps(overlay, indent=2) + '\n'
@@ -253,10 +195,13 @@ def prepare(game, ntr, assets, output, middleware_root=None):
     overlay_header.append(f'/* Native source catalogue SHA-256 {digest(json.dumps(adaptations, sort_keys=True))} */')
     plan['overlay_ids.h'] = '\n'.join(overlay_header) + '\n'
 
-    middleware, middleware_inventory = source_libraries(manifest, images, game, assets, wraps)
-    cmake = [f'set(platinum_nitro_sdk {cmake_quote(wraps["NitroSDK-4.2.30001"])})',
-             *cmake_overlay_index('platinum', ids),
+    middleware, middleware_inventory = source_libraries(manifest, images, game, assets)
+    cmake = [*cmake_overlay_index('platinum', ids),
              *wireless_members(middleware_root, manifest)]
+    from providers import shared_libraries
+    shared, inventory = shared_libraries(middleware_root, output, plan, coff=sys.platform == "win32")
+    cmake.extend(shared)
+    middleware_inventory.update(inventory)
     cmake.extend(middleware)
     built_images = []
     for image in images:

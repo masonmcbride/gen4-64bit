@@ -94,10 +94,10 @@ def compile_archive(sdk, build, out, compiler, commands, codegen):
 
     wl_command = sdk / 'include/nitro_wl/ARM7/WlCmd.h'
     source = wl_command.read_text()
-    if source.count('union _element {') != 1:
+    if source.count('union _element') != 1:
         raise ValueError('Nitro WL anonymous union declaration changed')
     compatibility_header = headers / wl_command.name
-    write_if_changed(compatibility_header, source.replace('union _element {', 'union {'))
+    write_if_changed(compatibility_header, source.replace('union _element', 'union'))
     vfs = out / 'vfs.json'
     overlay = clang_overlay({wl_command: compatibility_header}, global_names=True)
     write_if_changed(vfs, json.dumps(overlay))

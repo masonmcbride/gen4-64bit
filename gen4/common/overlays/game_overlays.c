@@ -5,15 +5,13 @@
 #include <string.h>
 
 #ifdef _WIN32
-#define IMAGE_IMPORT __declspec(dllimport)
+#include "windows/overlay_registry.h"
 #else
 #include <dlfcn.h>
-#define IMAGE_IMPORT
-#endif
-
-#define HG_NATIVE_OVERLAY(id) IMAGE_IMPORT extern const unsigned HG_NativeOverlay##id##_ID;
+#define HG_NATIVE_OVERLAY(id) extern const unsigned HG_NativeOverlay##id##_ID;
 #include "registry.inc"
 #undef HG_NATIVE_OVERLAY
+#endif
 
 int HG_PrepareGameOverlays(void);
 
@@ -118,7 +116,6 @@ int HG_PrepareGameOverlays(void)
 {
 #ifndef _WIN32
     if (!verify_bindings()) return 0;
-#endif
     const struct { unsigned id; const unsigned *anchor; } images[] = {
 #define HG_NATIVE_OVERLAY(id) { id, &HG_NativeOverlay##id##_ID },
 #include "registry.inc"
@@ -127,6 +124,11 @@ int HG_PrepareGameOverlays(void)
     for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); ++i) {
         unsigned id = images[i].id;
         HG_OverlayImage *image = *images[i].anchor == id ? HG_InspectOverlayImage(images[i].anchor) : NULL;
+#else
+    for (size_t i = 0; i < sizeof(overlays) / sizeof(overlays[0]); ++i) {
+        unsigned id = overlays[i].id;
+        HG_OverlayImage *image = HG_InspectLinkedOverlay(&overlays[i]);
+#endif
         if (!image || !HG_BindOverlayID(id, image)) {
             if (image) HG_ReleaseOverlayImage(image);
             fprintf(stderr, "Native overlay %u registration failed\n", id);

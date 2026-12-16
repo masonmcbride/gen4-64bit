@@ -1,5 +1,6 @@
 """Fetch pinned source checkouts and preserve the editable libntr worktree."""
 import configparser
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -21,53 +22,123 @@ def git(path, *args):
     return subprocess.check_output(['git', '--no-optional-locks', '-C', str(path), *args], text=True).strip()
 
 
-def clone(path, pin):
+def clone(path, pin, *, middleware_only=False):
     """Publish only complete checkouts. A missing pin must leave the next setup retryable."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent, prefix='checkout-') as temporary:
         checkout = Path(temporary) / path.name
         branch = pin.get('branch')
-        refs = ['--single-branch', '--branch', branch] if branch else []
-        subprocess.run(['git', 'clone', '-c', 'core.autocrlf=false', '--quiet', '--no-checkout', '--no-tags', '--no-recurse-submodules',
-                        *refs, pin['url'], checkout], check=True)
+        # Fetch the pinned tree directly. A shallow clone of HEAD only works
+        # until the upstream branch advances past the requested revision.
+        subprocess.run(['git', 'init', '--quiet', checkout], check=True)
+        git(checkout, 'config', 'core.autocrlf', 'false')
+        if os.name == 'nt':
+            git(checkout, 'config', 'core.longpaths', 'true')
+        git(checkout, 'remote', 'add', 'origin', pin['url'])
+        filters = []
+        if middleware_only:
+            # Platinum uses shared SDK files and the settings overlay. Skip the
+            # entire HeartGold cartridge and unrelated game source directories.
+            git(checkout, 'sparse-checkout', 'set', '--cone', 'lib', 'include', 'asm',
+                'src/wifi_setup', 'src/chat', 'src/lobby', 'tools/gen_fx_consts')
+            git(checkout, 'config', 'gen4.platinumMiddleware', 'true')
+            filters = ['--filter=blob:none']
         revision = pin['revision']
-        available = subprocess.run(['git', '-C', checkout, 'cat-file', '-e', revision + '^{commit}'],
-                                   stderr=subprocess.PIPE)
-        if available.returncode:
+        refspec = f'{revision}:refs/remotes/origin/{branch}' if branch else revision
+        print(f'Fetching {path.name} at {revision[:12]}', flush=True)
+        result = subprocess.run(['git', '-C', checkout, 'fetch', '--depth=1', '--no-tags',
+                                 '--no-recurse-submodules', *filters, 'origin', refspec], stderr=subprocess.PIPE, text=True)
+        if result.returncode:
             raise ValueError(f"{path.name} commit {revision} is unavailable from {pin['url']}. "
-                             f"Place a checkout containing that revision in {path}.") from None
-        # A new clone may have advanced past the revision this build uses.
+                             f"{result.stderr.strip()}")
         ref = ['-B', branch] if branch else ['--detach']
         git(checkout, 'checkout', '--quiet', *ref, revision)
+        if branch:
+            git(checkout, 'branch', '--set-upstream-to', 'origin/' + branch, branch)
         checkout.rename(path)
 
 
-def setup():
-    for name, pin in json.loads(LOCK_FILE.read_text())['repositories'].items():
+def validate(name, pin):
+    path = ROOT / name
+    if Path(git(path, 'rev-parse', '--show-toplevel')).resolve() != path.resolve():
+        raise ValueError(f'{path} is not an independent Git checkout')
+    if git(path, 'remote', 'get-url', 'origin') != pin['url']:
+        raise ValueError(f'{path} has an unexpected origin. Local work preserved.')
+    head = git(path, 'rev-parse', 'HEAD')
+    revision = pin['revision']
+    dirty = git(path, 'status', '--porcelain', '--untracked-files=all')
+    if '/subprojects/' in name:
+        dirty = '\n'.join(row for row in dirty.splitlines() if row != '?? .meson-subproject-wrap-hash.txt')
+    if branch := pin.get('branch'):
+        if git(path, 'branch', '--show-current') != branch:
+            raise ValueError(f'{path} must be on {branch}. Local work preserved.')
+        if head != revision:
+            result = subprocess.run(['git', '-C', path, 'merge-base', '--is-ancestor', revision, head])
+            if result.returncode:
+                raise ValueError(f'{path} must contain {revision} on {branch}. Local work preserved.')
+        if dirty or head != revision:
+            print(f'{name} using local changes on {branch} at {head[:12]}', flush=True)
+    elif head != revision or dirty:
+        raise ValueError(f'{path} must match clean pin {revision}, local work preserved')
+
+
+def setup(game=None, *, windows=None, stage='game', build_tools=None):
+    """Select only the Git pins used by the requested game and stage."""
+    if windows is None:
+        windows = os.name == 'nt'
+    lock = json.loads(LOCK_FILE.read_bytes())
+    platinum = game not in ('heartgold', 'soulsilver')
+    projects = dict(lock['repositories'])
+    if not platinum:
+        projects.pop('upstream/pokeplatinum', None)
+    tools, nested = {}, {}
+    if windows:
+        if stage in ('game', 'host', 'sdk'):
+            for name, pin in lock['toolchains']['windows'].items():
+                if name in ('libpng', 'zlib', 'yyjson') and stage != 'game':
+                    continue
+                if name == 'yyjson' and not platinum:
+                    continue
+                tools['upstream/windows/' + name] = pin
+        if stage == 'game' and platinum:
+            nested = {'upstream/pokeplatinum/subprojects/' + name: pin
+                      for name, pin in lock['platinum_subprojects'].items()}
+
+    def checkout(item):
+        name, pin = item
         path = ROOT / name
+        shared = name == 'upstream/pokeheartgold'
         if not path.exists():
-            clone(path, pin)
-        if Path(git(path, 'rev-parse', '--show-toplevel')).resolve() != path.resolve():
-            raise ValueError(f'{path} is not an independent Git checkout')
-        if git(path, 'remote', 'get-url', 'origin') != pin['url']:
-            raise ValueError(f'{path} has an unexpected origin. Local work preserved.')
-        head = git(path, 'rev-parse', 'HEAD')
-        revision = pin['revision']
-        dirty = git(path, 'status', '--porcelain', '--untracked-files=all')
-        if branch := pin.get('branch'):
-            if git(path, 'branch', '--show-current') != branch:
-                raise ValueError(f'{path} must be on {branch}. Local work preserved.')
-            if head != revision:
-                result = subprocess.run(['git', '-C', path, 'merge-base', '--is-ancestor', revision, head])
-                if result.returncode:
-                    raise ValueError(f'{path} must contain {revision} on {branch}. Local work preserved.')
-            if dirty or head != revision:
-                print(f'{name} using local changes on {branch} at {head[:12]}', flush=True)
-        elif head != revision or dirty:
-            raise ValueError(f'{path} must match clean pin {revision}, local work preserved')
+            clone(path, pin, middleware_only=windows and shared and game == 'platinum')
+        validate(name, pin)
+        if shared and game != 'platinum' and not (path / 'files').exists():
+            if git(path, 'config', '--default', 'false', '--get', 'gen4.platinumMiddleware') == 'true':
+                git(path, 'sparse-checkout', 'disable')
+                git(path, 'config', '--unset', 'gen4.platinumMiddleware')
+        if name == 'upstream/pokeplatinum':
+            # Check out metang only after its parent is present and validated.
+            for child in nested.items():
+                checkout(child)
+
+    if not windows:
+        for item in projects.items():
+            checkout(item)
+        return
+
+    # Start the shader and PNG compilers as soon as their Git pins are ready.
+    # The cartridge checkouts can finish in parallel with that compilation.
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        pending = [workers.submit(checkout, item) for item in projects.items()]
+        list(workers.map(checkout, tools.items()))
+        if build_tools:
+            build_tools()
+        for task in pending:
+            task.result()
 
 
 def platinum_tools(game):
+    if os.name == 'nt':
+        raise ValueError('Meson is disabled on Windows.')
     # Fetch pinned source libraries independently of the upstream game project.
     pin = json.loads(LOCK_FILE.read_text())['toolchains']['meson']
     subprojects = game / 'subprojects'
@@ -80,7 +151,7 @@ def platinum_tools(game):
     for path in sorted(subprojects.glob('*.wrap')):
         config = configparser.ConfigParser(interpolation=None)
         config.read(path)
-        if 'wrap-git' in config:
+        if 'wrap-git' in config and path.stem == 'metang':
             name = config['wrap-git'].get('directory', path.stem)
             if not (subprojects / name).is_dir():
                 subprocess.run([*command, 'subprojects', 'download', path.stem], cwd=game, check=True)
@@ -175,4 +246,4 @@ def bootstrap():
 
 
 if __name__ == '__main__':
-    setup()
+    setup(sys.argv[1] if len(sys.argv) > 1 else None)

@@ -35,9 +35,11 @@ if(NOT EXISTS "${PLATINUM_ASSETS}/trainer_ai.bin")
 endif()
 set(platinum_libraries "${PROJECT_SOURCE_DIR}/overlays/libraries.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/overlays/engine.py"
+    "${PROJECT_SOURCE_DIR}/overlays/engine.py" "${PROJECT_SOURCE_DIR}/overlays/providers.py"
     "${PROJECT_SOURCE_DIR}/assets/cartridge.py" "${gen4_nitrofs}"
-    ${gen4_source_tools} "${platinum_rules}" "${platinum_libraries}"
+    ${gen4_middleware_tools} "${platinum_rules}" "${platinum_libraries}"
+    "${PROJECT_SOURCE_DIR}/../heartgold/compiler/native_sources.py"
+    "${PROJECT_SOURCE_DIR}/../heartgold/compiler/native_data_ir.py"
     "${PROJECT_SOURCE_DIR}/wireless/sources.json"
     "${PROJECT_SOURCE_DIR}/wireless/wireless.py"
     "${gen4_middleware_root}/main.lsf"
@@ -59,8 +61,15 @@ function(platinum_archive target)
     target_compile_options(${target} PRIVATE -fsigned-char -Wno-error=incompatible-pointer-types
         "$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:C>>:-Og>"
         -ivfsoverlay "${game_plan}/vfs.json")
+    if(NOT target STREQUAL "platinum_libmb")
+        target_compile_options(${target} PRIVATE "-idirafter${game_plan}/shared/lib/include"
+            "-idirafter${gen4_middleware_root}/lib/include")
+    endif()
     if(WIN32)
-        target_compile_options(${target} PRIVATE -include "${pe_sections}")
+        target_compile_options(${target} PRIVATE "$<$<CONFIG:Release>:-O1>")
+        if(NOT target MATCHES "^platinum_image_")
+            target_compile_options(${target} PRIVATE -include "${pe_sections}")
+        endif()
         set_property(GLOBAL APPEND PROPERTY PLATINUM_SOURCE_ARCHIVES ${target})
     endif()
     add_dependencies(platinum_arm9 ${target})
@@ -82,6 +91,11 @@ endfunction()
 
 # Track the generated header directly, including for tests with assertions enabled.
 set(platinum_headers "${game_plan}/adapted/include/pch/global_pch.h" "${game_plan}/overlay_ids.h")
+if(WIN32)
+    # Clang resets the writable COFF pragmas on PCH import. Include the
+    # section directive *after* importing the common game headers.
+    list(APPEND CMAKE_C_COMPILE_OPTIONS_USE_PCH -Xclang -include -Xclang "${pe_sections}")
+endif()
 function(platinum_image name)
     if(WIN32)
         set(target "platinum_image_${name}")
@@ -94,10 +108,11 @@ function(platinum_image name)
     if(WIN32)
         target_link_libraries(${target} PRIVATE nitro_config)
         target_include_directories(${target} PRIVATE "${gen4_common}/graphics/g2d")
-        # Clang resets the writable COFF section pragma on PCH import.
-        foreach(header IN LISTS platinum_headers)
-            target_compile_options(${target} PRIVATE "SHELL:-include \"${header}\"")
-        endforeach()
+        if(name STREQUAL "main")
+            target_precompile_headers(${target} PRIVATE ${platinum_headers})
+        else()
+            target_precompile_headers(${target} REUSE_FROM platinum_image_main)
+        endif()
     else()
         target_link_libraries(${target} PRIVATE nitro_sdk)
         if(name STREQUAL "main")
@@ -111,11 +126,13 @@ function(platinum_image name)
     set(platinum_archive_${name} "${target}" PARENT_SCOPE)
 endfunction()
 
+enable_language(ASM)
 include(wireless/wireless.cmake)
+platinum_middleware(platinum_api IMAGES main INCLUDES "${PROJECT_SOURCE_DIR}/sdk"
+    SOURCES sdk/graphics.c sdk/sound.c)
 
 target_sources(platinum_libnnsg2d PRIVATE
     "${gen4_common}/graphics/g2d/resource_native.c")
-target_compile_definitions(platinum_libnnsg2d PRIVATE GEN4_PLATINUM_G2D)
 target_include_directories(platinum_libnnsg2d PRIVATE "${gen4_common}/graphics/g2d"
     "${game_compile_dir}/providers" "${game_source}/include" "${PLATINUM_ASSETS}")
 
@@ -204,7 +221,7 @@ if(WIN32)
     target_compile_definitions(platinum_link_check PRIVATE HG_CARTRIDGE_PLATINUM)
     target_link_libraries(platinum_link_check PRIVATE ${source_archives}
         platinum_wfc_setup_sources platinum_dwc_backup platinum_shared_runtime nitro_sdk ntr_guest32)
-    target_link_options(platinum_link_check PRIVATE -static LINKER:--error-limit=0)
+    target_link_options(platinum_link_check PRIVATE LINKER:/errorlimit:0)
 
     gen4_platinum_soc_check()
     return()

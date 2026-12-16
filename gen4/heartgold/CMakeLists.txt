@@ -123,7 +123,7 @@ if(WIN32)
         ${game_includes} "${native_binary}/files" "${gen4_common}/runtime")
     target_compile_options(heartgold_engine_config INTERFACE ${sdk_includes}
         "-include${hg_native_overlay_header}" "-ivfsoverlay${hg_pokemon_vfs}"
-        -mno-ms-bitfields -fsigned-char -Wno-error=incompatible-pointer-types)
+        -fsigned-char -Wno-error=incompatible-pointer-types)
 
     add_library(heartgold_main_data OBJECT ${hg_main_data_sources})
     target_sources(heartgold_main PRIVATE $<TARGET_OBJECTS:heartgold_main_data>)

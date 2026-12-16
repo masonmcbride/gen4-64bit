@@ -3,7 +3,9 @@
 Native HeartGold and Platinum builds using the original game engines and the
 shared libntr fork.
 
-Fresh checkouts fetch libntr from the fork's `main` branch at the exact
+[Windows build instructions](#windows-x86-64) cover cmd.exe and PowerShell.
+
+The macOS source build fetches libntr from the fork's `main` branch at the exact
 revision in the [source lock](gen4/build/sources.lock.json). When updating
 the SDK, publish that commit on the fork before sharing the updated lock.
 The root repository excludes `upstream/`.
@@ -111,49 +113,66 @@ Only HeartGold has a live adapter today.
 
 ## Windows x86-64
 
-### Play a built game
+Use Git for Windows and a short checkout path. The build needs native x64
+LLVM 23 with LLD, the Windows SDK, and the Microsoft C/C++ headers and
+libraries already installed. The build checks PATH and `Program Files\LLVM`.
+Set `GEN4_LLVM_ROOT` for a custom LLVM location.
+Running the game requires a Vulkan graphics driver.
 
-Double-click `Platinum.exe` or `HeartGold.exe` in the `games` folder. Keep
-the `runtime` folder beside the launchers. You can move the whole `games`
-folder to another writable location. Your saves live in `profile` alongside
-`games`, so copy `profile` too if you want to take your progress with you.
-
-Playing requires Windows x64, Windows audio and a Vulkan-capable graphics
-driver. The game folder contains the game code and data. Players need no
-developer tools or source files.
-
-### Build from Command Prompt or PowerShell
-
-Extract the source ZIP or clone this repository into a short local path
-such as `C:\gen4`. Open either shell in that folder and run
-
-```powershell
-.\build.cmd --game platinum
-.\games\Platinum.exe
+```bat
+git clone https://github.com/masonmcbride/gen4-64bit.git
+cd gen4-64bit
+.\play.cmd platinum
 ```
 
-Use `.\build.cmd` to build both titles or `.\build.cmd --game heartgold` for
-HeartGold alone. The first build needs internet access. Windows PowerShell
-downloads and verifies [MSYS2](https://www.msys2.org/), a collection of
-Windows development tools. Setup runs automatically under
-`build\toolchains\windows`. Subsequent builds reuse those tools.
-You can use the source ZIP without installing Git, Python, Visual Studio,
-`uv` or WSL.
+The play command builds the game if its launcher is missing, then starts
+it muted. Use `.\play.cmd heartgold` for HeartGold. To rebuild after pulling
+changes, run `.\build.cmd platinum`, `.\build.cmd heartgold`, or `.\build.cmd`
+for both. Double-click the launcher in `games` to play with sound.
 
-The [dependency list](gen4/build/sources.lock.json) includes Git, Python,
-Clang/LLVM, GCC, CMake, Ninja, Meson, image and compression libraries,
-OpenSSL and Vulkan shader tools. The build fetches the game and SDK sources
-under `upstream`. For a manual tool refresh, use `.\build.cmd --bootstrap`.
-Set `GEN4_MSYS2_ROOT` only to reuse your own MSYS2 installation.
+### What downloads
 
-The native build still needs an end-to-end test on Windows x64.
+After the local compiler and linker pass a probe, Windows `curl.exe` retrieves
+[Astral's uv installer](https://docs.astral.sh/uv/getting-started/installation/).
+The script installs uv under `%LOCALAPPDATA%\gen4\uv`. Only uv supplies
+[managed CPython](https://docs.astral.sh/uv/concepts/python-versions/#requiring-or-disabling-managed-python-versions),
+CMake and Ninja. Run `.\build.cmd --check-tools` to verify these tools without
+fetching game sources. LLVM, the Microsoft SDK and the Microsoft libraries
+are never downloaded by the script.
 
-### Cross-compiling from Linux or WSL
+| Build | Automatically fetched sources |
+| --- | --- |
+| Both games | libntr, pokeheartgold, Vulkan-Headers, glslang, libpng and zlib |
+| Platinum only | pokeplatinum, metang and yyjson |
 
-Use x86-64 Ubuntu 22.04 with Git, uv, GCC and G++, Ninja, pkg-config and
-libpng development headers. Run `./build.sh --bootstrap` to provision the
-pinned LLVM and shader tools. Later builds use `./build.sh`. In WSL,
-enable Windows executable interop to run the programs directly.
+The build fetches the required Git revisions from the [source list](gen4/build/sources.lock.json)
+automatically. It checks existing checkouts and preserves local libntr work.
+Platinum uses libntr for Download Play and its ARM7 wireless compiler.
+The HeartGold sources include graphics, sound, networking and voice chat.
+Platinum uses a sparse checkout of shared files. Building HeartGold later
+fetches the remaining game files automatically. With --tests, a locally
+installed spirv-val.exe also checks compiled shaders when available.
+
+The build compiles the resource processors from source. Platinum's
+[data recipes](gen4/platinum/assets/data.json) list commands and dependencies.
+They contain no game binaries. Regenerate the list when changing the upstream
+resource rules using [recipes.py](gen4/platinum/assets/recipes.py) on a configured
+macOS resource tree. The build uses the archive members supplied by upstream
+for assets without editable originals.
+
+### Measure a clean Platinum build
+
+On Windows, run the following from PowerShell. Use
+`-Source` and `-Branch` to select another Git remote or branch.
+
+```powershell
+.\gen4\build\benchmark.ps1
+```
+
+The timer starts before Git clone and stops at the first muted frame. The
+script creates a separate checkout and writes `build\first-frame.json`.
+It reuses installed tools and any existing uv cache. The one-minute target
+has not been verified on Windows.
 
 ## Build and runtime options
 
@@ -212,11 +231,9 @@ under `build/<target>/<game>/<configuration>/`. Metal checks require GPU
 access. Network tests use local sockets. The profile tests use synthetic
 saves. Pass `--jobs N` to limit macOS test parallelism.
 
-On Windows, `.\build.cmd --tests` runs the original source, guest32, SDK, host,
+On Windows, `.\build.cmd --tests` requires LLVM development libraries and selects the original source, guest32, SDK, host,
 and game checks, including Vulkan rendering. Each suite writes a JUnit XML
-file under `logs/`. To run cross-built programs under Wine, set
-`GEN4_WINDOWS_WINE` to the Wine executable and `WINEPREFIX` to a prefix
-whose Z drive points to `/`. The results record the runtime used.
+file under `logs/`. The results record the runtime used.
 
 On macOS, run `cmake --build build/macos-arm64/platinum/release/obj --target platinum_link_report`
 to inspect static archive selection in `obj/logs/link-report/`. Substitute
@@ -342,7 +359,7 @@ that both games exercise an implementation or that coverage is unchanged.
 Both builds compile the original engine images. Keep SDK adaptation input
 and output checksums together. Changes to guest layouts must preserve 32-bit
 offsets, native pointer widths, overlay ownership and initialization order.
-The linker audits bindings before installation. Windows stage results are
+macOS audits dynamic bindings. Windows checks each overlay initializer count. Windows stage results are
 local to `build/matrix.json`.
 
 HeartGold generates the script and event constants under `asset-plans/`
@@ -360,7 +377,7 @@ records build diagnostics for either game on macOS. The existing
 Use `HEARTGOLD_AUDIO_RENDERER` or `PLATINUM_AUDIO_RENDERER` at build time to select
 `original` or `enhanced` channel timing. `./build.sh` defaults to `enhanced` for
 HeartGold on macOS and `original` for the other builds.
-`GEN4_WINDOWS_TOOLCHAIN` and `GEN4_LLVM_ROOT` select existing WSL tools.
+On Windows, `GEN4_LLVM_ROOT` selects native LLVM.
 
 ### Graphics and diagnostics
 

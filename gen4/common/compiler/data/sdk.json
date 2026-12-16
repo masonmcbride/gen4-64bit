@@ -1704,7 +1704,7 @@
     },
     "lib/NitroDWC/src/net_common.c": {
       "sha256": "631147aedf6251e31f534556d38d916b8e2c04bf11a2f7caefe65aedd6823942",
-      "output_sha256": "3292ba3ef2bf77be0e0ac8b7ad4460c7a4eda94bd51425ec7f7e6856553a1bff",
+      "output_sha256": "9fd8ec30f38d36890b0f8f9ad08dc42587d15458da3e561939f799e221f9dafb",
       "edits": [
         [
           1,
@@ -1755,6 +1755,11 @@
           722,
           1,
           "        DWC_Free(4, gDwcNasLoginWork, sizeof(NetAuthWork));\n"
+        ],
+        [
+          929,
+          1,
+          "        if (strncmp(p + 1, key, strlen(key)) == 0 && p[strlen(key) + 1] == separator) {\n"
         ]
       ],
       "inputs": {},

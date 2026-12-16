@@ -653,9 +653,7 @@ function(gen4_windows_sdk)
     target_compile_options(nitro_config INTERFACE -ffunction-sections -fdata-sections)
     set(native_sdk "${GEN4_GENERATED}/sdk")
     gen4_sdk_libraries(fs-overlay)
-    target_link_options(nitro_sdk INTERFACE -Wl,--gc-sections)
-    # The SDK thread registry uses the LLVM-MinGW POSIX locks.
-    target_link_libraries(nitro_sdk INTERFACE winpthread)
+    target_link_options(nitro_sdk INTERFACE LINKER:/opt:ref)
 endfunction()
 
 # Both ports build the SDK from the same revision and source manifests.
@@ -805,7 +803,8 @@ if(APPLE AND NOT GEN4_STAGE)
     find_package(Git REQUIRED)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 
+    get_filename_component(selected_game "${PROJECT_SOURCE_DIR}" NAME)
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-        "${gen4_root}/gen4/build/dependencies.py"
+        "${gen4_root}/gen4/build/dependencies.py" "${selected_game}"
         COMMAND_ERROR_IS_FATAL ANY)
 endif()

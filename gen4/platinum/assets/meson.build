@@ -4,20 +4,6 @@ project('platinum-resources', 'c', 'cpp', meson_version: '>=1.12.0',
 fs = import('fs')
 cc = meson.get_compiler('c')
 add_project_arguments(cc.get_supported_arguments('-ftrivial-auto-var-init=zero'), language: 'c')
-# nitrobtx and nitrogfx pass FILE pointers into libpng. Build it against the
-# same MSYS C runtime as those tools, separate from the native Windows game.
-if fs.is_dir('libpng')
-    configure_file(input: 'libpng/scripts/pnglibconf.h.prebuilt', output: 'pnglibconf.h', copy: true)
-    png_inc = include_directories('.', 'libpng')
-    png = static_library('png', files(
-        'libpng/png.c', 'libpng/pngerror.c', 'libpng/pngget.c', 'libpng/pngmem.c',
-        'libpng/pngpread.c', 'libpng/pngread.c', 'libpng/pngrio.c', 'libpng/pngrtran.c',
-        'libpng/pngrutil.c', 'libpng/pngset.c', 'libpng/pngtrans.c', 'libpng/pngwio.c',
-        'libpng/pngwrite.c', 'libpng/pngwtran.c', 'libpng/pngwutil.c'),
-        include_directories: png_inc, c_args: ['-DPNG_ARM_NEON_OPT=0'], native: true)
-    meson.override_dependency('libpng', declare_dependency(link_with: png,
-        include_directories: png_inc, dependencies: [cc.find_library('z'), cc.find_library('m')]), native: true)
-endif
 public_includes = include_directories('include', 'asm')
 toplevel_includes = include_directories('.')
 subdir('generated')

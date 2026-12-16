@@ -34,7 +34,8 @@ static int touching, active, closed;
 static uint64_t next_frame;
 static unsigned frame_fraction;
 static int trace_timing;
-static int presented;
+static int muted;
+static int presented, painted;
 static DWORD trace_press_time;
 static unsigned trace_frames, trace_late, trace_paint_ms, trace_copy_ms, trace_work_ms;
 static uint64_t trace_start, trace_previous_frame;
@@ -175,10 +176,12 @@ static LRESULT CALLBACK window_proc(HWND owner, UINT message, WPARAM param, LPAR
         bitmap.bmiHeader.biBitCount = 32;
         bitmap.bmiHeader.biCompression = BI_RGB;
         SetStretchBltMode(dc, COLORONCOLOR);
-        if (pixels)
-            StretchDIBits(dc, rect.left, rect.top, rect.right - rect.left,
+        if (pixels) {
+            int rows = StretchDIBits(dc, rect.left, rect.top, rect.right - rect.left,
                           rect.bottom - rect.top, 0, 0, bitmap.bmiHeader.biWidth, -bitmap.bmiHeader.biHeight,
                           pixels, &bitmap, DIB_RGB_COLORS, SRCCOPY);
+            painted = rows != 0 && rows != (int)GDI_ERROR;
+        }
         EndPaint(owner, &paint);
         return 0;
     }
@@ -208,7 +211,7 @@ static HRESULT queue_audio(IAudioRenderClient *output, UINT32 frames)
     render_pcm(samples, frames);
     for (size_t i = 0; i < (size_t)frames * 2; ++i)
         samples[i] /= 4;
-    result = IAudioRenderClient_ReleaseBuffer(output, frames, 0);
+    result = IAudioRenderClient_ReleaseBuffer(output, frames, muted ? AUDCLNT_BUFFERFLAGS_SILENT : 0);
     if (trace_timing && SUCCEEDED(result))
         InterlockedExchangeAdd(&trace_pcm_frames, (LONG)frames);
     return result;
@@ -317,9 +320,11 @@ int HG_RuntimeInitialize(HG_PCMRender render)
     if (!render)
         return 0;
     render_pcm = render;
+    const char *mute = getenv("GEN4_MUTE");
+    muted = mute && strcmp(mute, "1") == 0;
     const char *timing = getenv("HEARTGOLD_TIMING_TRACE");
     trace_timing = timing && strcmp(timing, "1") == 0;
-    presented = 0;
+    presented = painted = 0;
     trace_frames = trace_late = trace_paint_ms = trace_copy_ms = trace_work_ms = 0;
     trace_pcm_frames = trace_audio_empty = 0;
     closed = touching = 0;
@@ -408,8 +413,16 @@ int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
     uint64_t trace_before_paint = trace_timing ? HG_GetTicks64() : 0;
     InvalidateRect(window, NULL, FALSE);
     UpdateWindow(window);
-    if (!presented) {
+    if (!presented && painted) {
         HG_StartupMark("first_present");
+        const wchar_t *name = _wgetenv(L"GEN4_FIRST_FRAME_EVENT");
+        if (name && !wcsncmp(name, L"Local\\Gen4Frame-", 16)) {
+            HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+            if (ready) {
+                SetEvent(ready);
+                CloseHandle(ready);
+            }
+        }
         presented = 1;
     }
     // Keep the reference's exact DS period, with fractional milliseconds carried forward.

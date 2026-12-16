@@ -475,7 +475,7 @@
     ]
   },
   "mb/src/mb_parent.c": {
-    "sha256": "89ab4c56204ee482627f053c1b91b1ed4f158eb4b284054d320996ee74ede0b5",
+    "sha256": "0185b9cb9c7c853025573dd893f609a869bb84b39f9c78a2b7091bff63cd8cc0",
     "output_sha256": "3be14cc0a75731a456e29c237b109d074cf36cbe611036b4366b024cb7b460a3",
     "edits": [
       [
@@ -485,18 +485,18 @@
       ],
       [
         317,
-        1,
+        3,
         "\t\tmbc = NULL;\n"
       ],
       [
-        663,
+        665,
         2,
         "\t\t\t\t\tp_task->param[0] = (uintptr_t)trg;\n\t\t\t\t\tp_task->param[1] = (uintptr_t)pl;\n"
       ]
     ]
   },
   "mb/src/mb_wm_base.c": {
-    "sha256": "87623e55ca2fcd4d79e19f1f48670ecf52ed727d5c84c65b58f395cdbdcd7ad3",
+    "sha256": "1690046502eaaf8ad5c17a14a1d4a723c77960986e05fa137024266a93ec0107",
     "output_sha256": "c49b8af1209602774ca405d535449f2f24bff247c1ae386830b3609a99af9f12",
     "edits": [
       [
@@ -506,36 +506,36 @@
       ],
       [
         717,
-        1,
+        5,
         "            static const u16 gameName[] = u\"multiboot\";\n            const u16 *game = gameName;\n"
       ],
       [
-        885,
+        889,
         1,
         "    wmBuf = (u8 *)((((uintptr_t)mbc) + sizeof(MB_CommPWork) + 31) & ~(uintptr_t)31);\n"
       ],
       [
-        888,
+        892,
         1,
         "    MI_CpuClear16((void *)((uintptr_t)pPwork + sizeof(MB_CommCommonWork)), sizeof(MB_CommPWork) - sizeof(MB_CommCommonWork));\n"
       ],
       [
-        942,
+        946,
         0,
         "#ifndef PLATINUM_WFC_PARENT_ONLY\n"
       ],
       [
-        950,
+        954,
         1,
         "    wmBuf = (u8 *)((((uintptr_t)mbc) + sizeof(MB_CommCWork) + 31) & ~(uintptr_t)31);\n"
       ],
       [
-        953,
+        957,
         1,
         "    MI_CpuClear16((void *)((uintptr_t)pCwork + sizeof(MB_CommCommonWork)), sizeof(MB_CommCWork) - sizeof(MB_CommCommonWork));\n"
       ],
       [
-        975,
+        979,
         0,
         "\n#endif\n"
       ]
@@ -625,7 +625,7 @@
     ]
   },
   "mb/src/mb_fileinfo.c": {
-    "sha256": "ce82714580911144b68131c744119fc5bdb1f32fa58840c13f9f0e1595714a4c",
+    "sha256": "8e5a617c0420243c362928af8da79df516deee8d338029a6381cf7589f487c95",
     "output_sha256": "4ac0d563d6e315b6bcdf792a1f41fde540edfaca474381b3e4cedb85e64f859f",
     "edits": [
       [
@@ -680,61 +680,61 @@
       ],
       [
         202,
-        26,
+        28,
         ""
       ],
       [
-        235,
+        237,
         24,
         ""
       ],
       [
-        322,
+        324,
         2,
         "\tpPwork->fileinfo[fileID].cache_list = (MBiCacheList *)((uintptr_t)buf + ROM_HEADER_SIZE_FULL + MB_AUTHCODE_SIZE);\n\tpPwork->fileinfo[fileID].card_mapping = (u32 *) ((uintptr_t)buf + ROM_HEADER_SIZE_FULL + MB_AUTHCODE_SIZE + sizeof(MBiCacheList));\n"
       ],
       [
-        397,
+        399,
         1,
         "\tauth_code = (const u16 *)((uintptr_t)buf + ROM_HEADER_SIZE_FULL);\n"
       ],
       [
-        429,
+        431,
         3,
         "\t\tif ((romRegp->offset >= MB_LOAD_AREA_LO)\n\t\t    && (romRegp->offset < MB_LOAD_AREA_HI)\n\t\t    && ((romRegp->offset + romRegp->length) <= MB_LOAD_AREA_HI)) {\n"
       ],
       [
-        434,
+        436,
         1,
         "\t\t\tseg_infop->load_addr = romRegp->offset;\n"
       ],
       [
-        441,
+        443,
         1,
         "\t\t\t         romRegp->offset, romRegp->length);\n"
       ],
       [
-        452,
+        454,
         1,
         "\t\tload_last_addr = (u32)(romRegp->offset + romRegp->length);\n"
       ],
       [
-        454,
+        456,
         2,
         "\t\tif ((romRegp->offset >= MB_LOAD_AREA_LO)\n\t\t    && (romRegp->offset < MB_BSSDESC_ADDRESS)) {\n"
       ],
       [
-        464,
+        466,
         2,
         "\t\t} else if ((romRegp->offset >= HW_WRAM)\n\t\t           && (romRegp->offset < HW_WRAM + MB_ARM7_STATIC_LOAD_WRAM_MAX_SIZE)) {\n"
       ],
       [
-        478,
+        480,
         1,
         "\t\t\t         romRegp->offset, romRegp->length);\n"
       ],
       [
-        483,
+        485,
         1,
         "\t\t\tseg_infop->load_addr = romRegp->offset;\n"
       ]

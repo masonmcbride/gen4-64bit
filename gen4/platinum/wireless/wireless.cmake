@@ -40,12 +40,14 @@ target_include_directories(platinum_dwc_backup PRIVATE "${gen4_common}/firmware"
 target_compile_options(platinum_dwc_backup PRIVATE "-idirafter${gen4_middleware_root}/lib/include")
 add_dependencies(platinum_arm9 platinum_dwc_backup)
 
+include("${PROJECT_SOURCE_DIR}/sdk/providers.cmake")
 include("${game_plan}/sources.cmake")
-enable_language(ASM)
+platinum_wireless_data()
+platinum_shared_runtime_sources()
 
 set(dwc_auth_codec "${game_compile_dir}/providers/dwc_auth_codec.c")
 gen4_generate_source("${wireless_rules}" dwc-auth-codec "${dwc_sources}/net_common.c" "${dwc_auth_codec}")
-get_target_property(nas_sdk_includes platinum_libdwcbase INCLUDE_DIRECTORIES)
+set(nas_sdk_includes "${PROJECT_SOURCE_DIR}/sdk")
 platinum_middleware(dwc_auth_codec IMAGES nintendo_wfc INCLUDES ${nas_sdk_includes}
     SOURCES "${dwc_auth_codec}")
 
@@ -150,8 +152,7 @@ function(platinum_wireless_members group root)
     set(${group}_sources ${sources} PARENT_SCOPE)
 endfunction()
 
-set_property(DIRECTORY APPEND PROPERTY GEN4_SDK_INPUTS "${platinum_nitro_sdk}")
-set(mb_sdk "${platinum_nitro_sdk}/libraries/mb")
+set(mb_sdk "${ntr_source}/libraries/mb")
 set(mb_output "${game_compile_dir}/providers/mb")
 platinum_wireless_members(mb "${mb_sdk}")
 # Redirect private SDK include lookups beside their original declarations.
@@ -159,8 +160,8 @@ set(mb_vfs "${mb_output}/includes.json")
 file(GENERATE OUTPUT "${mb_vfs}" CONTENT
     "{\"version\":0,\"use-external-names\":false,\"roots\":[{\"type\":\"file\",\"name\":\"${mb_sdk}/include/mb_task.h\",\"external-contents\":\"${mb_output}/include/mb_task.h\"},{\"type\":\"file\",\"name\":\"${mb_sdk}/include/mb_rom_header.h\",\"external-contents\":\"${mb_output}/include/mb_rom_header.h\"}]}")
 platinum_middleware(libmb IMAGES wfc_settings INCLUDES "${mb_sdk}/include" SOURCES ${mb_sources})
-target_compile_options(platinum_libmb PRIVATE -ivfsoverlay "${mb_vfs}"
-    "-idirafter${platinum_nitro_sdk}/include")
+target_compile_options(platinum_libmb PRIVATE "SHELL:-ivfsoverlay \"${mb_vfs}\""
+    "-idirafter${ntr_source}/include")
 if(NOT WIN32)
     target_link_libraries(platinum_libmb PRIVATE platinum_shared_runtime nitro_sdk)
 else()
@@ -235,7 +236,7 @@ set(arm7_dir "${game_compile_dir}/arm7-wireless")
 set(arm7_layouts "${arm7_dir}/arm32-layouts.json")
 gen4_arm7_wireless("${arm7_dir}" inventory.json arm7.d
     DRIVER "${wireless_tool}" TASK arm7 BUILD "${PROJECT_BINARY_DIR}" MEMBERS ${arm7_members}
-    OPTIONS --compiler "${game_llvm_tools}/clang"
+    OPTIONS --compiler "${game_llvm_tools}/clang${gen4_host_suffix}" --libntr "${ntr_source}"
     OUTPUTS wmsp_system.ll arm32-layouts.json
     BYPRODUCTS layout-commands.json
     INPUTS "${platinum_libraries}")

@@ -2,12 +2,12 @@
 #ifdef TEST_DWC_HTTP
 #include <nitro.h>
 #include <nd/DWCi_Nd.h>
-#include <nitroWiFi/socket.h>
-#include <nitroWiFi/ssl.h>
+#include <ac/dwc_ac.h>
 #include <auth/dwc_auth.h>
 #include <auth/dwc_svl.h>
 #include <base/dwc_memfunc.h>
 #include "dwc/auth_internal.h"
+extern int DWC_GetCommonValueString(char *key, char *out, char *input, int separator);
 #else
 #include "native_http.h"
 #include "nas_nintendo_certificate.inc"
@@ -98,7 +98,7 @@ static void listen_on_loopback(Server *server, const char *path, void *(*serve)(
 #ifdef TEST_DWC_HTTP
 static atomic_uint allocations;
 
-static void *AuthAlloc(unsigned long label, long size)
+static void *AuthAlloc(uintptr_t label, u32 size)
 {
     assert(label > UINT32_MAX && size > 0);
     void *ptr = malloc((size_t)size);
@@ -107,12 +107,12 @@ static void *AuthAlloc(unsigned long label, long size)
     return ptr;
 }
 
-static void *FailSecondAllocation(unsigned long label, long size)
+static void *FailSecondAllocation(uintptr_t label, u32 size)
 {
     return allocations ? NULL : AuthAlloc(label, size);
 }
 
-static void AuthFree(unsigned long label, void *ptr, long size)
+static void AuthFree(uintptr_t label, void *ptr, u32 size)
 {
     assert(label > UINT32_MAX && ptr && size == 0);
     atomic_fetch_sub(&allocations, 1);
@@ -159,6 +159,12 @@ static void CheckRequest(Server *server, const char *action)
 
 static void check_auth(void)
 {
+    /* The status parser must preserve the full address of its input. */
+    char data[] = "/VER2/skip/VER/123/SCM/8", value[16];
+    assert(DWC_GetCommonValueString("VER", value, data, '/') == 3 && !strcmp(value, "123"));
+    assert(DWC_GetCommonValueString("SCM", value, data, '/') == 1 && !strcmp(value, "8"));
+    assert(DWC_GetCommonValueString("SCN", value, data, '/') == -1);
+
     setenv("PLATINUM_WFC_BACKEND", "local", 1);
     memcpy((void *)(HW_ROM_HEADER_BUF + 12), "CPUE01", 6);
     OS_Init();
@@ -174,7 +180,7 @@ static void check_auth(void)
     Start(&auth);
     DWC_Auth_SetCustomNas(auth.url);
     DWCAuthParam param = {.alloc = AuthAlloc, .free = AuthFree};
-    DWCHttp http;
+    NasHttp http;
     assert(DWC_Auth_GetError() == DWCAUTH_E_NOTINITIALIZED);
     assert(DWC_Auth_Create(&param, &http) == DWCAUTH_E_NOERR);
     assert(DWC_Auth_Create(&param, &http) == DWCAUTH_E_MEMERR);
@@ -247,8 +253,8 @@ static void check_auth(void)
     assert(!strncmp(connection.request, "GET /ac HTTP/", 13));
     CheckRequest(&registration, "acctcreate");
 
-    DWCACConfig config = {.alloc = (void *(*)(u32, s32))DWC_Alloc,
-                          .free = (void (*)(u32, void *, s32))DWC_Free,
+    DWCACConfig config = {.alloc = DWC_Alloc,
+                          .free = DWC_Free,
                           .option = {.skipNetCheck = TRUE}};
     assert(DWC_AC_Create(&config));
     assert(DWC_AC_Process() == 1 && DWC_AC_GetStatus() == DWC_AC_STATE_COMPLETE);

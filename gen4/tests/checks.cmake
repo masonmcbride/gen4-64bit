@@ -38,7 +38,6 @@ function(gen4_firmware_check target)
         target_compile_definitions(${target} PRIVATE SDK_VERSION_MAJOR=4)
         target_include_directories(${target} PRIVATE "${gen4_common}/firmware" "${GEN4_GENERATED}/include")
         target_link_libraries(${target} PRIVATE ntr_guest32)
-        target_link_options(${target} PRIVATE -static)
     else()
         target_link_libraries(${target} PRIVATE nitro_config)
         target_sources(${target} PRIVATE "${gen4_common}/runtime/image_file.c")
@@ -52,7 +51,7 @@ function(gen4_overlay_checks library)
         add_library(${target} SHARED EXCLUDE_FROM_ALL "${gen4_tests}/overlay.c")
         add_dependencies(test_overlays ${target})
         if(WIN32)
-            target_link_options(${target} PRIVATE -nostdlib -Wl,--entry,DllMain)
+            target_link_options(${target} PRIVATE LINKER:/nodefaultlib LINKER:/entry:DllMain)
             set_target_properties(${target} PROPERTIES PREFIX "")
         endif()
     endforeach()
@@ -66,10 +65,8 @@ endfunction()
 
 function(gen4_windows_host_checks)
     gen4_test_program(test_host test_host.c LIBRARIES ntr_windows_host)
-    target_link_options(test_host PRIVATE -static)
     gen4_overlay_checks(ntr_guest32)
     gen4_test_program(test_vulkan_raster test_raster.c LIBRARIES ntr_vulkan_ds)
-    target_link_options(test_vulkan_raster PRIVATE -static)
     gen4_firmware_check(test_windows_firmware)
 
     # The compositor and rasterizer share the SDK display registers.
@@ -87,7 +84,7 @@ function(gen4_windows_host_checks)
             "${gen4_common}/cartridge/cartridge.c"
             LIBRARIES ntr_windows_desktop ntr_vulkan_ds ntr_guest32 test_display_registers)
         target_compile_definitions(test_windows_${game} PRIVATE HG_CARTRIDGE_${layout})
-        target_link_options(test_windows_${game} PRIVATE -static LINKER:--gc-sections)
+        target_link_options(test_windows_${game} PRIVATE LINKER:/opt:ref)
     endforeach()
 endfunction()
 
@@ -95,15 +92,16 @@ function(gen4_windows_game_checks)
     gen4_test_program(test_g3_raster_rules test_g3_native.cpp "${ntr_source}/libraries/sim/src/sim_vars.c"
         LIBRARIES nitro_config ntr_vulkan_ds)
     target_include_directories(test_g3_raster_rules PRIVATE "${gen4_common}/graphics")
-    target_link_options(test_g3_raster_rules PRIVATE -static LINKER:--gc-sections)
+    target_link_options(test_g3_raster_rules PRIVATE LINKER:/opt:ref)
 endfunction()
 
 function(gen4_platinum_soc_check)
     gen4_test_program(test_platinum_native_soc network.c "${gen4_common}/cartridge/cartridge.c"
-        LIBRARIES platinum_libsoc platinum_libwcm platinum_shared_runtime nitro_sdk)
+        LIBRARIES platinum_libsoc platinum_libwcm platinum_libdwcauth platinum_shared_runtime nitro_sdk)
     target_compile_definitions(test_platinum_native_soc PRIVATE HG_CARTRIDGE_PLATINUM)
+    target_compile_options(test_platinum_native_soc PRIVATE "-idirafter${game_plan}/shared/lib/include"
+        "-idirafter${gen4_middleware_root}/lib/include")
     target_include_directories(test_platinum_native_soc PRIVATE ${platinum_compile_includes})
-    target_link_options(test_platinum_native_soc PRIVATE -static)
 endfunction()
 
 function(gen4_probe group name target file library)
@@ -283,6 +281,8 @@ function(gen4_platinum_checks)
         "${game_source}/src/heap.c" "${game_source}/src/character_sprite.c"
         LIBRARIES platinum_libnnsg2d platinum_libnnsfnd nitro_sdk)
     target_compile_definitions(test_memory PRIVATE ${platinum_compile_definitions})
+    target_compile_options(test_memory PRIVATE "-idirafter${game_plan}/shared/lib/include"
+        "-idirafter${gen4_middleware_root}/lib/include")
     target_include_directories(test_memory PRIVATE "${ntr_source}/include"
         "${PROJECT_BINARY_DIR}/include" ${platinum_compile_includes} "${gen4_common}/graphics/g2d")
     target_precompile_headers(test_memory PRIVATE ${platinum_headers})
@@ -303,6 +303,8 @@ function(gen4_platinum_checks)
         LIBRARIES platinum_libsoc platinum_libdwcauth platinum_wfc_state
             platinum_wfc_setup_sources platinum_libnnsfnd platinum_shared_runtime overlay_native nitro_sdk)
     target_compile_definitions(test_network PRIVATE RTC_GetDateTime=Test_ReadClock)
+    target_compile_options(test_network PRIVATE "-idirafter${game_plan}/shared/lib/include"
+        "-idirafter${gen4_middleware_root}/lib/include")
     target_include_directories(test_network PRIVATE "${wfc_host}" "${wfc_setup_host}"
         ${nas_sdk_includes} "${game_source}/lib/crypto/include" ${platinum_compile_includes})
     foreach(check native_soc wfc_wds wfc_state)

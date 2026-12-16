@@ -5,7 +5,10 @@
 #include <stddef.h>
 
 #ifdef _WIN32
-#define NTR_PE_OVERLAY_LINK_ABI 0x4e545250u
+typedef struct {
+    uint32_t id, count;
+    uintptr_t data, data_end, bss, bss_end, text, text_end, rodata, rodata_end, init, init_end;
+} OverlayBounds;
 #endif
 
 #ifdef __cplusplus
@@ -73,6 +76,9 @@ int HG_AcquireOverlayEntry(HG_OverlayImage *image, uint64_t generation,
     const void *arena, const void *entry);
 void HG_ReleaseOverlayEntry(HG_OverlayImage *image);
 
+#ifdef _WIN32
+HG_OverlayImage *HG_InspectLinkedOverlay(const OverlayBounds *bounds);
+#endif
 HG_OverlayImage *HG_InspectOverlayImage(const void *anchor);
 HG_OverlayImage *HG_GetOverlayImage(uint32_t id);
 int HG_BindOverlayID(uint32_t id, HG_OverlayImage *image);

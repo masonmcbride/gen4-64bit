@@ -2,23 +2,11 @@
 /* DS serialized resource -> owner-scoped, aligned ARM64 descriptors.
  * No relocation writes are made to the original file or any payload. */
 #include <nitro.h>
-#ifdef GEN4_PLATINUM_G2D
-#include <nnsys/g2d.h>
-#include <nnsys/g2d/fmt/g2d_Font_data.h>
-typedef NNSG2dFontInformation G2dFontInfo;
-typedef NNSG2dFontWidth G2dFontWidthBlock;
-typedef NNSG2dFontCodeMap G2dFontCodeMap;
-typedef NNSG2dFontGlyph G2dFontGlyph;
-typedef NNSG2dCharacterDataMappingType CellMapping;
-#define GLYPH_FLAGS flags
-#define CHARACTER_MAPPING mappingType
-#else
 #include <nnsys/g2d_internal.h>
 #include <nnsys/g2d_canvas_internal.h>
 typedef NNSG2dCharacterDataMapingType CellMapping;
 #define GLYPH_FLAGS rotation
 #define CHARACTER_MAPPING mapingType
-#endif
 #include "resource_native.h"
 #include <string.h>
 #include <pthread.h>

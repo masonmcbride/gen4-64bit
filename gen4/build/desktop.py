@@ -40,17 +40,25 @@ def project_path(path):
 
 
 def install_windows_runtime(games, game, output, cartridge, env, run):
-    # The link manifest lists all game images, excluding tools and test DLLs.
+    # A linked overlay lives in the executable. Older verified manifests
+    # can still name individual DLLs when installing an existing build.
     images = set()
+    overlays = set()
     manifest = output / 'generated/overlay-link/archives.tsv'
     for line in manifest.read_text().splitlines():
         owner, name, *_ = line.split('\t')
+        if owner != 'main':
+            if not owner.isdecimal() or int(owner) in overlays:
+                raise ValueError(f'Unexpected overlay in {manifest}: {owner}')
+            overlays.add(int(owner))
+            if name == 'linked':
+                continue
         expected = f'{game}.exe' if owner == 'main' else f'{game}-ov{int(owner)}.dll'
         if name != expected or name in images:
             raise ValueError(f'Unexpected game image in {manifest}: {name}')
         images.add(name)
     executable = f'{game}.exe'
-    if executable not in images or len(images) < 2:
+    if executable not in images or not overlays:
         raise ValueError(f'Incomplete game image list in {manifest}')
     if not cartridge.is_file() or not cartridge.stat().st_size:
         raise ValueError(f'Missing or empty cartridge: {cartridge}')
@@ -65,7 +73,7 @@ def install_windows_runtime(games, game, output, cartridge, env, run):
             shutil.copyfile(output / 'bin' / name, stage / 'bin' / name)
         shutil.copyfile(cartridge, stage / 'generated/cartridge' / f'{game}-source-cartridge.nds')
         if os.name == 'nt':
-            # Check the package without allowing DLLs from the build tools on PATH.
+            # Check startup without allowing DLLs from the build tools on PATH.
             windows = Path(env['SYSTEMROOT'])
             clean = dict(env, PATH=os.pathsep.join(map(str, (windows / 'System32', windows))))
             run([stage / 'bin' / executable, '--check-startup'], output / 'logs/desktop-startup.log', clean)
@@ -79,6 +87,8 @@ def install_windows_runtime(games, game, output, cartridge, env, run):
                     os.replace(file, target)
         else:
             stage.rename(destination)
+    return [destination / 'bin' / name for name in sorted(images)] + [
+        destination / 'generated/cartridge' / f'{game}-source-cartridge.nds']
 
 
 def install_desktop(game, output, cartridge, env, run, toolchain=None):
@@ -109,14 +119,12 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
 
     tools = toolchain / 'bin'
     from build import executable as tool_path
-    prefix = '' if os.name == 'nt' else env['GEN4_TRIPLE'] + '-'
-    windres = 'llvm-windres' if os.name == 'nt' else prefix + 'windres'
-    run([tool_path(tools, windres), work / 'game.rc', work / 'game-icon.o'],
+    run([tool_path(tools, 'llvm-rc'), '/fo', work / 'game.res', work / 'game.rc'],
         output / 'logs/desktop-icon.log', env)
     pending = work / (title + '.exe')
-    run([tool_path(tools, prefix + 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows', '-static',
-         '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game-icon.o',
-         '-luser32', '-Wl,--no-insert-timestamp', '-o', pending], output / 'logs/desktop-launcher.log', env)
+    run([tool_path(tools, 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld',
+         '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game.res',
+         '-luser32', '-Wl,/subsystem:windows,/timestamp:0', '-o', pending], output / 'logs/desktop-launcher.log', env)
     install_windows_runtime(games, game, output, cartridge, env, run)
     installed = games / pending.name
     os.replace(pending, installed)
