@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --managed-python --script
-"""Prepare native compile inputs from Platinum's matching Nintendo DS build."""
+"""Prepare native compile inputs from Platinum's link specification and source libraries."""
 
 import argparse
 import configparser
@@ -12,30 +12,18 @@ import sys
 
 port = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(port / 'assets'), str(port / 'wireless'), str(port.parent / 'common/compiler')]
-from compilation import preprocessor_options, publish_sources
-from cartridge import overlay_initializers, trainer_ai_data, verify_cartridge
+from compilation import publish_sources
+from cartridge import trainer_ai_data
 from wireless import wireless_members
 from source_rules import (apply_patch_record, clang_overlay, cmake_overlay_index, cmake_quote, cmake_set, digest,
                           image_manifest, image_owners, load_catalogue, overlay_definitions)
-
-
-DS_DEFINES = {'SDK_ARM9', 'SDK_CW', 'SDK_CODE_ARM'}
-OVERLAY_ID = re.compile(r'^\s*\d+:\s+([0-9a-fA-F]+)\s+.*\sSDK_OVERLAY_(\w+)_ID\s*$', re.M)
-SOURCE_LIBRARIES = {
-    'libnnsfnd.a', 'libnnsgfd.a', 'libnnsg2d.a', 'libnnsg3d.a', 'libnnssnd.a',
-    'libdwcaccount.a', 'libdwcbase.a', 'libdwcgscommon.a', 'libdwcgsgp.a',
-    'libdwcgsgstats.a', 'libdwcgsgt2.a', 'libdwcgsnatneg.a', 'libdwcgsqr2.a',
-    'libdwcgsserverbrowsing.a', 'libdwcgsghttp.a', 'libdwcgschat.a', 'libdwcenc.a',
-    'libdwcilobby.a', 'libdwcppwlobby.a', 'libcrypto_static.a', 'libcrypto_ov97.a',
-    'libvct.a', 'libspl.a', 'libgds.a', 'libsoc.a', 'libwcm.a',
-}
 
 
 def git(path, *args):
     return subprocess.check_output(['git', '--no-optional-locks', '-C', str(path), *args], text=True).strip()
 
 
-def wrap_checkouts(game, checkout):
+def wrap_checkouts(game):
     roots = {}
     for path in (game / 'subprojects').glob('*.wrap'):
         wrap = configparser.ConfigParser(interpolation=None)
@@ -44,7 +32,7 @@ def wrap_checkouts(game, checkout):
             continue
         info = wrap['wrap-git']
         name = info.get('directory', path.stem)
-        root = checkout / 'subprojects' / name
+        root = game / 'subprojects' / name
         if root.is_dir():
             if git(root, 'rev-parse', 'HEAD') != info['revision']:
                 # Tool-only wraps can pin a release tag rather than a commit.
@@ -57,52 +45,34 @@ def wrap_checkouts(game, checkout):
     return roots
 
 
-def source_libraries(commands, images, ds_build, checkout, game, wraps):
-    owners = {lib: names for lib, names in image_owners(images, 'libraries').items()
-              if lib in SOURCE_LIBRARIES}
-    if set(owners) != SOURCE_LIBRARIES:
-        raise ValueError(f'Native source libraries absent from DS link: {SOURCE_LIBRARIES - set(owners)}')
+def source_libraries(manifest, images, game, assets, wraps):
+    owners = image_owners(images, 'libraries')
 
-    def resolve(path):
-        if path.is_relative_to(ds_build):
-            return path if path == ds_build else None
-        relative = path.relative_to(checkout)
-        if relative.parts[:1] == ('subprojects',):
-            name = relative.parts[1]
-            if name.startswith('NitroSDK-'):
-                return None
-            if name not in wraps:
-                raise ValueError(f'Unpinned middleware path: {path}')
-            return path
-        return game / relative
+    def resolve(name):
+        path = Path(name)
+        if path.parts[:1] == ('@assets',):
+            return assets.joinpath(*path.parts[1:])
+        if path.parts[:1] == ('subprojects',) and path.parts[1] not in wraps:
+            raise ValueError(f'Unpinned middleware path: {name}')
+        return game / path
+
+    def options(record):
+        return list(map(resolve, record['includes'])), manifest['common_defines'] + record['defines']
 
     libraries = {}
-    for row in commands:
-        output = Path(row['output'])
-        library = output.parent.name.removesuffix('.p')
-        if library not in owners or Path(row['file']).suffix not in {'.c', '.cpp'}:
-            continue
-        if Path(row['directory']).resolve() != ds_build:
-            raise ValueError(f'Unexpected compiler directory for {library}')
-        source = resolve((ds_build / row['file']).resolve())
-        if source is None or not source.is_file():
-            raise ValueError(f'Pinned source missing for {output}')
-        includes, definitions = [], []
-        for option in preprocessor_options(row):
-            if option.startswith('-I'):
-                include = resolve((ds_build / option[2:]).resolve())
-                if include is not None:
-                    includes.append(include)
-            elif option.startswith('-D') and option[2:] not in DS_DEFINES:
-                definitions.append(option[2:])
-        record = libraries.setdefault(library, (includes, definitions, []))
-        if record[:2] != (includes, definitions) or source in record[2]:
-            raise ValueError(f'Inconsistent compilation inputs for {library}')
-        record[2].append(source)
-    if set(libraries) != set(owners):
-        raise ValueError(f'Source archive missing from DS compilation: {set(owners) - set(libraries)}')
+    for library, spec in manifest['libraries'].items():
+        directory = resolve(spec['directory'])
+        sources = [directory / name for name in spec['sources']]
+        if library not in owners or not sources or len(set(sources)) != len(sources):
+            raise ValueError(f'Invalid source library: {library}')
+        for source in sources:
+            if not source.is_file():
+                raise ValueError(f'Missing {library} member: {source}')
+        libraries[library] = (*options(spec), sources)
 
-    cmake = []
+    includes, defines = options(manifest)
+    cmake = [*cmake_set('platinum_compile_includes', includes),
+             *cmake_set('platinum_compile_definitions', defines)]
     for library, (includes, definitions, sources) in sorted(libraries.items()):
         cmake.extend([f'platinum_middleware({library.removesuffix(".a")}',
                       '    IMAGES', *(cmake_quote(name) for name in owners[library]),
@@ -237,68 +207,24 @@ def original_images(game):
     return image_manifest(game / 'platinum.us/main.lsf.in', tracked)
 
 
-def prepare(game, ntr, ds_build, output, readelf, middleware_root=None):
+def prepare(game, ntr, assets, output, middleware_root=None):
     middleware_root = middleware_root or port.parents[1] / 'upstream/pokeheartgold'
-    rom, actual = verify_cartridge(game, ds_build)
-    commands = json.loads((ds_build / 'compile_commands.json').read_text())
-    rows = [row for row in commands
-            if Path(row['output']).parent == Path('main.nef.p') and row['file'].endswith('.c')]
-    if not rows:
-        raise ValueError('No original ARM9 C compilation commands')
-    first_source = (Path(rows[0]['directory']) / rows[0]['file']).resolve()
-    checkout = Path(git(first_source.parent, 'rev-parse', '--show-toplevel'))
-    wraps = wrap_checkouts(game, checkout)
-
-    opts = preprocessor_options(rows[0])
-    if any(preprocessor_options(row) != opts or Path(row['directory']).resolve() != ds_build for row in rows):
-        raise ValueError('Platinum ARM9 C compiler environments differ')
-
+    wraps = wrap_checkouts(game)
+    manifest = json.loads(Path(__file__).with_name('libraries.json').read_text())
     images = list(original_images(game).values())
     members = [member for image in images for member in image['objects'] if member.endswith('.c')]
-    compiled = [str((ds_build / row['file']).resolve().relative_to(checkout)) for row in rows]
-    if len(members) != len(set(members)) or sorted(members) != sorted(compiled):
-        raise ValueError('Matching DS compile commands and pinned ARM9 image ownership disagree')
-
-    compiled_symbols = subprocess.check_output([readelf, '--symbols', '--wide', ds_build / 'main.nef'], text=True)
-    for name in ('qr2_initA', 'qr2_initW', 'qr2_register_keyW'):
-        if re.search(rf'\s{name}\s*$', compiled_symbols, re.M):
-            raise ValueError(f'Original link now requires unported GameSpy export {name}')
-    symbols = OVERLAY_ID.findall(compiled_symbols)
-    ids = {name: int(value, 16) for value, name in symbols}
-    overlay_ids = {image['name']: image['id'] for image in images if image['kind'] == 'Overlay'}
-    if len(ids) != len(symbols) or ids != overlay_ids:
-        raise ValueError('Pinned overlay assignments differ from the matching DS link')
-    counts = overlay_initializers(rom, game, ds_build, ids, images)
+    if len(members) != len(set(members)) or not all((game / name).is_file() for name in members):
+        raise ValueError('Missing or duplicate Platinum source in main.lsf.in')
+    ids = {image['name']: image['id'] for image in images if image['kind'] == 'Overlay'}
+    if ids != {name: i for i, name in enumerate(manifest['overlays'])} or len(ids) != 122:
+        raise ValueError('Platinum overlay slots changed')
+    # The native overlay linker checks each image against this constructor contract.
+    counts = {i: manifest['overlays'][name]['initializers'] for name, i in ids.items()}
     plan = {'overlay-initializers.json': json.dumps(counts, indent=2) + '\n'}
     ai_owners = image_owners(images).get('trainer_ai_script.o')
     if ai_owners != ['trainer_ai']:
         raise ValueError('Original trainer AI image ownership changed')
-    plan['trainer_ai_script.c'], ai_size, ai_digest = trainer_ai_data(game, ds_build, readelf)
-
-    includes, defines = [], []
-    for opt in opts:
-        if opt.startswith('-D'):
-            definition = opt[2:]
-            if definition not in DS_DEFINES:
-                defines.append(definition)
-            continue
-        path = (ds_build / opt[2:]).resolve()
-        if path == ds_build / 'main.nef.p':
-            continue
-        if not path.is_relative_to(ds_build):
-            relative = path.relative_to(checkout)
-            if relative.parts[:1] == ('subprojects',):
-                if relative.parts[1] not in wraps:
-                    raise ValueError(f'Unpinned native header lookup: {path}')
-                if relative.parts[1].startswith('NitroSDK-'):
-                    # The only generated NitroSDK header used by the native
-                    # build is provided from our fork's fixed-point CSV.
-                    continue
-            else:
-                path = game / relative
-        elif path.is_relative_to(ds_build / 'subprojects'):
-            continue
-        includes.append(path)
+    plan['trainer_ai_script.c'], ai_size, ai_digest = trainer_ai_data(assets)
 
     catalogue = Path(__file__).with_name('sources.json')
     files = {}
@@ -327,12 +253,10 @@ def prepare(game, ntr, ds_build, output, readelf, middleware_root=None):
     overlay_header.append(f'/* Native source catalogue SHA-256 {digest(json.dumps(adaptations, sort_keys=True))} */')
     plan['overlay_ids.h'] = '\n'.join(overlay_header) + '\n'
 
-    cmake = [f'set(platinum_ds_nitro_sdk {cmake_quote(wraps["NitroSDK-4.2.30001"])})',
-             *cmake_overlay_index('platinum', overlay_ids),
-             *cmake_set('platinum_compile_includes', includes),
-             *cmake_set('platinum_compile_definitions', defines),
-             *wireless_members(game, ds_build, middleware_root, commands)]
-    middleware, middleware_inventory = source_libraries(commands, images, ds_build, checkout, game, wraps)
+    middleware, middleware_inventory = source_libraries(manifest, images, game, assets, wraps)
+    cmake = [f'set(platinum_nitro_sdk {cmake_quote(wraps["NitroSDK-4.2.30001"])})',
+             *cmake_overlay_index('platinum', ids),
+             *wireless_members(middleware_root, manifest)]
     cmake.extend(middleware)
     built_images = []
     for image in images:
@@ -345,7 +269,7 @@ def prepare(game, ntr, ds_build, output, readelf, middleware_root=None):
             cmake.extend([f'platinum_image({name}', *(cmake_quote(path) for path in sources), ')'])
     plan['sources.cmake'] = '\n'.join(cmake) + '\n'
     plan['compile-inventory.json'] = json.dumps({
-        'revision': git(game, 'rev-parse', 'HEAD'), 'ds_rom_sha1': actual, 'c_members': len(members),
+        'revision': git(game, 'rev-parse', 'HEAD'), 'c_members': len(members),
         'trainer_ai_data': {'bytes': ai_size, 'sha256': ai_digest},
         'image_archives': built_images, 'overlays': ids, 'images': images,
         'source_libraries': middleware_inventory,
@@ -361,7 +285,6 @@ def report_model(game, build):
         raise ValueError('Platinum image membership changed since configuration')
     members = {}
     for image in images.values():
-        # overlay_initializers verified the zero-filled DS slots against the cartridge.
         empty = not image['objects'] and not image['libraries'] and image['kind'] == 'Overlay'
         image['original_membership'] = dict(verified_empty=empty,
             classification='verified empty overlay' if empty else 'original objects' if image['objects'] else 'library only')
@@ -382,12 +305,12 @@ def image_report():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('game', 'libntr', 'ds-build', 'output', 'readelf'):
+    for name in ('game', 'libntr', 'assets', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--middleware', type=Path)
     args = parser.parse_args()
-    prepare(args.game.resolve(), args.libntr.resolve(), args.ds_build.resolve(),
-            args.output.resolve(), args.readelf, args.middleware)
+    prepare(args.game.resolve(), args.libntr.resolve(), args.assets.resolve(),
+            args.output.resolve(), args.middleware)
 
 
 if __name__ == '__main__':

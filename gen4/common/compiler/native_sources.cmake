@@ -1,3 +1,6 @@
+if(CMAKE_HOST_WIN32)
+    set(gen4_host_suffix ".exe")
+endif()
 include_guard(DIRECTORY)
 get_filename_component(gen4_common "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(gen4_root "${gen4_common}/../.." ABSOLUTE)
@@ -100,9 +103,9 @@ function(gen4_guest_ir source ir)
     endif()
     add_custom_command(OUTPUT "${ir}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
-        COMMAND "${tools}/clang" ${arm} ${job_FLAGS} -O0 -MD -MF "${ir}.d" -MT "${ir}"
+        COMMAND "${tools}/clang${gen4_host_suffix}" ${arm} ${job_FLAGS} -O0 -MD -MF "${ir}.d" -MT "${ir}"
             -S -emit-llvm "${source}" -o "${ir}"
-        DEPENDS "${source}" "${tools}/clang" ${job_DEPENDS}
+        DEPENDS "${source}" "${tools}/clang${gen4_host_suffix}" ${job_DEPENDS}
         DEPFILE "${ir}.d" VERBATIM)
 endfunction()
 
@@ -112,7 +115,7 @@ function(gen4_lower_guest input ir)
         message(FATAL_ERROR "Invalid guest module declaration for ${ir}")
     endif()
     get_target_property(tools guest32-lower GEN4_LLVM_TOOLS_DIR)
-    set(compiler "${tools}/clang")
+    set(compiler "${tools}/clang${gen4_host_suffix}")
     set(options --target=arm64-apple-macosx14.0.0 -O2)
     set(flags)
     if(WIN32)
@@ -218,7 +221,7 @@ function(gen4_arm7_wireless directory stamp depfile)
         COMMAND "${Python3_EXECUTABLE}" -B "${job_DRIVER}" ${job_TASK}
             --game "${game_source}" --build "${job_BUILD}" --out "${directory}"
             ${job_OPTIONS} --codegen $<TARGET_FILE:guest32-codegen> --depfile "${directory}/${depfile}"
-        DEPENDS guest32-codegen "${compiler}/codegen-inputs.json" "${tools}/clang"
+        DEPENDS guest32-codegen "${compiler}/codegen-inputs.json" "${tools}/clang${gen4_host_suffix}"
             "${Python3_EXECUTABLE}" "${job_DRIVER}" "${gen4_assembly_script}" "${gen4_guest_link}"
             ${gen4_source_tools} "${gen4_nitro_wireless}" ${job_INPUTS}
         DEPFILE "${directory}/${depfile}"

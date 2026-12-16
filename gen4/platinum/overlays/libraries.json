@@ -1,0 +1,913 @@
+{
+  "common_defines": [
+    "POKEPLATINUM_GENERATED_ENUM",
+    "_MSL_RESTRICT=",
+    "POKEPLATINUM_REVISION=1",
+    "SDK_CW_FORCE_EXPORT_SUPPORT",
+    "SDK_TS",
+    "SDK_4M",
+    "SDK_FINALROM",
+    "NNS_FINALROM"
+  ],
+  "includes": [
+    "@assets",
+    ".",
+    "include",
+    "asm",
+    "lib/crypto/include",
+    "lib/gds/include",
+    "lib/spl/include",
+    "lib/ppwlobby/include",
+    "subprojects/NitroSystem-071126.1/include",
+    "subprojects/NitroWiFi-2.1.30003/include",
+    "subprojects/NitroDWC-2.2.30008/include",
+    "subprojects/NitroDWC-2.2.30008/include/gs",
+    "subprojects/NitroDWC-2.2.30008/include/base",
+    "subprojects/libvct-1.3.1/include",
+    "@assets/generated",
+    "@assets/res/pokemon",
+    "@assets/res/trainers/classes",
+    "@assets/res/trainers",
+    "@assets/res/items",
+    "@assets/res/graphics/bag",
+    "@assets/res/graphics/battle/moves",
+    "@assets/res/graphics/battle/particles/pokeballs",
+    "@assets/res/graphics/battle/particles",
+    "@assets/res/graphics/battle",
+    "@assets/res/graphics/berry_tag",
+    "@assets/res/graphics/diploma",
+    "@assets/res/graphics/egg_hatch",
+    "@assets/res/graphics/end_credits",
+    "@assets/res/graphics/fashion_case",
+    "@assets/res/graphics/field_effects",
+    "@assets/res/graphics/field_sprites",
+    "@assets/res/graphics/frontier/backgrounds",
+    "@assets/res/graphics/frontier/particles",
+    "@assets/res/graphics/frontier/tower",
+    "@assets/res/graphics/mail",
+    "@assets/res/graphics/main_menu",
+    "@assets/res/graphics/mining/animations",
+    "@assets/res/graphics/mining/interface",
+    "@assets/res/graphics/mining/objects",
+    "@assets/res/graphics/move_tutor",
+    "@assets/res/graphics/naming_screen",
+    "@assets/res/graphics/options_menu",
+    "@assets/res/graphics/party_menu/form_changes",
+    "@assets/res/graphics/party_menu",
+    "@assets/res/graphics/poffin_case",
+    "@assets/res/graphics/poffin_case/feeding_cutscene",
+    "@assets/res/graphics/poffin_cooking",
+    "@assets/res/graphics/pokedex",
+    "@assets/res/graphics/pokemon_summary_screen",
+    "@assets/res/graphics/poketch",
+    "@assets/res/graphics/scroll_prompts",
+    "@assets/res/graphics/shop_menu",
+    "@assets/res/graphics/signature_interface",
+    "@assets/res/graphics/signposts",
+    "@assets/res/graphics/start_menu",
+    "@assets/res/graphics/title_screen",
+    "@assets/res/graphics/town_map",
+    "@assets/res/graphics/trainer_case",
+    "@assets/res/graphics/trap_effects",
+    "@assets/res/graphics/underground_map_transition",
+    "@assets/res/graphics/underground_top_screen",
+    "@assets/res/graphics/windows",
+    "@assets/res/graphics/yes_no_touch_menu",
+    "@assets/res/graphics/sprite_templates",
+    "@assets/res/sound",
+    "@assets/res/battle/scripts/common_anims",
+    "@assets/res/battle/scripts",
+    "@assets/res/field/frontier_scripts",
+    "@assets/res/field/area_data",
+    "@assets/res/field/maps",
+    "@assets/res/fonts",
+    "@assets/res/pokemon_anims",
+    "@assets/res/words",
+    "@assets/res/graphics/battle/healthbox"
+  ],
+  "defines": [
+    "_NITRO",
+    "LINK_PPWLOBBY",
+    "PM_KEEP_ASSERTS",
+    "GAME_VERSION=VERSION_PLATINUM",
+    "GAME_LANGUAGE=LANGUAGE_ENGLISH"
+  ],
+  "libraries": {
+    "libcrypto_ov97.a": {
+      "includes": [
+        "lib/crypto",
+        "lib/crypto/include"
+      ],
+      "defines": [],
+      "sources": [
+        "sign.c",
+        "bignum.c",
+        "util.c"
+      ],
+      "directory": "lib/crypto/src"
+    },
+    "libcrypto_static.a": {
+      "includes": [
+        "lib/crypto",
+        "lib/crypto/include"
+      ],
+      "defines": [],
+      "sources": [
+        "rc4_init.c"
+      ],
+      "directory": "lib/crypto/src"
+    },
+    "libdwcaccount.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/account",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "dwc_init.c",
+        "dwc_report.c",
+        "dwc_account.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/account/src"
+    },
+    "libdwcbase.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/base",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "dwc_error.c",
+        "dwc_memfunc.c",
+        "dwc_connectinet.c",
+        "dwc_nasfunc.c",
+        "dwc_nd.c",
+        "dwc_common.c",
+        "dwc_main.c",
+        "dwc_login.c",
+        "dwc_friend.c",
+        "dwc_match.c",
+        "dwc_transport.c",
+        "dwc_ghttp.c",
+        "dwc_ranking.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/base/src"
+    },
+    "libdwcenc.a": {
+      "includes": [
+        "lib/ppwlobby/libraries/enc",
+        "lib/ppwlobby/include",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "dwc_encsession.c"
+      ],
+      "directory": "lib/ppwlobby/libraries/enc/src"
+    },
+    "libdwcgschat.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/chat",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "chatCallbacks.c",
+        "chatChannel.c",
+        "chatCrypt.c",
+        "chatHandlers.c",
+        "chatMain.c",
+        "chatSocket.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/chat"
+    },
+    "libdwcgscommon.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/common",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "available.c",
+        "darray.c",
+        "hashtable.c",
+        "md5c.c",
+        "nonport.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs"
+    },
+    "libdwcgsghttp.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/ghttp",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "ghttpBuffer.c",
+        "ghttpCallbacks.c",
+        "ghttpCommon.c",
+        "ghttpConnection.c",
+        "ghttpEncryption.c",
+        "ghttpMain.c",
+        "ghttpPost.c",
+        "ghttpProcess.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/ghttp"
+    },
+    "libdwcgsgp.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/gp",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "gp.c",
+        "gpi.c",
+        "gpiBuddy.c",
+        "gpiBuffer.c",
+        "gpiCallback.c",
+        "gpiConnect.c",
+        "gpiInfo.c",
+        "gpiOperation.c",
+        "gpiPeer.c",
+        "gpiProfile.c",
+        "gpiSearch.c",
+        "gpiTransfer.c",
+        "gpiUnique.c",
+        "gpiUtility.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/gp"
+    },
+    "libdwcgsgstats.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/gstats",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "gbucket.c",
+        "gstats.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/gstats"
+    },
+    "libdwcgsgt2.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/gt2",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "gt2Auth.c",
+        "gt2Buffer.c",
+        "gt2Callback.c",
+        "gt2Connection.c",
+        "gt2Encode.c",
+        "gt2Filter.c",
+        "gt2Main.c",
+        "gt2Message.c",
+        "gt2Socket.c",
+        "gt2Utility.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/gt2"
+    },
+    "libdwcgsnatneg.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/natneg",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "natneg.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/natneg"
+    },
+    "libdwcgsqr2.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/qr2",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "qr2.c",
+        "qr2regkeys.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/qr2"
+    },
+    "libdwcgsserverbrowsing.a": {
+      "includes": [
+        "subprojects/NitroDWC-2.2.30008/libraries/gs/serverbrowsing",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "sb_crypt.c",
+        "sb_queryengine.c",
+        "sb_server.c",
+        "sb_serverbrowsing.c",
+        "sb_serverlist.c"
+      ],
+      "directory": "subprojects/NitroDWC-2.2.30008/libraries/gs/serverbrowsing"
+    },
+    "libdwcilobby.a": {
+      "includes": [
+        "lib/ppwlobby/libraries/ilobby",
+        "include",
+        "asm",
+        "lib/ppwlobby/include",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "dwci_lobby.cpp",
+        "dwci_lobbybase.cpp",
+        "dwci_lobbynewhandler.cpp",
+        "dwci_lobbycallback.cpp",
+        "dwci_lobbydata.cpp"
+      ],
+      "directory": "lib/ppwlobby/libraries/ilobby/src"
+    },
+    "libdwcppwlobby.a": {
+      "includes": [
+        "lib/ppwlobby/libraries/ppwlobby",
+        "include",
+        "asm",
+        "lib/ppwlobby/include",
+        "@assets",
+        ".",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "ppw_lobby.cpp",
+        "ppw_innerinfo.cpp",
+        "dwci_encsession.cpp",
+        "ppw_parser.cpp",
+        "ppw_profile.cpp"
+      ],
+      "directory": "lib/ppwlobby/libraries/ppwlobby/src"
+    },
+    "libgds.a": {
+      "includes": [
+        "lib/gds",
+        "include",
+        "asm",
+        "lib/gds/include",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroWiFi-2.1.30003/include",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "ov61_0222CEDC.c",
+        "ov61_0222D498.c",
+        "ov61_0222DCDC.c",
+        "ov61_0222E0B8.c",
+        "ov61_0222E478.c"
+      ],
+      "directory": "lib/gds/src"
+    },
+    "libnnsfnd.a": {
+      "includes": [
+        "subprojects/NitroSystem-071126.1/libraries/fnd",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroSystem-071126.1/libraries/fnd/include"
+      ],
+      "defines": [],
+      "sources": [
+        "list.c",
+        "heapcommon.c",
+        "expheap.c",
+        "frameheap.c",
+        "unitheap.c",
+        "archive.c",
+        "allocator.c"
+      ],
+      "directory": "subprojects/NitroSystem-071126.1/libraries/fnd/src"
+    },
+    "libnnsg2d.a": {
+      "includes": [
+        "subprojects/NitroSystem-071126.1/libraries/g2d",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroSystem-071126.1/libraries/g2d/include"
+      ],
+      "defines": [],
+      "sources": [
+        "load/g2d_NAN_load.c",
+        "load/g2d_NOB_load.c",
+        "load/g2d_NMC_load.c",
+        "load/g2d_NEN_load.c",
+        "load/g2d_NCG_load.c",
+        "load/g2d_NCL_load.c",
+        "load/g2d_NSC_load.c",
+        "load/g2d_Load.c",
+        "g2d_Softsprite.c",
+        "g2d_Animation.c",
+        "g2d_OAM.c",
+        "g2d_OAMEx.c",
+        "g2d_PaletteTable.c",
+        "g2d_Image.c",
+        "g2d_SRTControl.c",
+        "g2d_Node.c",
+        "g2d_CullingUtility.c",
+        "g2d_CellAnimation.c",
+        "g2d_MultiCellAnimation.c",
+        "g2d_Entity.c",
+        "g2d_Renderer.c",
+        "internal/g2di_Mtx32.c",
+        "internal/g2di_debug.c",
+        "g2d_CellTransferManager.c",
+        "g2d_OamSoftwareSpriteDraw.c",
+        "g2d_Screen.c",
+        "g2d_RendererCore.c",
+        "g2d_Font.c",
+        "g2d_CharCanvas.c",
+        "g2d_TextCanvas.c",
+        "load/g2d_NFT_load.c",
+        "internal/g2di_BitReader.c",
+        "internal/g2di_SplitChar.c",
+        "internal/g2di_BGManipulator.c"
+      ],
+      "directory": "subprojects/NitroSystem-071126.1/libraries/g2d/src"
+    },
+    "libnnsg3d.a": {
+      "includes": [
+        "subprojects/NitroSystem-071126.1/libraries/g3d",
+        "subprojects/NitroSystem-071126.1/include"
+      ],
+      "defines": [],
+      "sources": [
+        "kernel.c",
+        "glbstate.c",
+        "anm.c",
+        "cgtool.c",
+        "sbc.c",
+        "1mat1shp.c",
+        "gecom.c",
+        "util.c",
+        "mem.c",
+        "model.c",
+        "binres/res_print.c",
+        "binres/res_print_nsbca.c",
+        "binres/res_print_nsbma.c",
+        "binres/res_print_nsbta.c",
+        "binres/res_print_nsbtp.c",
+        "binres/res_print_nsbva.c",
+        "binres/res_struct.c",
+        "binres/res_struct_accessor.c",
+        "binres/res_struct_accessor_anm.c",
+        "anm/nsbca.c",
+        "anm/nsbma.c",
+        "anm/nsbta.c",
+        "anm/nsbtp.c",
+        "anm/nsbva.c",
+        "cgtool/basic.c",
+        "cgtool/maya.c",
+        "cgtool/si3d.c",
+        "cgtool/3dsmax.c",
+        "cgtool/xsi.c"
+      ],
+      "directory": "subprojects/NitroSystem-071126.1/libraries/g3d/src"
+    },
+    "libnnsgfd.a": {
+      "includes": [
+        "subprojects/NitroSystem-071126.1/libraries/gfd",
+        "subprojects/NitroSystem-071126.1/include",
+        "subprojects/NitroSystem-071126.1/libraries/gfd/include"
+      ],
+      "defines": [],
+      "sources": [
+        "VramManager/gfd_TexVramMan.c",
+        "VramManager/gfd_PlttVramMan.c",
+        "VramManager/gfd_FrameTexVramMan.c",
+        "VramManager/gfd_FramePlttVramMan.c",
+        "VramTransferMan/gfd_VramTransferManager.c",
+        "VramManager/gfdi_LinkedListVramMan_Common.c",
+        "VramManager/gfd_LinkedListTexVramMan.c",
+        "VramManager/gfd_LinkedListPlttVramMan.c"
+      ],
+      "directory": "subprojects/NitroSystem-071126.1/libraries/gfd/src"
+    },
+    "libnnssnd.a": {
+      "includes": [
+        "subprojects/NitroSystem-071126.1/libraries/snd",
+        "subprojects/NitroSystem-071126.1/include"
+      ],
+      "defines": [],
+      "sources": [
+        "main.c",
+        "resource_mgr.c",
+        "waveout.c",
+        "player.c",
+        "stream.c",
+        "capture.c",
+        "sndarc.c",
+        "heap.c",
+        "sndarc_loader.c",
+        "sndarc_player.c",
+        "sndarc_stream.c",
+        "output_effect.c",
+        "seqdata.c",
+        "fader.c"
+      ],
+      "directory": "subprojects/NitroSystem-071126.1/libraries/snd/src"
+    },
+    "libsoc.a": {
+      "includes": [
+        "subprojects/NitroWiFi-2.1.30003/libraries/soc",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "SP1P3_BUG_FOR_CONDITIONAL_ASM_INSTRUCTIONS"
+      ],
+      "sources": [
+        "socl_startup.c",
+        "socl_command.c",
+        "socl_create.c",
+        "socl_listen_accept.c",
+        "socl_bind.c",
+        "socl_read.c",
+        "socl_write.c",
+        "socl_shutdown.c",
+        "socl_close.c",
+        "socl_cleanup.c",
+        "socl_resolve.c",
+        "socl_poll.c",
+        "socl_const.c",
+        "socl_misc.c",
+        "socl_list.c",
+        "soc.c",
+        "socl_ssl.c"
+      ],
+      "directory": "subprojects/NitroWiFi-2.1.30003/libraries/soc/src"
+    },
+    "libspl.a": {
+      "includes": [
+        "lib/spl",
+        "include",
+        "asm",
+        "lib/spl/include",
+        "subprojects/NitroSystem-071126.1/include"
+      ],
+      "defines": [],
+      "sources": [
+        "spl_manager.c",
+        "spl_emitter.c",
+        "spl_draw.c",
+        "spl_emit.c",
+        "spl_anim.c",
+        "spl_behavior.c",
+        "spl_list.c",
+        "spl_random.c"
+      ],
+      "directory": "lib/spl/src"
+    },
+    "libvct.a": {
+      "includes": [
+        "subprojects/libvct-1.3.1",
+        "subprojects/libvct-1.3.1/include",
+        "subprojects/NitroDWC-2.2.30008/include",
+        "subprojects/NitroDWC-2.2.30008/include/gs",
+        "subprojects/NitroDWC-2.2.30008/include/base",
+        "subprojects/NitroWiFi-2.1.30003/include"
+      ],
+      "defines": [
+        "_NITRO",
+        "LINK_PPWLOBBY"
+      ],
+      "sources": [
+        "adpcm.c",
+        "audio.c",
+        "decoder.c",
+        "g711.c",
+        "queue.c",
+        "stream.c",
+        "ssp.c",
+        "udp_buffer.c",
+        "vad.c",
+        "fir.c",
+        "mixer.c",
+        "vct_main.c"
+      ],
+      "directory": "subprojects/libvct-1.3.1/src"
+    },
+    "libwcm.a": {
+      "includes": [
+        "subprojects/NitroWiFi-2.1.30003/libraries/wcm",
+        "subprojects/NitroWiFi-2.1.30003/include",
+        "subprojects/NitroWiFi-2.1.30003/libraries/wcm/include"
+      ],
+      "defines": [
+        "SP1P3_BUG_FOR_CONDITIONAL_ASM_INSTRUCTIONS"
+      ],
+      "sources": [
+        "system.c",
+        "aplist.c",
+        "cpsif.c",
+        "util.c"
+      ],
+      "directory": "subprojects/NitroWiFi-2.1.30003/libraries/wcm/src"
+    }
+  },
+  "download_play": [
+    "src/mb_parent.c",
+    "src/mb_fileinfo.c",
+    "src/mb_common.c",
+    "src/mb_gameinfo.c",
+    "src/mb_wm_base.c",
+    "src/mb_cache.c",
+    "src/mb_task.c",
+    "src/mb_block.c"
+  ],
+  "arm7": {
+    "libraries/wm/src/ARM7": [
+      "wmsp_system.c",
+      "wmsp_indicate.c",
+      "wmsp_request.c",
+      "wmsp_wl_control.c",
+      "req_Initialize.c",
+      "req_Reset.c",
+      "req_End.c",
+      "req_SetParentParam.c",
+      "req_StartParent.c",
+      "req_EndParent.c",
+      "req_StartScan.c",
+      "req_EndScan.c",
+      "req_StartConnect.c",
+      "req_Disconnect.c",
+      "req_StartMP.c",
+      "req_SetMPData.c",
+      "req_EndMP.c",
+      "req_StartDCF.c",
+      "req_SetDCFData.c",
+      "req_EndDCF.c",
+      "req_SetWEPKey.c",
+      "req_SetGameInfo.c",
+      "req_SetBeaconTxRxInd.c",
+      "req_StartTestMode.c",
+      "req_StopTestMode.c",
+      "req_SetLifeTime.c",
+      "req_MeasureChannel.c",
+      "req_InitWirelessCounter.c",
+      "req_GetWirelessCounter.c",
+      "wmsp_valarm.c",
+      "valarm_SetMPData.c",
+      "wmsp_port.c",
+      "req_SetEntry.c",
+      "req_AutoDeAuth.c",
+      "req_Enable.c",
+      "req_Disable.c",
+      "req_PowerOn.c",
+      "req_PowerOff.c",
+      "req_SetMPParameter.c",
+      "req_SetBeaconPeriod.c",
+      "req_AutoDisconnect.c",
+      "req_SetPowerSaveMode.c",
+      "req_StartTestRxMode.c",
+      "req_StopTestRxMode.c"
+    ],
+    "libraries/wl_arm7/src": [
+      "WlSys.c",
+      "TaskMan.c",
+      "BufMan.c",
+      "WlNic.c",
+      "Diag.c",
+      "WlIntr.c",
+      "WlIntrTask.c",
+      "CAM.c",
+      "WaitLoop.c",
+      "WlCmdIf.c",
+      "MLME.c",
+      "ParamCmd.c",
+      "DevCmd.c",
+      "MA.c",
+      "TxCtrl.c",
+      "RxCtrl.c",
+      "ApList.c",
+      "Flash.c"
+    ]
+  },
+  "overlays": {
+    "dummy1": {"base": "0x021d0d80", "size": 32, "bss": 0, "initializers": 0},
+    "dummy2": {"base": "0x021d0d80", "size": 32, "bss": 32, "initializers": 1},
+    "dummy3": {"base": "0x021d0dc0", "size": 32, "bss": 0, "initializers": 0},
+    "dummy4": {"base": "0x01ff8660", "size": 32, "bss": 0, "initializers": 0},
+    "nintendo_wfc": {"base": "0x021d0d80", "size": 300672, "bss": 21504, "initializers": 0},
+    "overlay5": {"base": "0x021d0d80", "size": 201632, "bss": 245792, "initializers": 0},
+    "overlay6": {"base": "0x0223e140", "size": 47104, "bss": 32, "initializers": 0},
+    "overlay7": {"base": "0x02249960", "size": 23616, "bss": 32, "initializers": 0},
+    "gym_features": {"base": "0x02249960", "size": 20000, "bss": 0, "initializers": 0},
+    "overlay9": {"base": "0x02249960", "size": 41856, "bss": 0, "initializers": 0},
+    "overlay10": {"base": "0x0221f800", "size": 15008, "bss": 0, "initializers": 0},
+    "overlay11": {"base": "0x0221f800", "size": 1056, "bss": 0, "initializers": 0},
+    "battle_anim": {"base": "0x0221fc20", "size": 111904, "bss": 0, "initializers": 0},
+    "battle_sub_menus": {"base": "0x0221fc20", "size": 41472, "bss": 0, "initializers": 0},
+    "trainer_ai": {"base": "0x0221fc20", "size": 62560, "bss": 0, "initializers": 0},
+    "dummy5": {"base": "0x021d0d80", "size": 32, "bss": 0, "initializers": 0},
+    "battle": {"base": "0x0223b140", "size": 219776, "bss": 0, "initializers": 1},
+    "overlay17": {"base": "0x0223b140", "size": 105632, "bss": 0, "initializers": 1},
+    "wfc_settings": {"base": "0x0221f800", "size": 178784, "bss": 33248, "initializers": 0},
+    "pc_boxes": {"base": "0x021d0d80", "size": 63584, "bss": 416, "initializers": 0},
+    "easy_chat": {"base": "0x021d0d80", "size": 18112, "bss": 0, "initializers": 0},
+    "pokedex": {"base": "0x021d0d80", "size": 102912, "bss": 0, "initializers": 0},
+    "overlay22": {"base": "0x02254de0", "size": 28832, "bss": 0, "initializers": 0},
+    "underground": {"base": "0x0223e140", "size": 103936, "bss": 128, "initializers": 0},
+    "poketch_unavailable": {"base": "0x02253ce0", "size": 256, "bss": 0, "initializers": 0},
+    "poketch": {"base": "0x02253ce0", "size": 9440, "bss": 0, "initializers": 0},
+    "poketch_digital_watch": {"base": "0x022561c0", "size": 1504, "bss": 0, "initializers": 1},
+    "poketch_stopwatch": {"base": "0x022561c0", "size": 3840, "bss": 0, "initializers": 1},
+    "poketch_calculator": {"base": "0x022561c0", "size": 6400, "bss": 0, "initializers": 1},
+    "poketch_memo_pad": {"base": "0x022561c0", "size": 2656, "bss": 0, "initializers": 1},
+    "poketch_analog_watch": {"base": "0x022561c0", "size": 1376, "bss": 0, "initializers": 1},
+    "poketch_dot_artist": {"base": "0x022561c0", "size": 2048, "bss": 0, "initializers": 1},
+    "poketch_party_status": {"base": "0x022561c0", "size": 2976, "bss": 0, "initializers": 1},
+    "poketch_friendship_checker": {"base": "0x022561c0", "size": 6048, "bss": 0, "initializers": 1},
+    "poketch_dowsing_machine": {"base": "0x022561c0", "size": 2304, "bss": 0, "initializers": 1},
+    "poketch_counter": {"base": "0x022561c0", "size": 1536, "bss": 0, "initializers": 1},
+    "poketch_pedometer": {"base": "0x022561c0", "size": 1536, "bss": 0, "initializers": 1},
+    "poketch_backlight_toggle": {"base": "0x022561c0", "size": 1184, "bss": 0, "initializers": 1},
+    "poketch_unused_1": {"base": "0x022561c0", "size": 800, "bss": 0, "initializers": 1},
+    "poketch_unused_2": {"base": "0x022561c0", "size": 1216, "bss": 0, "initializers": 1},
+    "poketch_daycare_checker": {"base": "0x022561c0", "size": 2464, "bss": 0, "initializers": 1},
+    "poketch_roulette": {"base": "0x022561c0", "size": 3264, "bss": 0, "initializers": 1},
+    "poketch_coin_toss": {"base": "0x022561c0", "size": 1376, "bss": 32, "initializers": 1},
+    "poketch_move_tester": {"base": "0x022561c0", "size": 2880, "bss": 0, "initializers": 1},
+    "poketch_matchup_checker": {"base": "0x022561c0", "size": 3296, "bss": 0, "initializers": 1},
+    "poketch_alarm_clock": {"base": "0x022561c0", "size": 3168, "bss": 0, "initializers": 1},
+    "poketch_kitchen_timer": {"base": "0x022561c0", "size": 4416, "bss": 0, "initializers": 1},
+    "poketch_marking_map": {"base": "0x022561c0", "size": 2304, "bss": 0, "initializers": 1},
+    "poketch_berry_searcher": {"base": "0x022561c0", "size": 2496, "bss": 0, "initializers": 1},
+    "poketch_color_changer": {"base": "0x022561c0", "size": 1184, "bss": 0, "initializers": 1},
+    "poketch_calendar": {"base": "0x022561c0", "size": 2368, "bss": 0, "initializers": 1},
+    "poketch_unused_3": {"base": "0x022561c0", "size": 800, "bss": 0, "initializers": 1},
+    "poketch_link_searcher": {"base": "0x022561c0", "size": 3232, "bss": 0, "initializers": 1},
+    "poketch_trainer_counter": {"base": "0x022561c0", "size": 2208, "bss": 0, "initializers": 1},
+    "poketch_pokemon_history": {"base": "0x022561c0", "size": 1632, "bss": 0, "initializers": 1},
+    "poketch_unused_4": {"base": "0x022561c0", "size": 800, "bss": 0, "initializers": 1},
+    "overlay56": {"base": "0x022561c0", "size": 4416, "bss": 0, "initializers": 0},
+    "game_start": {"base": "0x021d0d80", "size": 1024, "bss": 0, "initializers": 0},
+    "overlay58": {"base": "0x021d0d80", "size": 9408, "bss": 0, "initializers": 0},
+    "overlay59": {"base": "0x021d0d80", "size": 10112, "bss": 0, "initializers": 0},
+    "http": {"base": "0x0221f800", "size": 42528, "bss": 4160, "initializers": 0},
+    "overlay61": {"base": "0x0222ae60", "size": 14592, "bss": 2912, "initializers": 0},
+    "overlay62": {"base": "0x0222f2c0", "size": 108256, "bss": 0, "initializers": 0},
+    "overlay63": {"base": "0x0222ae60", "size": 11904, "bss": 0, "initializers": 0},
+    "overlay64": {"base": "0x0222dce0", "size": 18496, "bss": 0, "initializers": 0},
+    "overlay65": {"base": "0x0222dce0", "size": 49536, "bss": 32, "initializers": 0},
+    "overlay66": {"base": "0x0222dce0", "size": 186848, "bss": 4160, "initializers": 0},
+    "overlay67": {"base": "0x0225c700", "size": 3488, "bss": 0, "initializers": 0},
+    "overlay68": {"base": "0x0225c700", "size": 6080, "bss": 0, "initializers": 0},
+    "overlay69": {"base": "0x0225c700", "size": 11584, "bss": 0, "initializers": 0},
+    "overlay70": {"base": "0x0225c700", "size": 73920, "bss": 0, "initializers": 0},
+    "trainer_case": {"base": "0x0223b140", "size": 9824, "bss": 0, "initializers": 0},
+    "signature": {"base": "0x0223d7a0", "size": 5568, "bss": 0, "initializers": 0},
+    "rowan_intro": {"base": "0x021d0d80", "size": 11648, "bss": 0, "initializers": 0},
+    "options_menu": {"base": "0x021d0d80", "size": 4000, "bss": 0, "initializers": 0},
+    "mail_viewer": {"base": "0x021d0d80", "size": 4288, "bss": 0, "initializers": 0},
+    "capsule_menu": {"base": "0x0223b140", "size": 15936, "bss": 0, "initializers": 1},
+    "game_opening": {"base": "0x021d0d80", "size": 27776, "bss": 0, "initializers": 0},
+    "choose_starter": {"base": "0x021d0d80", "size": 7296, "bss": 0, "initializers": 0},
+    "poffin_case": {"base": "0x021d0d80", "size": 12320, "bss": 0, "initializers": 0},
+    "town_map": {"base": "0x021d0d80", "size": 9888, "bss": 0, "initializers": 0},
+    "journal_display": {"base": "0x021d0d80", "size": 10176, "bss": 0, "initializers": 0},
+    "poffin_berry_selection": {"base": "0x0223b140", "size": 1120, "bss": 0, "initializers": 0},
+    "overlay83": {"base": "0x0223b5a0", "size": 20576, "bss": 0, "initializers": 0},
+    "bag": {"base": "0x0223b5a0", "size": 24224, "bss": 0, "initializers": 0},
+    "berry_tag": {"base": "0x02241440", "size": 5664, "bss": 0, "initializers": 0},
+    "hall_of_fame": {"base": "0x0223b140", "size": 9248, "bss": 32, "initializers": 0},
+    "pc_hall_of_fame": {"base": "0x021d0d80", "size": 3648, "bss": 0, "initializers": 0},
+    "trade_room": {"base": "0x0223b140", "size": 16576, "bss": 0, "initializers": 0},
+    "dummy6": {"base": "0x021d0d80", "size": 32, "bss": 0, "initializers": 0},
+    "battle_tower_records_app": {"base": "0x021d0d80", "size": 4672, "bss": 0, "initializers": 0},
+    "move_reminder": {"base": "0x021d0d80", "size": 7744, "bss": 0, "initializers": 0},
+    "wifi_earth": {"base": "0x021d0d80", "size": 7488, "bss": 0, "initializers": 0},
+    "cutscenes": {"base": "0x021d0d80", "size": 2176, "bss": 0, "initializers": 0},
+    "gts_application": {"base": "0x0223b140", "size": 47488, "bss": 352, "initializers": 0},
+    "trade_sequence": {"base": "0x02246c20", "size": 22208, "bss": 160, "initializers": 0},
+    "wifi_battle_tower": {"base": "0x0223b140", "size": 11424, "bss": 288, "initializers": 0},
+    "main_menu": {"base": "0x0222ae60", "size": 82720, "bss": 6528, "initializers": 0},
+    "overlay98": {"base": "0x02246c20", "size": 12800, "bss": 32, "initializers": 0},
+    "end_credits": {"base": "0x021d0d80", "size": 18272, "bss": 0, "initializers": 0},
+    "spear_pillar_cutscene": {"base": "0x021d0d80", "size": 18368, "bss": 0, "initializers": 0},
+    "overlay101": {"base": "0x021d0d80", "size": 37120, "bss": 0, "initializers": 0},
+    "diploma": {"base": "0x021d0d80", "size": 2080, "bss": 0, "initializers": 0},
+    "dummy7": {"base": "0x0222dce0", "size": 32, "bss": 0, "initializers": 0},
+    "overlay104": {"base": "0x0222dce0", "size": 81376, "bss": 32, "initializers": 0},
+    "battle_factory_app": {"base": "0x02241ae0", "size": 18912, "bss": 0, "initializers": 0},
+    "battle_hall_app": {"base": "0x02241ae0", "size": 7616, "bss": 0, "initializers": 0},
+    "battle_castle_app": {"base": "0x02241ae0", "size": 34880, "bss": 0, "initializers": 0},
+    "battle_arcade_app": {"base": "0x02241ae0", "size": 7360, "bss": 32, "initializers": 0},
+    "overlay109": {"base": "0x021d0d80", "size": 20960, "bss": 0, "initializers": 0},
+    "frontier_records_app": {"base": "0x021d0d80", "size": 5568, "bss": 0, "initializers": 0},
+    "scratch_off_cards": {"base": "0x021d0d80", "size": 11232, "bss": 0, "initializers": 0},
+    "wifi_plaza_news": {"base": "0x0225c700", "size": 4736, "bss": 0, "initializers": 0},
+    "overlay113": {"base": "0x0225c700", "size": 20096, "bss": 0, "initializers": 0},
+    "overlay114": {"base": "0x0225c700", "size": 15680, "bss": 0, "initializers": 0},
+    "overlay115": {"base": "0x02260440", "size": 25216, "bss": 64, "initializers": 0},
+    "overlay116": {"base": "0x02260440", "size": 31776, "bss": 0, "initializers": 0},
+    "overlay117": {"base": "0x02260440", "size": 27648, "bss": 0, "initializers": 0},
+    "party_menu_form_change": {"base": "0x021d0d80", "size": 1088, "bss": 0, "initializers": 0},
+    "egg_hatch_cutscene": {"base": "0x021d0d80", "size": 6464, "bss": 0, "initializers": 0},
+    "library_tv": {"base": "0x021d0d80", "size": 1216, "bss": 0, "initializers": 0},
+    "dw_warp": {"base": "0x021d0d80", "size": 1600, "bss": 0, "initializers": 0}
+  }
+}

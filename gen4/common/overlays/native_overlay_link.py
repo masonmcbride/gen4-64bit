@@ -349,19 +349,22 @@ def main():
 
 
 def pe_symbols(nm, rows, include_weak=False):
-    owners = {str(Path(path)): owner for owner, path in rows}
+    owners = {Path(path).as_posix(): owner for owner, path in rows}
     definitions = defaultdict(dict)
     undefined = defaultdict(set)
     if not owners:
         return definitions, undefined
-    output = subprocess.check_output([nm, '-g', '-P', '-A', *owners], text=True)
-    for line in output.splitlines():
+    # Archive inventories can exceed the Windows CreateProcess command limit.
+    paths = list(owners)
+    batches = (subprocess.check_output([nm, '-g', '-P', '-A', *paths[i:i + 32]], text=True)
+               for i in range(0, len(paths), 32))
+    for line in (line for output in batches for line in output.splitlines()):
         origin, sep, record = line.partition(': ')
         fields = record.split()
         if not sep or len(fields) < 2:
             continue
         path = origin.split('[', 1)[0] if '.a[' in origin else origin
-        owner = owners[path]
+        owner = owners[Path(path).as_posix()]
         name, kind = fields[:2]
         # COFF emits these externally visible COMDATs for MinGW data references.
         # They belong to the importing object's relocation, never to an image API.

@@ -12,10 +12,8 @@ The root repository excludes `upstream/`.
 
 Install `uv`, CMake, Ninja, Homebrew LLVM 23.1.6, libpng, and Xcode with the
 Metal tools.
-To build Platinum’s matching DS cartridge, also install GCC 14, the
-`arm-none-eabi` tools, `wget`, Wine, and Rosetta. Set `WINE` to the Wine
-executable if it lives outside `PATH`, or set `PLATINUM_DS_BUILD` to an existing
-matching US Revision 1 DS build.
+Platinum also uses GCC 14 and pkg-config for the native resource tools.
+The same LLVM installation used by guest32 assembles the game scripts.
 
 ```sh
 ./build.sh
@@ -113,18 +111,49 @@ Only HeartGold has a live adapter today.
 
 ## Windows x86-64
 
-Build once from x86-64 WSL with Windows executable interop enabled.
-Use a filesystem that supports symbolic links. With `uv` installed, run
-`./build.sh --bootstrap` to download the pinned compiler and DS tools
-for Ubuntu 22.04 x86-64, then build both titles. Later builds use `./build.sh`.
-The host also needs Git, a C/C++ compiler, Make, Ninja, pkg-config and libpng
-development headers. The Windows games require Windows audio and a
-Vulkan-capable graphics driver.
+### Play a built game
 
-Open `games/HeartGold.exe` or `games/Platinum.exe` in Explorer, or run
-`./run_cmd heartgold` or `./run_cmd platinum` in WSL. The Windows binaries
-have also been tested under Wine on Apple Silicon. Physical Ryzen and NVIDIA
-systems, Windows ARM64, Linux gameplay and SoulSilver remain unverified.
+Double-click `Platinum.exe` or `HeartGold.exe` in the `games` folder. Keep
+the `runtime` folder beside the launchers. You can move the whole `games`
+folder to another writable location. Your saves live in `profile` alongside
+`games`, so copy `profile` too if you want to take your progress with you.
+
+Playing requires Windows x64, Windows audio and a Vulkan-capable graphics
+driver. The game folder contains the game code and data. Players need no
+developer tools or source files.
+
+### Build from Command Prompt or PowerShell
+
+Extract the source ZIP or clone this repository into a short local path
+such as `C:\gen4`. Open either shell in that folder and run
+
+```powershell
+.\build.cmd --game platinum
+.\games\Platinum.exe
+```
+
+Use `.\build.cmd` to build both titles or `.\build.cmd --game heartgold` for
+HeartGold alone. The first build needs internet access. Windows PowerShell
+downloads and verifies [MSYS2](https://www.msys2.org/), a collection of
+Windows development tools. Setup runs automatically under
+`build\toolchains\windows`. Subsequent builds reuse those tools.
+You can use the source ZIP without installing Git, Python, Visual Studio,
+`uv` or WSL.
+
+The [dependency list](gen4/build/sources.lock.json) includes Git, Python,
+Clang/LLVM, GCC, CMake, Ninja, Meson, image and compression libraries,
+OpenSSL and Vulkan shader tools. The build fetches the game and SDK sources
+under `upstream`. For a manual tool refresh, use `.\build.cmd --bootstrap`.
+Set `GEN4_MSYS2_ROOT` only to reuse your own MSYS2 installation.
+
+The native build still needs an end-to-end test on Windows x64.
+
+### Cross-compiling from Linux or WSL
+
+Use x86-64 Ubuntu 22.04 with Git, uv, GCC and G++, Ninja, pkg-config and
+libpng development headers. Run `./build.sh --bootstrap` to provision the
+pinned LLVM and shader tools. Later builds use `./build.sh`. In WSL,
+enable Windows executable interop to run the programs directly.
 
 ## Build and runtime options
 
@@ -183,7 +212,7 @@ under `build/<target>/<game>/<configuration>/`. Metal checks require GPU
 access. Network tests use local sockets. The profile tests use synthetic
 saves. Pass `--jobs N` to limit macOS test parallelism.
 
-Windows `./build.sh --tests` runs the original source, guest32, SDK, host,
+On Windows, `.\build.cmd --tests` runs the original source, guest32, SDK, host,
 and game checks, including Vulkan rendering. Each suite writes a JUnit XML
 file under `logs/`. To run cross-built programs under Wine, set
 `GEN4_WINDOWS_WINE` to the Wine executable and `WINEPREFIX` to a prefix
@@ -202,16 +231,9 @@ a selected API. The field `missing_required_exports` checks this list, while
 `missing_exports` includes private object definitions. A missing direct
 object match can indicate code compiled through a different representation.
 
-For a deeper Platinum check, compare native string routines with the original
-ARM9 code after a release build. This optional test needs Unicorn and
-`arm-none-eabi-readelf`.
-
-```sh
-UV_CACHE_DIR="$PWD/build/uv" uv run --managed-python --python 3.12.12 --with unicorn \
-  --script gen4/tests/run.py --ds upstream/pokeplatinum build/reference-ds/platinum-build \
-  --native build/macos-arm64/platinum/release/obj/test_platinum_charcode \
-  --output build/checked-ds.json
-```
+The optional `--ds` comparison in the test runner accepts a separately
+supplied reference build for research. The desktop build and normal test
+suites have no dependency on it.
 
 ### Test fixtures
 
@@ -247,6 +269,19 @@ inputs and generators in `assets/`, image assembly and linking in `overlays/`,
 and connection code in `wireless/`. HeartGold's compiler directory holds its
 image membership, layout proofs, source adaptations and provider selection.
 
+Platinum reads `platinum.us/main.lsf.in` for image membership. Its
+[SDK and overlay manifest](gen4/platinum/overlays/libraries.json) records
+library members, compiler definitions, guest memory ranges and initializer
+counts for the pinned revision. Update these contracts when changing the pin.
+The [resource project](gen4/platinum/assets/meson.build) builds native
+processors, headers and script bytecode independently of the upstream game
+build. Every resource is checked against `filesys.sha1` and the filename
+table is verified before packaging. The runtime file
+`generated/cartridge/platinum-source-cartridge.nds` contains 340 named
+resources and 122 overlay descriptors. The executable and overlay code
+live in the native binaries. No original ROM, DS game linker, Wine, Rosetta
+or 32-bit host libraries are required.
+
 Under [gen4/common](gen4/common), `compiler/` owns the Clang frontend,
 incremental compilation, SDK source adaptation, ARM7 wireless compilation,
 assembly reader and Guest32 linker. `overlays/` owns native image linking,
@@ -270,7 +305,7 @@ the same directory. Keep `bin/` and `obj/` together when moving a build.
 On Windows, CMake builds the host libraries first, then builds the SDK
 against them. Each stage exports its targets to the next stage in that
 game's build directory. The game links the same libraries used by the
-host and SDK tests. Run `./build.sh` to update the stages in dependency order.
+host and SDK tests. Run `.\build.cmd` to update the stages in dependency order.
 
 Platinum still needs the pinned original `upstream/pokeheartgold` checkout.
 It supplies matching SDK and Wi-Fi sources, assembly data and the fixed-point

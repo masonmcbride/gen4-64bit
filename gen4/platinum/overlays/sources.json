@@ -96,6 +96,17 @@
       ]
     ]
   },
+  "include/inlines.h": {
+    "sha256": "3de56780319491b5e792015dc503cbc08f8276967e6c399aeaafe2c00a79cda2",
+    "output_sha256": "31555308906aca6a305abcda65589100def0c17a486268d9c97606f1a3f91e1d",
+    "edits": [
+      [
+        155,
+        1,
+        "static inline u16 LCRNG_RandMod(const u16 param)\n"
+      ]
+    ]
+  },
   "include/item_use_functions.h": {
     "sha256": "b32668c9a11786d0b63e246d7a65dd145fcf5d0304119a877cc6e3555c47d1f9",
     "output_sha256": "949d3ccba8fc209772f1a035f8ab05610f053b85d36e6ee8ae58cce1e6c73aad",
@@ -491,7 +502,7 @@
   },
   "sdk/NitroDWC-2.2.30008/include/gs/nonport.h": {
     "sha256": "82efc4831493afd63899a4d5f334178280a4cc07e8490ffa2431f46f600fe186",
-    "output_sha256": "8f994c18d493cea92d4a98da07c1065fa4d5484ff1e6dc1a06412c64d4524bea",
+    "output_sha256": "105d74fadfed0384d0469f100759eff962fe04d9578e9f9f286c30b622651db1",
     "edits": [
       [
         2,
@@ -511,7 +522,7 @@
       [
         562,
         0,
-        "    #if defined(_WIN32)\n        #define socket GSI_Nitro_socket\n        #define closesocket GSI_Nitro_closesocket\n        #define shutdown GSI_Nitro_shutdown\n        #define bind GSI_Nitro_bind\n        #define connect GSI_Nitro_connect\n        #define listen GSI_Nitro_listen\n        #define accept GSI_Nitro_accept\n        #define recv GSI_Nitro_recv\n        #define recvfrom GSI_Nitro_recvfrom\n        #define send GSI_Nitro_send\n        #define sendto GSI_Nitro_sendto\n        #define getsockopt GSI_Nitro_getsockopt\n        #define setsockopt GSI_Nitro_setsockopt\n        #define getsockname GSI_Nitro_getsockname\n        #define inet_addr GSI_Nitro_inet_addr\n    #endif\n\n"
+        "    /* Keep GameSpy wrappers distinct from the host sockets used by HG_NetAcquire. */\n    #define socket GSI_Nitro_socket\n    #define closesocket GSI_Nitro_closesocket\n    #define shutdown GSI_Nitro_shutdown\n    #define bind GSI_Nitro_bind\n    #define connect GSI_Nitro_connect\n    #define listen GSI_Nitro_listen\n    #define accept GSI_Nitro_accept\n    #define recv GSI_Nitro_recv\n    #define recvfrom GSI_Nitro_recvfrom\n    #define send GSI_Nitro_send\n    #define sendto GSI_Nitro_sendto\n    #define getsockopt GSI_Nitro_getsockopt\n    #define setsockopt GSI_Nitro_setsockopt\n    #define getsockname GSI_Nitro_getsockname\n    #define inet_addr GSI_Nitro_inet_addr\n\n"
       ]
     ]
   },
@@ -1507,6 +1518,27 @@
       ]
     ]
   },
+  "src/applications/pc_boxes/graphics.c": {
+    "sha256": "9eea75407e4a7011ca901a58cff40cf7e0861795241efeeae0638efcc56f8111",
+    "output_sha256": "82029485efacd56a6b60387d071d475bdb72800b20abebdcb00b2a46957fdb5d",
+    "edits": [
+      [
+        34,
+        0,
+        "#include \"unk_0202419C.h\"\n"
+      ],
+      [
+        247,
+        1,
+        "    G3_RequestSwapBuffers(GX_SORTMODE_AUTO, GX_BUFFERMODE_Z);\n"
+      ],
+      [
+        1616,
+        1,
+        "    /* The draw task can run this frame. Let the main loop submit the last request once. */\n    G3_RequestSwapBuffers(GX_SORTMODE_AUTO, GX_BUFFERMODE_W);\n"
+      ]
+    ]
+  },
   "src/applications/pc_boxes/icon_helper.c": {
     "sha256": "8229ffae5b447990013df0bec562d5a1f089b71e2f8c0253b9547bbe64b91e8c",
     "edits": [],
@@ -1684,8 +1716,24 @@
   },
   "src/comm_manager.c": {
     "sha256": "f7ee9862b3e2e482a8c90fb0423c3c3a2a050084c8a2f63478957ef91c432d1e",
-    "output_sha256": "23ff6f5e1e14e36db1eeb5a964f1bd6cbf02ccfb5deef73b2ee451e6bc42e0ce",
-    "edits": []
+    "output_sha256": "6f8427db81e9fa04c56900b42b9be4fda4d6685509e2ef56df9104c764aa8e39",
+    "edits": [
+      [
+        1,
+        0,
+        "#include \"native_network.h\"\n"
+      ],
+      [
+        1995,
+        1,
+        "    if (!HG_NativeWirelessCanScanDSBeacons() || CommSys_IsInitialized()) {\n"
+      ],
+      [
+        2024,
+        1,
+        "    return sCommMan ? sCommMan->availableConnections : 0;\n"
+      ]
+    ]
   },
   "src/communication_system.c": {
     "sha256": "d188c3eb22ac5740331267c9bd16639e1910e0458799785eb1f0069c894918d0",
@@ -2113,6 +2161,57 @@
     "output_sha256": "922b7eba33938ebe2394314aa8d9e51b5266c349b0adf16edc938613094de3b7",
     "edits": []
   },
+  "src/overlay005/ov5_021D5EB8.c": {
+    "sha256": "4bfa6173625ad87ce795456e42959b921c320f6e5a70b666edb6a855b6432dcc",
+    "output_sha256": "3af1a29ce3bedc5e819072e10ae8bdeaedfca55f9a91fe264c6cc633670a19bb",
+    "edits": [
+      [
+        69,
+        0,
+        "    /* Keep the weather controller reference outside the 32-bit particle counters. */\n    s32 *weatherFlags;\n"
+      ],
+      [
+        2434,
+        2,
+        "        v2->weatherFlags = v3->unk_B4;\n"
+      ],
+      [
+        2452,
+        1,
+        ""
+      ],
+      [
+        2489,
+        2,
+        "        param0->weatherFlags[1] = 1;\n"
+      ],
+      [
+        2499,
+        1,
+        ""
+      ],
+      [
+        2503,
+        1,
+        "        if (v0->weatherFlags[2] == 1) {\n"
+      ],
+      [
+        4501,
+        2,
+        "        v2->weatherFlags = v3->unk_B4;\n"
+      ],
+      [
+        4542,
+        1,
+        "    if (v0->weatherFlags[5] == 1) {\n"
+      ],
+      [
+        4555,
+        1,
+        "        v0->weatherFlags[1] = 1;\n"
+      ]
+    ]
+  },
   "src/overlay005/ov5_021EB1A0.c": {
     "sha256": "b2bf25eaf13f81c1a83293e21262e305a482302b20f548b1ce725dfeeb66488e",
     "output_sha256": "c444dc54a76fb5c3e5444f9b3b8c38c30a4d0c0c93d36a083ca5485e43951531",
@@ -2324,6 +2423,17 @@
     "edits": [],
     "output_sha256": "18bf6d7b2bc736e332e40229f0f3cefbffcbce4f5d0d018551cdf4083c0eeaf2"
   },
+  "src/overlay104/frscrcmd.c": {
+    "sha256": "e465c0c5209c6868acbd369b8d90cede6a2e5a8a8f722c1b9f778c9086480b26",
+    "output_sha256": "9892ab12b1a5480253c4c45a7e6064586de3408b64063791db2a3f22f3ef8d5d",
+    "edits": [
+      [
+        902,
+        1,
+        "    s32 offset = FrontierScriptContext_ReadWord(ctx);\n"
+      ]
+    ]
+  },
   "src/overlay104/ov104_0223E894.c": {
     "sha256": "90d2aa624e0f3d7e02e8f5d9ae9a79ec800317026fd0aa7707a2ba27ea5d9d93",
     "output_sha256": "51c98c175bb6117b150219b2af06842f66228342ac3e59eb02ee690e078f4c68",
@@ -2447,7 +2557,7 @@
   },
   "src/savedata.c": {
     "sha256": "2d893f963ccb9b1c3aa412d631fc66840661b8e9726524821d17e91b46e12ec7",
-    "output_sha256": "6d17be93f7807f245e6b56189e8991a50f412f6b89cb7654ab56984cca788be4",
+    "output_sha256": "78ce67cab04148fff8d13bdb294b014fe0d951159b3097eb49229f4a48202493",
     "edits": [
       [
         312,
@@ -2503,12 +2613,27 @@
         605,
         1,
         "    SaveBlockFooter_Set(saveData, saveData->body.data, blockID);\n"
+      ],
+      [
+        859,
+        1,
+        "        while (page < gSaveTableSize && pageInfo[page].blockID == i) {\n"
+      ],
+      [
+        865,
+        1,
+        "        /* Blocks are packed by byte offset and may share a sector on the host. */\n        blockInfo[i].sectorStartPos = blockOffset / SAVE_SECTOR_SIZE;\n"
+      ],
+      [
+        867,
+        4,
+        "        blockOffset += blockInfo[i].size;\n        totalSectors = (blockOffset + SAVE_SECTOR_SIZE - 1) / SAVE_SECTOR_SIZE;\n        blockInfo[i].sectorsInUse = totalSectors - blockInfo[i].sectorStartPos;\n"
       ]
     ]
   },
   "src/scrcmd.c": {
     "sha256": "cf332368a91f9105c5ffe14ddbd7ceee0a62cc5728deae6ed00e5b8677aa458f",
-    "output_sha256": "7fdaf76c0d9227799eee7032b4b93cc0b187ecb5a1aea19bcf8880cb8aeb9851",
+    "output_sha256": "2cfccc8d9db8aa26e6fe3dea13dc177ae17c88583894e85bef33663a2b3183d5",
     "edits": [
       [
         1005,
@@ -2519,6 +2644,11 @@
         1054,
         1,
         "    s32 offset = ScriptContext_ReadWord(ctx);\n    ScriptContext_Call(ctx, ctx->scriptPtr + offset);\n"
+      ],
+      [
+        2031,
+        1,
+        "    s32 movementOffset = ScriptContext_ReadWord(ctx);\n"
       ]
     ]
   },

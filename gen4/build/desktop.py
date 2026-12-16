@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import plistlib
 import shlex
+import shutil
 import struct
 from tempfile import TemporaryDirectory
 
@@ -38,6 +39,48 @@ def project_path(path):
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
+def install_windows_runtime(games, game, output, cartridge, env, run):
+    # The link manifest lists all game images, excluding tools and test DLLs.
+    images = set()
+    manifest = output / 'generated/overlay-link/archives.tsv'
+    for line in manifest.read_text().splitlines():
+        owner, name, *_ = line.split('\t')
+        expected = f'{game}.exe' if owner == 'main' else f'{game}-ov{int(owner)}.dll'
+        if name != expected or name in images:
+            raise ValueError(f'Unexpected game image in {manifest}: {name}')
+        images.add(name)
+    executable = f'{game}.exe'
+    if executable not in images or len(images) < 2:
+        raise ValueError(f'Incomplete game image list in {manifest}')
+    if not cartridge.is_file() or not cartridge.stat().st_size:
+        raise ValueError(f'Missing or empty cartridge: {cartridge}')
+
+    runtime = games / 'runtime'
+    runtime.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=runtime) as directory:
+        stage = Path(directory)
+        (stage / 'bin').mkdir()
+        (stage / 'generated/cartridge').mkdir(parents=True)
+        for name in images:
+            shutil.copyfile(output / 'bin' / name, stage / 'bin' / name)
+        shutil.copyfile(cartridge, stage / 'generated/cartridge' / f'{game}-source-cartridge.nds')
+        if os.name == 'nt':
+            # Check the package without allowing DLLs from the build tools on PATH.
+            windows = Path(env['SYSTEMROOT'])
+            clean = dict(env, PATH=os.pathsep.join(map(str, (windows / 'System32', windows))))
+            run([stage / 'bin' / executable, '--check-startup'], output / 'logs/desktop-startup.log', clean)
+        destination = runtime / game
+        if destination.exists():
+            # Publish only after every input is present. Preserve unrelated files and saves.
+            for file in sorted(stage.rglob('*')):
+                if file.is_file():
+                    target = destination / file.relative_to(stage)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(file, target)
+        else:
+            stage.rename(destination)
+
+
 def install_desktop(game, output, cartridge, env, run, toolchain=None):
     title = TITLES[game]
     games = ROOT / 'games'
@@ -59,19 +102,22 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
 
     definitions = {
         'game_title': wide(title),
-        'game_executable': wide(PureWindowsPath(project_path(output / 'bin' / (game + '.exe')))),
+        'game_executable': wide(PureWindowsPath('runtime', game, 'bin', game + '.exe')),
     }
     settings = [f'static const wchar_t {name}[] = {value};' for name, value in definitions.items()]
     (work / 'launcher_config.h').write_text('\n'.join(settings) + '\n')
 
     tools = toolchain / 'bin'
-    triple = env['GEN4_TRIPLE']
-    run([tools / (triple + '-windres'), work / 'game.rc', work / 'game-icon.o'],
+    from build import executable as tool_path
+    prefix = '' if os.name == 'nt' else env['GEN4_TRIPLE'] + '-'
+    windres = 'llvm-windres' if os.name == 'nt' else prefix + 'windres'
+    run([tool_path(tools, windres), work / 'game.rc', work / 'game-icon.o'],
         output / 'logs/desktop-icon.log', env)
     pending = work / (title + '.exe')
-    run([tools / (triple + '-clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows',
+    run([tool_path(tools, prefix + 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-municode', '-mwindows', '-static',
          '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game-icon.o',
          '-luser32', '-Wl,--no-insert-timestamp', '-o', pending], output / 'logs/desktop-launcher.log', env)
+    install_windows_runtime(games, game, output, cartridge, env, run)
     installed = games / pending.name
     os.replace(pending, installed)
     print(f'Installed {installed.relative_to(ROOT)}', flush=True)
@@ -237,17 +283,11 @@ def main():
                       startup_log=str(log.relative_to(ROOT)))
         return rc
     generated = output / 'generated/cartridge'
-    if args.game == 'platinum':
-        cartridge = generated / 'pokeplatinum.us.nds'
-        if not cartridge.is_file():
-            ds_build = Path(os.environ.get('PLATINUM_DS_BUILD', ROOT / 'build/reference-ds/platinum-build'))
-            cartridge = ds_build.resolve() / cartridge.name
-    else:
-        cartridge = generated / f'{args.game}-source-cartridge.nds'
-        if args.target == 'macos-arm64':
-            native_cartridge = output / 'obj/cartridge' / cartridge.name
-            if native_cartridge.is_file():
-                cartridge = native_cartridge
+    cartridge = generated / f'{args.game}-source-cartridge.nds'
+    if args.target == 'macos-arm64' and args.game != 'platinum':
+        native_cartridge = output / 'obj/cartridge' / cartridge.name
+        if native_cartridge.is_file():
+            cartridge = native_cartridge
     env = dict(os.environ, GEN4_EXECUTABLE=str(executable), GEN4_PROJECT_DIR=str(ROOT))
     if args.tinygrad:
         env['HEARTGOLD_GRAPHICS_BACKEND'] = 'tinygrad'

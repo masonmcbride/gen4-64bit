@@ -58,7 +58,7 @@ static void write_fixture(const char *path, const void *bytes, size_t count)
 }
 
 /* Each invocation owns its synthetic image. The macOS tests also read the
- * original Platinum cartridge through an independent descriptor below. */
+ * source Platinum cartridge through an independent descriptor below. */
 int check_cartridge(const char *dir)
 {
     char path[4096];
@@ -312,33 +312,51 @@ static int backup(const char *dir)
     return 0;
 }
 
-static int original_cartridge(const char *original)
-{
-    unsigned char header[0x160], reference[0x160];
-    int rom = open(original, O_RDONLY);
-    assert(rom >= 0);
-    assert(read(rom, reference, sizeof reference) == sizeof reference);
-    assert(HG_CartridgeInitialize(original, header));
-    assert(!memcmp(header, reference, sizeof header));
-    uint32_t fnt = (uint32_t)header[0x40] | (uint32_t)header[0x41] << 8
-        | (uint32_t)header[0x42] << 16 | (uint32_t)header[0x43] << 24;
-    assert(pread(rom, reference, sizeof reference, fnt) == sizeof reference);
-    HG_CartridgeTransfer(fnt, header, sizeof header);
-    assert(!memcmp(header, reference, sizeof header));
-    HG_CartridgeShutdown();
-    assert(close(rom) == 0);
-    puts("PASS matching Platinum cartridge header and NitroFS table");
-    return 0;
-}
-
-#ifdef HG_CARTRIDGE_PLATINUM
-#include "overlay_native.h"
-#endif
-
 extern FSArchive fsi_arc_rom;
 extern void SIM_pxiInit(void);
 extern int SIM_procPxiThread(void *);
 extern int SIM_procPxi7to9Thread(void *);
+
+static void start_rom_fs(void)
+{
+    *(vu32 *)HW_RED_RESERVED = HG_CartridgeIdentity();
+    *(vu32 *)HW_BOOT_CHECK_INFO_BUF = HG_CartridgeIdentity();
+    SIM_pxiInit();
+    assert(HG_CreateThread(SIM_procPxiThread, "PXI ARM7", NULL));
+    assert(HG_CreateThread(SIM_procPxi7to9Thread, "PXI ARM9", NULL));
+    OS_Init();
+    FS_Init(1);
+}
+
+static int source_cartridge(const char *path)
+{
+    unsigned char reference[0x160], data[0x160];
+    int rom = open(path, O_RDONLY);
+    assert(rom >= 0);
+    assert(read(rom, reference, sizeof reference) == sizeof reference);
+    assert(HG_CartridgeInitialize(path, (void *)HW_ROM_HEADER_BUF));
+    assert(!memcmp((const void *)HW_ROM_HEADER_BUF, reference, sizeof reference));
+    uint32_t fnt = (uint32_t)reference[0x40] | (uint32_t)reference[0x41] << 8
+        | (uint32_t)reference[0x42] << 16 | (uint32_t)reference[0x43] << 24;
+    assert(pread(rom, reference, sizeof reference, fnt) == sizeof reference);
+    HG_CartridgeTransfer(fnt, data, sizeof data);
+    assert(!memcmp(data, reference, sizeof data));
+#ifdef HG_CARTRIDGE_PLATINUM
+    start_rom_fs();
+    for (unsigned id = 0; id < 122; ++id) {
+        FSOverlayInfo info;
+        assert(FS_LoadOverlayInfo(&info, MI_PROCESSOR_ARM9, id));
+        assert(info.header.id == id && FS_GetOverlayFileID(&info).file_id == id);
+        assert(FS_GetOverlayAddress(&info) && FS_GetOverlayTotalSize(&info));
+        assert(!info.file_pos.length);
+    }
+    CARD_WaitRomAsync();
+#endif
+    HG_CartridgeShutdown();
+    assert(close(rom) == 0);
+    puts("PASS source cartridge header, NitroFS and native overlay descriptors");
+    return 0;
+}
 
 #ifdef HG_CARTRIDGE_PLATINUM
 static void overlay_entry(void) {}
@@ -393,13 +411,7 @@ static int rom_fs(const char *dir)
     assert(write(fd, rom, sizeof rom) == sizeof rom);
     close(fd);
     assert(HG_CartridgeInitialize(path, (void *)HW_ROM_HEADER_BUF));
-    *(vu32 *)HW_RED_RESERVED = HG_CartridgeIdentity();
-    *(vu32 *)HW_BOOT_CHECK_INFO_BUF = HG_CartridgeIdentity();
-    SIM_pxiInit();
-    assert(HG_CreateThread(SIM_procPxiThread, "PXI ARM7", NULL));
-    assert(HG_CreateThread(SIM_procPxi7to9Thread, "PXI ARM9", NULL));
-    OS_Init();
-    FS_Init(1);
+    start_rom_fs();
     unsigned char *data = malloc(512);
     assert(data && (uintptr_t)data > UINT32_MAX);
     FSFileID id = {.arc = &fsi_arc_rom, .file_id = 0};
@@ -437,7 +449,7 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "backup")) return backup(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "rom")) return rom_fs(argv[2]);
     if ((argc == 3 || argc == 4) && !strcmp(argv[1], "cartridge"))
-        return argc == 4 ? original_cartridge(argv[3]) : check_cartridge(argv[2]);
+        return argc == 4 ? source_cartridge(argv[3]) : check_cartridge(argv[2]);
     return 2;
 }
 #endif

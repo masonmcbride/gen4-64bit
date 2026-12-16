@@ -1,4 +1,5 @@
 """Fetch pinned source checkouts and preserve the editable libntr worktree."""
+import configparser
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ def clone(path, pin):
         checkout = Path(temporary) / path.name
         branch = pin.get('branch')
         refs = ['--single-branch', '--branch', branch] if branch else []
-        subprocess.run(['git', 'clone', '--quiet', '--no-checkout', '--no-tags', '--no-recurse-submodules',
+        subprocess.run(['git', 'clone', '-c', 'core.autocrlf=false', '--quiet', '--no-checkout', '--no-tags', '--no-recurse-submodules',
                         *refs, pin['url'], checkout], check=True)
         revision = pin['revision']
         available = subprocess.run(['git', '-C', checkout, 'cat-file', '-e', revision + '^{commit}'],
@@ -64,6 +65,26 @@ def setup():
                 print(f'{name} using local changes on {branch} at {head[:12]}', flush=True)
         elif head != revision or dirty:
             raise ValueError(f'{path} must match clean pin {revision}, local work preserved')
+
+
+def platinum_tools(game):
+    # Fetch pinned source libraries independently of the upstream game project.
+    pin = json.loads(LOCK_FILE.read_text())['toolchains']['meson']
+    subprojects = game / 'subprojects'
+    meson = subprojects / ('meson-' + pin['version'])
+    if not meson.exists():
+        clone(meson, pin)
+    if git(meson, 'rev-parse', 'HEAD') != pin['revision']:
+        raise ValueError(f'Unexpected Meson revision in {meson}')
+    command = [sys.executable, '-B', meson / 'meson.py']
+    for path in sorted(subprojects.glob('*.wrap')):
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(path)
+        if 'wrap-git' in config:
+            name = config['wrap-git'].get('directory', path.stem)
+            if not (subprojects / name).is_dir():
+                subprocess.run([*command, 'subprojects', 'download', path.stem], cwd=game, check=True)
+    return command
 
 
 def macos_tools(runner):
@@ -151,12 +172,6 @@ def bootstrap():
     for archive in out.glob('*.deb'):
         destination='host-deps' if archive.name.startswith('libzstd-dev_') else 'shader-tools'
         subprocess.run(['dpkg-deb','-x',str(archive),str(out/destination)],check=True)
-
-    ds_tools = ROOT / 'build/reference-ds/toolchain'
-    ds_tools.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['apt', 'download', *lock['ubuntu_ds_packages']], cwd=ds_tools, check=True)
-    for package in ds_tools.glob('*.deb'):
-        subprocess.run(['dpkg-deb', '-x', package, ds_tools], check=True)
 
 
 if __name__ == '__main__':

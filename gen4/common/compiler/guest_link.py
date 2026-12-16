@@ -22,7 +22,7 @@ import tempfile
 import time
 
 from assembly import SourceLayout, integer, pointer_free
-from compilation import (Frontend, PrefixSession, compile_frontends, compiler_workers, map_jobs,
+from compilation import (lock_file, Frontend, PrefixSession, compile_frontends, compiler_workers, map_jobs,
                          snapshot_tools, InputEpoch, compiler_arguments, compiler_output, dependency_paths,
                          digest as file_digest, file_sha256, frontend_inputs, publish_dependencies, verify_tools,
                          Pending, artifact_statistics, compiler_contract, copy_artifact,
@@ -1830,8 +1830,7 @@ def backend_workspace(root, lock_name='writer.lock'):
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     with (root/lock_name).open('a') as lock:
-        import fcntl
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock_file(lock)
         yield root
 
 

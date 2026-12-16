@@ -305,6 +305,37 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual((record["command"], record["status"]), (command, 7))
         self.assertIn("available", record["resources"])
 
+    def test_windows_package_copies_only_the_linked_game_and_resources(self):
+        from desktop import install_windows_runtime
+        games, output = self.root / "games", self.root / "build"
+        games.mkdir()
+        binary = output / "bin"
+        binary.mkdir(parents=True)
+        manifest = output / "generated/overlay-link/archives.tsv"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("main\tplatinum.exe\tunused.a\n2\tplatinum-ov2.dll\n")
+        for name in ("platinum.exe", "platinum-ov2.dll", "test.exe", "platinum-ov9.dll"):
+            (binary / name).write_text(name)
+        cartridge = output / "platinum-source-cartridge.nds"
+        cartridge.write_bytes(b"resources")
+        def install():
+            install_windows_runtime(games, "platinum", output, cartridge, os.environ, lambda *_: None)
+        install()
+        package = games / "runtime/platinum"
+        self.assertEqual({p.name for p in (package / "bin").iterdir()}, {"platinum.exe", "platinum-ov2.dll"})
+        self.assertEqual((package / "generated/cartridge" / cartridge.name).read_bytes(), b"resources")
+        (binary / "platinum.exe").write_bytes(b"update")
+        (binary / "platinum-ov2.dll").unlink()
+        with self.assertRaises(FileNotFoundError):
+            install()
+        self.assertEqual((package / "bin/platinum.exe").read_bytes(), b"platinum.exe")
+        (binary / "platinum-ov2.dll").write_bytes(b"overlay")
+        install()
+        self.assertEqual((package / "bin/platinum.exe").read_bytes(), b"update")
+        manifest.write_text("main\tplatinum.exe\n2\t../test.exe\n")
+        with self.assertRaisesRegex(ValueError, "Unexpected game image"):
+            install()
+
     def test_inventory_counts_new_files_and_embedded_source(self):
         import gzip
         self.git(self.root, "init", "-b", "main")
@@ -344,7 +375,7 @@ class DependencyTests(unittest.TestCase):
             return {p.name for p in directory.iterdir()
                     if not p.name.startswith(".") and p.name != "__pycache__"}
 
-        self.assertEqual(entries(source), {"build", "common", "heartgold", "platinum", "tests"})
+        self.assertEqual(entries(source), {"build", "common", "heartgold", "platinum", "tests", "training"})
         shared = {"compiler", "guest32", "cartridge", "overlays", "graphics",
                   "audio", "wireless", "firmware", "runtime"}
         self.assertEqual(entries(source / "common"), shared)
@@ -453,7 +484,7 @@ class ProfileTests(unittest.TestCase):
         import desktop
         output = self.project / "build/macos-arm64" / self.game / "release"
         executable = output / "bin" / self.game
-        cartridge = output / ("generated/cartridge/pokeplatinum.us.nds" if self.game == "platinum"
+        cartridge = output / ("generated/cartridge/platinum-source-cartridge.nds" if self.game == "platinum"
                               else "obj/cartridge/heartgold-source-cartridge.nds")
         executable.parent.mkdir(parents=True)
         cartridge.parent.mkdir(parents=True)
@@ -793,7 +824,7 @@ def goal_check():
         guest32_charcode guest32_overlay_registration native_backup native_cartridge_storage
         native_g2_metal_equivalence native_g3_commands_metal native_host native_mixer
         native_overlay_lifecycle native_qsort native_rom_fs overlay_disk_format platinum_arm7_wm_ack
-        platinum_character_sprite platinum_charcode platinum_game_heap platinum_matching_cartridge
+        platinum_character_sprite platinum_charcode platinum_game_heap platinum_host_socket platinum_source_cartridge
         platinum_native_soc platinum_native_startup platinum_nitrosystem_heap platinum_wfc_archive
         platinum_wfc_auth platinum_wfc_download platinum_wfc_http platinum_wfc_state
         platinum_wfc_wds platinum_wm_data_sharing port_independence profile_lifecycle real_metal_raster sdk_crc

@@ -276,8 +276,8 @@ function(gen4_platinum_checks)
     gen4_overlay_checks(guest32)
     gen4_string_checks(platinum)
 
-    gen4_check(storage platinum_matching_cartridge COMMAND test_storage cartridge
-        "${PROJECT_BINARY_DIR}" "${PLATINUM_DS_BUILD}/pokeplatinum.us.nds")
+    gen4_check(storage platinum_source_cartridge COMMAND test_storage cartridge
+        "${PROJECT_BINARY_DIR}" "${PLATINUM_ASSETS}/../cartridge/platinum-source-cartridge.nds")
 
     gen4_test_program(test_memory memory.c
         "${game_source}/src/heap.c" "${game_source}/src/character_sprite.c"
@@ -309,9 +309,13 @@ function(gen4_platinum_checks)
         gen4_check(network platinum_${check} COMMAND test_network "${check}")
     endforeach()
     set_tests_properties(platinum_native_soc PROPERTIES TIMEOUT 15)
+    # Only the final executable links the DS GameSpy wrappers alongside the host transport.
+    # If socket resolves locally, HG_NetAcquire re-enters its own session lock.
+    gen4_check(network platinum_host_socket COMMAND "${CMAKE_NM}" -ju "$<TARGET_FILE:platinum>")
+    set_tests_properties(platinum_host_socket PROPERTIES PASS_REGULAR_EXPRESSION "(^|\n)_socket(\n|$)")
     gen4_check(storage platinum_wfc_archive COMMAND test_network wfc_archive
-        "${PLATINUM_DS_BUILD}/pokeplatinum.us.nds"
-        "${PLATINUM_DS_BUILD}/res/prebuilt/dwc/utility.bin")
+        "${PLATINUM_ASSETS}/../cartridge/platinum-source-cartridge.nds"
+        "${PLATINUM_ASSETS}/res/prebuilt/dwc/utility.bin")
     set_tests_properties(platinum_wfc_archive PROPERTIES TIMEOUT 20)
 
     gen4_test_program(test_http http.c LIBRARIES platinum_libdwcauth platinum_libdwcnd nitro_sdk)

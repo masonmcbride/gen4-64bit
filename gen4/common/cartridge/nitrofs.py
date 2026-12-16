@@ -54,7 +54,7 @@ def read_arm9_overlays(rom):
         return overlays
 
 
-def filename_table(entries):
+def filename_table(entries, first_file_id=0):
     # The root descriptor stores the directory count in its parent field.
     directories = {PurePosixPath(): 0}
     files = [[]]
@@ -89,7 +89,7 @@ def filename_table(entries):
         table.extend(raw)
 
     for index, parent in enumerate(parents):
-        struct.pack_into('<IHH', table, index * 8, len(table), len(ordered), parent)
+        struct.pack_into('<IHH', table, index * 8, len(table), first_file_id + len(ordered), parent)
         for name, member in files[index]:
             write_name(name, 0)
             ordered.append(member)
@@ -109,18 +109,27 @@ def crc16(data):
     return value
 
 
-def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema):
+def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema, revision=0,
+                    native_overlays=(), input_sha256=None):
     if len(code) != 6:
         raise ValueError('The game and maker codes must occupy six bytes')
-    fnt, order, directories = filename_table(entries)
+    # Native images still need FS overlay descriptors for the game's region
+    # overlap checks. Their file IDs resolve to empty ranges, never to ARM code.
+    first_file_id = len(native_overlays)
+    fnt, order, directories = filename_table(entries, first_file_id)
     overlay_table, overlay_files = b'', []
-    if overlay_spec is not None:
+    if native_overlays:
+        if overlay_spec is not None:
+            raise ValueError('Cannot mix native overlay descriptors and ROM overlays')
+        overlay_table = b''.join(struct.pack('<8I', i, base, size, bss, base, base, i, 0)
+                                 for i, (base, size, bss) in enumerate(native_overlays))
+    elif overlay_spec is not None:
         overlay_table, overlay_files = load_arm9_overlays(overlay_spec, len(order))
     fat_offset = (512 + len(fnt) + 3) & ~3
     files = [dict(**entries[index], manifest_index=index, file_id=file_id)
-             for file_id, index in enumerate(order)]
+             for file_id, index in enumerate(order, first_file_id)]
     files.extend(dict(**item, manifest_index=None) for item in overlay_files)
-    fat_count = len(files)
+    fat_count = first_file_id + len(files)
     end_fat = fat_offset + 8 * fat_count
     overlay_offset = end_fat if overlay_table else 0
     payload = end_fat + len(overlay_table)
@@ -132,6 +141,7 @@ def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema):
         payload = (payload + size + 3) & ~3
     header = bytearray(512)
     header[12:18] = code
+    header[0x1e] = revision
     if overlay_table:
         struct.pack_into('<II',header,0x50,overlay_offset,len(overlay_table))
     struct.pack_into('<IIII',header,0x40,512,len(fnt),fat_offset,fat_count*8)
@@ -145,6 +155,7 @@ def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema):
             stream.write(header)
             stream.write(fnt)
             stream.write(bytes(fat_offset-stream.tell()))
+            stream.write(struct.pack('<II', end_fat, end_fat) * first_file_id)
             for row in records:
                 stream.write(struct.pack('<II',row['rom_start'],row['rom_end']))
             if overlay_table:
@@ -172,6 +183,8 @@ def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema):
         entries=sorted((r for r in records if r['manifest_index'] is not None),
                        key=lambda e:e['manifest_index']),
         overlay_files=[r for r in records if r['manifest_index'] is None])
+    if native_overlays:
+        report.update(native_overlay_count=first_file_id, input_sha256=input_sha256)
     manifest.write_text(json.dumps(report,indent=2)+'\n')
     return report
 

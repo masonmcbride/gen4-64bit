@@ -28,7 +28,7 @@ ASSEMBLY_SUFFIXES = {".s", ".asm"}
 
 
 def cmake_quote(value):
-    value = str(value)
+    value = value.as_posix() if isinstance(value, Path) else str(value)
     delimiter = '='
     while f']{delimiter}]' in value:
         delimiter += '='
@@ -190,10 +190,10 @@ def source_record(game, original):
     found = [p for p in candidates if p.is_file()]
     if len(found) != 1:
         return dict(object=original, kind='ambiguous' if found else 'missing',
-                    candidates=[str(p.relative_to(game)) for p in found])
+                    candidates=[p.relative_to(game).as_posix() for p in found])
     path = found[0]
     kind = {'.c':'C', '.cpp':'C++', '.s':'assembly'}[path.suffix]
-    return dict(object=original, source=str(path.relative_to(game)), kind=kind)
+    return dict(object=original, source=path.relative_to(game).as_posix(), kind=kind)
 
 
 def source_identity(record):

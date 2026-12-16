@@ -1,6 +1,6 @@
 """Compile the Nitro wireless drivers and verify the ARM7/ARM9 transport ABI.
 
-The archive SDK supplies per-member compiler commands. The split SDK supplies
+The archive SDK uses per-member preprocessor options. The split SDK supplies
 WL and WMSP C sources with ARM veneers and separate assembly data. Both forms
 use the same ARM7 frontend, layout checks and guest code generator.
 """
@@ -9,10 +9,9 @@ import json
 from pathlib import Path
 import re
 import struct
-import subprocess
 
 from assembly import SourceLayout, compile_region, native_block, storage_blocks, storage_offsets
-from compilation import compile_arm7, frontend_inputs, preprocessor_options, record_commands
+from compilation import compile_arm7, frontend_inputs, record_commands
 from guest_link import (allocate_code_addresses, argument_liveness, dispatcher,
                         relocate_section, resident_layout, write_archive)
 from source_rules import (SDK_RECIPES, apply_patch_record, clang_overlay, file_sha256, load_catalogue,
@@ -105,14 +104,10 @@ def compile_archive(sdk, build, out, compiler, commands, codegen):
 
 
     def configure(source):
-        row = commands[source]
-        original_options = [word for word in preprocessor_options(row) if word not in {
-                                '-DSDK_ARM9', '-DSDK_CW_FORCE_EXPORT_SUPPORT',
-                                '-DSP1P3_BUG_FOR_CONDITIONAL_ASM_INSTRUCTIONS'}]
         flags = ['--target=armv5te-none-eabi', '-ffreestanding', '-fno-builtin', '-fsigned-char',
                  '-std=gnu89', '-Wno-incompatible-library-redeclaration', '-g', '-O0',
                  '-Xclang', '-disable-O0-optnone', '-Xclang', '-disable-llvm-passes',
-                 *original_options, '-I' + str(headers), '-ivfsoverlay', vfs,
+                 *commands[source], '-I' + str(headers), '-ivfsoverlay', vfs,
                  '-include', 'nitro.h']
         return source, flags, [vfs, wl_command, compatibility_header]
 
@@ -124,32 +119,6 @@ def compile_archive(sdk, build, out, compiler, commands, codegen):
     run = record_commands(out / 'layout-commands.json', 'exit', directory=build)
     arm7_layouts(out, results, run, split_wl=False)
     return dependencies
-
-
-def ack(args):
-    symbols = subprocess.check_output([args.readelf, '--wide', '--symbols', args.nef], text=True)
-    global_record, = re.findall(r'^\s*\d+:\s+(\w+)\s+(\d+)\s+OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+wmspW$', symbols, re.M)
-    function_record, = re.findall(r'^\s*\d+:\s+(\w+)\s+(\d+)\s+FUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+WMSP_GetBuffer4Callback2Wm9$', symbols, re.M)
-    address, size = int(global_record[0], 16), int(global_record[1])
-    entry, function_size = int(function_record[0], 16), int(function_record[1])
-    if args.layouts and size != json.loads(args.layouts.read_text())['WMSPWork']['size']:
-        raise ValueError('Linked ARM7 wmspW differs from the compiled SDK layout')
-    image = args.image.read_bytes()
-    sections = struct.unpack('<9I', image[-36:])
-    main, main_size, _, wram, wram_size, _, ext, ext_size, ext_bss = sections
-    if (main, wram, ext) != (0x027e0000, 0x037f8000, 0x06000000) or not (
-            wram <= entry < entry + function_size <= wram + wram_size and
-            ext + ext_size <= address < address + size <= ext + ext_size + ext_bss):
-        raise ValueError('original ARM7 wireless coordinates changed')
-    wram_start = 0x1e8 + main_size
-    start = wram_start + (entry - wram)
-    # The matched code loads this address to read and set the callback flag.
-    routine = image[start:start + function_size + 8]
-    if struct.pack('<I', 0x027fff96) not in routine:
-        raise ValueError('ARM7 WM acknowledgement word changed')
-    abi = {'version': 1, 'calls': {}, 'exports': {}, 'globals': {'wmspW': {'offset': address, 'size': size}}}
-    write_if_changed(args.abi, json.dumps(abi, indent=2) + '\n')
-    write_if_changed(args.native, 'target datalayout = "e-p:64:64"\n')
 
 
 # Only an original ARM tail jump can become a declaration. The destination ABI
@@ -1064,8 +1033,8 @@ def http_source(name, text, fields):
     return text.replace('result.error', 'result.returncode')
 
 
-def generate_dwc_http(sources, destination, assembly, state, binary, *, download, recipes, description):
-    """Resolve SDK network work areas and verify constants against the linked overlay."""
+def generate_dwc_http(sources, destination, assembly, state, *, download, recipes):
+    """Resolve SDK network work areas and check constants against the supplied SDK data."""
     data = SourceLayout.read(assembly)
     raw, labels = data.raw, data.labels
     fields = http_fields(download, data, SourceLayout.read(state))
@@ -1083,7 +1052,7 @@ def generate_dwc_http(sources, destination, assembly, state, binary, *, download
         symbols.update(re.findall(r'\b(?:sStr|sFmt)_\w+\b', source))
     const_arrays = DOWNLOAD_ARRAYS if download else {}
     symbols.update(const_arrays)
-    lines = [f'/* HTTP constants checked against the {description}. */', '#include <nitro/types.h>']
+    lines = ['/* HTTP constants from the shared DWC assembly. */', '#include <nitro/types.h>']
     for name in sorted(symbols):
         section, start = labels[name]
         if name in const_arrays:
@@ -1093,8 +1062,8 @@ def generate_dwc_http(sources, destination, assembly, state, binary, *, download
             item_type, width = 'char', 1
             end = raw[section].index(b'\x00', start) + 1
         values = raw[section][start:end]
-        if not values or values not in binary:
-            raise ValueError(f'SDK HTTP data absent from {description}: {name}')
+        if not values or len(values) != end - start:
+            raise ValueError(f'Truncated SDK HTTP data in {assembly}: {name}')
         initializer = ', '.join(hex(int.from_bytes(values[i:i + width], 'little'))
                                 for i in range(0, len(values), width))
         qualifier = 'const ' if download else ''

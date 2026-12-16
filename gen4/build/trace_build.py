@@ -629,7 +629,7 @@ def configuration_command(root, build, compiler, cxx, python, tracing):
             if all(values.get(key) == value for key, value in expected.items()):
                 return ['cmake', '--build', str(build), '--target', 'build.ninja']
     else:
-        options['PLATINUM_DS_BUILD'] = os.environ['PLATINUM_DS_BUILD']
+        options['PLATINUM_ASSETS'] = os.environ['PLATINUM_ASSETS']
         if 'PLATINUM_SOURCE' in os.environ:
             options['PLATINUM_SOURCE'] = os.environ['PLATINUM_SOURCE']
     return ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',

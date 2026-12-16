@@ -1539,8 +1539,31 @@ def copy_generation(source_root, destination_root, names):
     map_jobs(copy, names, 4)
 
 
+def lock_file(handle):
+    """Serialize publishers until the open lock handle is closed."""
+    if os.name == 'nt':
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
 def exchange(left, right):
-    """Exchange complete directories atomically; fail closed without OS support."""
+    """Swap two generations under the publication lock."""
+    if os.name == 'nt':
+        # Windows cannot atomically exchange directories. Keep a recoverable
+        # sibling until the complete new directory is in its final location.
+        backup = right.with_name(right.name + '.swapping')
+        right.rename(backup)
+        try:
+            left.rename(right)
+        except BaseException:
+            backup.rename(right)
+            raise
+        backup.rename(left)
+        return
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == 'darwin':
         fn = libc.renamex_np
@@ -1734,8 +1757,14 @@ def publish(out, worker, reuse=None, committed=None, outputs=None, relocations=N
     out = Path(out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     with (out.parent / (out.name + '.publication.lock')).open('a') as lock:
-        import fcntl
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock_file(lock)
+        if os.name == 'nt':
+            backup = out.with_name(out.name + '.swapping')
+            if backup.exists():
+                if out.exists():
+                    shutil.rmtree(backup)
+                else:
+                    backup.rename(out)
         if reuse is not None and reuse(out):
             discard_previous(out)
             return

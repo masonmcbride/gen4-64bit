@@ -10,7 +10,6 @@ if(WIN32)
     find_program(llvm_readelf llvm-readelf REQUIRED)
     get_filename_component(game_llvm_tools "${llvm_readelf}" DIRECTORY)
 else()
-    # One editable DS checkout supplies both the matching and native builds.
     set(PLATINUM_SOURCE "${PROJECT_SOURCE_DIR}/../../upstream/pokeplatinum" CACHE PATH
         "Shared Platinum decompilation checkout; never copied into upstream")
 
@@ -30,45 +29,35 @@ endif()
 set_source_files_properties("${gen4_entry}" PROPERTIES COMPILE_DEFINITIONS GEN4_PLATINUM)
 set(game_plan "${game_compile_dir}/plan")
 set(platinum_rules "${PROJECT_SOURCE_DIR}/overlays/sources.json")
-set(PLATINUM_DS_BUILD "${game_source}/build" CACHE PATH
-    "Matching US Revision 1 Nintendo DS build for original generated headers")
-if(NOT EXISTS "${PLATINUM_DS_BUILD}/compile_commands.json")
-    message(FATAL_ERROR "Use the matching US Revision 1 Nintendo DS build as PLATINUM_DS_BUILD")
+set(PLATINUM_ASSETS "" CACHE PATH "Generated Platinum data and headers")
+if(NOT EXISTS "${PLATINUM_ASSETS}/trainer_ai.bin")
+    message(FATAL_ERROR "Generate Platinum resources through the project build script first")
 endif()
-
+set(platinum_libraries "${PROJECT_SOURCE_DIR}/overlays/libraries.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/overlays/engine.py"
     "${PROJECT_SOURCE_DIR}/assets/cartridge.py" "${gen4_nitrofs}"
-    ${gen4_source_tools}
-    "${platinum_rules}"
+    ${gen4_source_tools} "${platinum_rules}" "${platinum_libraries}"
     "${PROJECT_SOURCE_DIR}/wireless/sources.json"
     "${PROJECT_SOURCE_DIR}/wireless/wireless.py"
-    "${game_source}/platinum.us/sbins_arm7.sha1"
     "${gen4_middleware_root}/main.lsf"
-    "${PLATINUM_DS_BUILD}/main.nef.xMAP"
     "${game_source}/platinum.us/main.lsf.in"
-    "${game_source}/platinum.us/sbins_shared.sha1"
-    "${game_source}/platinum.us/sbins_rev1.sha1"
-    "${PLATINUM_DS_BUILD}/compile_commands.json"
-    "${PLATINUM_DS_BUILD}/main.nef"
-    "${PLATINUM_DS_BUILD}/trainer_ai_script.o"
-    "${PLATINUM_DS_BUILD}/trainer_ai.sbin"
-    "${PLATINUM_DS_BUILD}/pokeplatinum.us.nds")
-file(GLOB matching_overlay_binaries CONFIGURE_DEPENDS "${PLATINUM_DS_BUILD}/*.sbin")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${matching_overlay_binaries})
+    "${PLATINUM_ASSETS}/trainer_ai.bin")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/overlays/engine.py"
     --game "${game_source}" --libntr "${ntr_source}" --middleware "${gen4_middleware_root}"
-    --ds-build "${PLATINUM_DS_BUILD}" --output "${game_plan}"
-    --readelf "${game_llvm_tools}/llvm-readelf"
+    --assets "${PLATINUM_ASSETS}" --output "${game_plan}"
     COMMAND_ERROR_IS_FATAL ANY)
 
 add_custom_target(platinum_arm9)
 
-# Build an archive for each group selected from the original link map.
+# Build an archive for each group selected from the source link specification.
 function(platinum_archive target)
     add_library(${target} STATIC EXCLUDE_FROM_ALL ${ARGN})
     target_include_directories(${target} PRIVATE "${ntr_source}/include" "${sdk_headers}")
+    # Platinum and NitroSystem define C inline helpers without external
+    # definitions. Clang must run its inliner even in the debug configuration.
     target_compile_options(${target} PRIVATE -fsigned-char -Wno-error=incompatible-pointer-types
+        "$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:C>>:-Og>"
         -ivfsoverlay "${game_plan}/vfs.json")
     if(WIN32)
         target_compile_options(${target} PRIVATE -include "${pe_sections}")
@@ -128,7 +117,7 @@ target_sources(platinum_libnnsg2d PRIVATE
     "${gen4_common}/graphics/g2d/resource_native.c")
 target_compile_definitions(platinum_libnnsg2d PRIVATE GEN4_PLATINUM_G2D)
 target_include_directories(platinum_libnnsg2d PRIVATE "${gen4_common}/graphics/g2d"
-    "${game_compile_dir}/providers" "${game_source}/include" "${PLATINUM_DS_BUILD}")
+    "${game_compile_dir}/providers" "${game_source}/include" "${PLATINUM_ASSETS}")
 
 if(WIN32)
     target_compile_definitions(platinum_libnnsg2d PRIVATE __alloca=__builtin_alloca)

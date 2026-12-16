@@ -44,7 +44,7 @@ namespace {
 #ifdef GEN4_PLATINUM
 constexpr auto game = "platinum";
 constexpr auto prefix = "PLATINUM";
-constexpr auto cartridge_name = "pokeplatinum.us.nds";
+constexpr auto cartridge_name = "platinum-source-cartridge.nds";
 constexpr auto reset_key = "PLATINUM_RESET_PARAMETER";
 #else
 #ifndef GEN4_GAME_NAME

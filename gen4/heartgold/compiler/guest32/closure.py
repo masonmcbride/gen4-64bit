@@ -1,6 +1,5 @@
 """Compiler commands for guest providers, native proofs, archives and asset plans."""
 import argparse
-import fcntl
 import functools
 import hashlib
 import json
@@ -17,7 +16,7 @@ sys.path[:0] = [str(ROOT / 'compiler'), str(ROOT.parent / 'common/compiler'),
                 str(ROOT.parent / 'common/overlays')]
 import image as guest
 import guest_link
-from compilation import (CompileProfile, GenerationReceipt, InputEpoch, compile_native_program,
+from compilation import (lock_file, CompileProfile, GenerationReceipt, InputEpoch, compile_native_program,
                          dependency_rule, ensure_approval, launch_object, publish)
 from source_rules import (image_manifest, image_owners, clang_overlay, file_sha256, load_catalogue, path_parser,
                           source_record, source_records, write_if_changed)
@@ -119,7 +118,7 @@ def slots_main():
     lock = args.build.resolve() / 'semantic-slots/census.lock'
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open('a') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        lock_file(handle)
         game = ROOT.parents[1] / 'upstream/pokeheartgold'
         tables, obligations = guest.registered_tables(game, file_sha256)
         compile_native_program(args.build, args.lowerer, slots_PRODUCTION_TARGET, game=game,
