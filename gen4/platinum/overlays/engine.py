@@ -157,7 +157,7 @@ def original_images(game):
     return image_manifest(game / 'platinum.us/main.lsf.in', tracked)
 
 
-def prepare(game, ntr, assets, output, middleware_root=None):
+def prepare(game, ntr, assets, output, middleware_root=None, *, coff=sys.platform == "win32"):
     middleware_root = middleware_root or port.parents[1] / 'upstream/pokeheartgold'
     manifest = json.loads(Path(__file__).with_name('libraries.json').read_text())
     images = list(original_images(game).values())
@@ -199,7 +199,7 @@ def prepare(game, ntr, assets, output, middleware_root=None):
     cmake = [*cmake_overlay_index('platinum', ids),
              *wireless_members(middleware_root, manifest)]
     from providers import shared_libraries
-    shared, inventory = shared_libraries(middleware_root, output, plan, coff=sys.platform == "win32")
+    shared, inventory = shared_libraries(middleware_root, output, plan, coff=coff)
     cmake.extend(shared)
     middleware_inventory.update(inventory)
     cmake.extend(middleware)
@@ -253,9 +253,10 @@ def main():
     for name in ('game', 'libntr', 'assets', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--middleware', type=Path)
+    parser.add_argument('--system', default='Windows' if sys.platform == 'win32' else 'Darwin')
     args = parser.parse_args()
     prepare(args.game.resolve(), args.libntr.resolve(), args.assets.resolve(),
-            args.output.resolve(), args.middleware)
+            args.output.resolve(), args.middleware, coff=args.system == 'Windows')
 
 
 if __name__ == '__main__':

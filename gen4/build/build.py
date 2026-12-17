@@ -176,12 +176,13 @@ def cmake():
 
 def windows_generator():
     # Pin every stage to the same tools, even if it has an older CMake cache.
+    import windows_llvm
     tools = compiler_root() / 'bin'
     return ['-G', 'Ninja', f'-DCMAKE_MAKE_PROGRAM={os.environ["GEN4_NINJA"]}',
             f'-DCMAKE_ASM_COMPILER={tools / "clang.exe"}',
             f'-DCMAKE_AR={tools / "llvm-ar.exe"}', f'-DCMAKE_RANLIB={tools / "llvm-ranlib.exe"}',
             f'-DCMAKE_RC_COMPILER={tools / "llvm-rc.exe"}', '-DCMAKE_LINKER_TYPE=LLD',
-            f'-DPython3_EXECUTABLE={sys.executable}']
+            f'-DPython3_EXECUTABLE={sys.executable}', *windows_llvm.cmake_flags()]
 
 
 def prepare_yyjson(source, output):
@@ -578,11 +579,6 @@ def main():
         ninja, = (p.locate().resolve() for p in distribution('ninja').files if p.name == 'ninja.exe')
         os.environ['GEN4_NINJA'] = str(ninja)
         os.environ['PATH'] = os.pathsep.join((str(Path(cmake()).parent), str(ninja.parent), os.environ['PATH']))
-        if sys.argv[1:] == ['--check-tools']:
-            print('uv-managed Python', platform.python_version(), sys.executable)
-            for tool in (cmake(), ninja, compiler_root() / 'bin/clang.exe'):
-                subprocess.run([tool, '--version'], check=True)
-            return 0
     if sys.argv[1:2] == ['--macos-stage']:
         return macos_stage()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -594,6 +590,8 @@ def main():
     parser.add_argument('--metrics', action='store_true',
                         help='Show the source inventory and check the three size targets')
     parser.add_argument('--setup-only', action='store_true')
+    if os.name == 'nt':
+        parser.add_argument('--check-tools', action='store_true', help='Check the Windows tools without fetching game sources')
     parser.add_argument('--bootstrap', action='store_true',
                         help='Provision the pinned Linux host tools under build/toolchains (Linux only)')
     parser.add_argument('--clean', action='store_true')
@@ -617,7 +615,7 @@ def main():
         if args.no_tests is None:
             args.no_tests = True
     if args.target.startswith('windows-') and os.name != 'nt' and not (args.setup_only or args.help_env):
-        parser.error('Use build.cmd on native x64 Windows with LLVM 23 and local Microsoft headers and libraries.')
+        parser.error('Use build.cmd on native x64 Windows.')
     if args.bootstrap:
         bootstrap()
     if args.target.startswith('macos-') and not (args.help_env or args.setup_only):
@@ -626,6 +624,19 @@ def main():
     if args.help_env:
         print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
         return 0
+    if os.name == 'nt' and (args.check_tools or not args.setup_only):
+        import windows_llvm
+        try:
+            windows_llvm.prepare(lock, development=args.stage in ('compiler', 'guest32')
+                                 or (args.stage == 'game' and not args.no_tests))
+            if args.check_tools:
+                print('uv-managed Python', platform.python_version(), sys.executable)
+                for tool in (cmake(), ninja, compiler_root() / 'bin/clang.exe'):
+                    subprocess.run([tool, '--version'], check=True)
+                return 0
+        except (ValueError, OSError, subprocess.CalledProcessError) as error:
+            print(f'Windows tool setup failed: {error}', file=sys.stderr)
+            return 1
     try:
         build_tools = os.name == 'nt' and not args.setup_only and args.stage in ('game', 'sdk', 'host')
         setup(args.game, windows=args.target.startswith('windows-'), stage=args.stage,

@@ -165,7 +165,8 @@ target_compile_options(platinum_libmb PRIVATE "SHELL:-ivfsoverlay \"${mb_vfs}\""
 if(NOT WIN32)
     target_link_libraries(platinum_libmb PRIVATE platinum_shared_runtime nitro_sdk)
 else()
-    target_compile_definitions(platinum_libmb PRIVATE PLATINUM_WFC_PARENT_ONLY)
+    # UCRT's legacy max macro conflicts with the MB library's local max().
+    target_compile_definitions(platinum_libmb PRIVATE PLATINUM_WFC_PARENT_ONLY _CRT_DECLARE_NONSTDC_NAMES=0)
 endif()
 
 set(wfc_setup_host "${PROJECT_SOURCE_DIR}/wireless/setup")

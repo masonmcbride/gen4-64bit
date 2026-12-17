@@ -21592,7 +21592,7 @@
     },
     "include/pokemon_types_def.h": {
       "sha256": "032888003b7a68733dedb83d55decc43cc4202b6ca66b284f62256aacb02e24d",
-      "output_sha256": "391ee8eaf7f57c6953cdc3d76f2d610ed5c8beb53e353f9a5361b486d918d798",
+      "output_sha256": "fb2b6c752083b147d3560ea804a8549f700eee561cfb4bad634bfacbabae3e5d",
       "edits": [
         [
           7,
@@ -21600,9 +21600,19 @@
           "typedef u64 HG_PokemonRibbonBits __attribute__((aligned(4)));\n"
         ],
         [
+          109,
+          0,
+          "#ifdef _WIN32\n#pragma pack(push, 4)\n#endif\n"
+        ],
+        [
           115,
           1,
           "    /* 0x18 */ HG_PokemonRibbonBits ribbonsDS2;\n"
+        ],
+        [
+          117,
+          0,
+          "#ifdef _WIN32\n#pragma pack(pop)\n#endif\n"
         ],
         [
           362,

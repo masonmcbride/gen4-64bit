@@ -123,6 +123,7 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
         output / 'logs/desktop-icon.log', env)
     pending = work / (title + '.exe')
     run([tool_path(tools, 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld',
+         '-fms-runtime-lib=static', *env.get('GEN4_WINDOWS_LINK', '').split(),
          '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game.res',
          '-luser32', '-Wl,/subsystem:windows,/timestamp:0', '-o', pending], output / 'logs/desktop-launcher.log', env)
     install_windows_runtime(games, game, output, cartridge, env, run)

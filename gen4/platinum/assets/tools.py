@@ -28,6 +28,9 @@ def windows_source(path, output):
     char path[64];
     snprintf(path, sizeof(path), "gen4-%d-%u.tmp", _getpid(), serial++);
     FILE *stream = fopen(path, "w+bTD");''')
+    elif path.name == 'driver.c' and 'static OpenFile open[' in source:
+        # The UCRT declares open() in io.h.
+        source = re.sub(r'\bopen(?=\[)', 'open_files', source)
     elif path.name == 'mapproc.c':
         # Match the same three ScriptEntry productions as the upstream regexes.
         source = source.replace('#include <regex.h>', '#include <ctype.h>')
@@ -88,6 +91,7 @@ def build_tools(source, inputs, pool):
         args = [cxx if cpp else cc, *members]
         if windows:
             args += ['-fuse-ld=lld', '-fms-runtime-lib=static', '-lshlwapi']
+            args += os.environ.get('GEN4_WINDOWS_LINK', '').split()
         if png:
             libraries = ('libpng16.lib', 'zlib.lib') if windows else ('liblibpng16.a', 'libzlib.a')
             args += [inputs / 'lib' / lib for lib in libraries]

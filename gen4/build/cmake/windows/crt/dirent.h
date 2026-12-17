@@ -11,7 +11,7 @@
 struct dirent { char *d_name; };
 typedef struct {
     intptr_t handle;
-    struct _finddata64_t data;
+    struct _finddatai64_t data;
     struct dirent entry;
 } DIR;
 
@@ -26,7 +26,7 @@ static inline DIR *opendir(const char *path)
         return NULL;
     }
     snprintf(pattern, length, "%s/*", path);
-    dir->handle = _findfirst64(pattern, &dir->data);
+    dir->handle = _findfirsti64(pattern, &dir->data);
     free(pattern);
     if (dir->handle == -1) {
         free(dir);
@@ -37,7 +37,7 @@ static inline DIR *opendir(const char *path)
 
 static inline struct dirent *readdir(DIR *dir)
 {
-    if (dir->entry.d_name && _findnext64(dir->handle, &dir->data) == -1) {
+    if (dir->entry.d_name && _findnexti64(dir->handle, &dir->data) == -1) {
         if (errno == ENOENT) errno = 0;
         return NULL;
     }

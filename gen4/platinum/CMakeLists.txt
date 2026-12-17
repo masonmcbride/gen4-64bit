@@ -47,7 +47,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PLATINUM_ASSETS}/trainer_ai.bin")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/overlays/engine.py"
     --game "${game_source}" --libntr "${ntr_source}" --middleware "${gen4_middleware_root}"
-    --assets "${PLATINUM_ASSETS}" --output "${game_plan}"
+    --assets "${PLATINUM_ASSETS}" --output "${game_plan}" --system "${CMAKE_SYSTEM_NAME}"
     COMMAND_ERROR_IS_FATAL ANY)
 
 add_custom_target(platinum_arm9)

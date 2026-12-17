@@ -472,9 +472,15 @@ AVAILABILITY = 'lib/NitroDWC/src/available_check_poll.c'
 DEQUE = 'src/lobby/lobby_event_deque_assign.cpp'
 DEQUE_HEADER = 'include/lobby_event_deque.h'
 NOTHROW_NEW = 'src/lobby/lobby_event_vector_assign_range.c'
+SORT_DELETE = 'src/lobby/lobby_sort_stable_sort.c'
+DEQUE_CAPACITY = 'src/lobby/lobby_event_deque_add_back_capacity.cpp'
 POKEWALKER_ALIASES = 'src/application/pokewalker/pokewalker_ir_requests.c'
 SINIT = ('src/battle/battle_main.c', 'src/application/ball_capsule_editor.c')
+LCDC = ('src/field/field_motion_blur.c', 'src/application/legendary_cinematic.c')
+TOUCHPAD = 'src/touchpad.c'
+PROFILES = 'src/lobby/ppw_lobby_players_all_have_profiles.cpp'
 WINDOWS_SOURCES = (*WINDOWS_WIFI, *CASE_COMPARE, *LOWER, *PLACEMENT_NEW,
+           *LCDC, TOUCHPAD, PROFILES, SORT_DELETE, DEQUE_CAPACITY,
            AUTH, AVAILABILITY, DEQUE, DEQUE_HEADER, NOTHROW_NEW, POKEWALKER_ALIASES, *SINIT)
 
 
@@ -486,6 +492,13 @@ def rewrite_windows(text, pattern, updated, count=None):
 
 
 def adapt_windows(relative, text):
+    if relative in LCDC:
+        return rewrite_windows(text, r'^u32 GX_GetBankForLCDC\(void\);$', '', 1)
+    if relative == TOUCHPAD:
+        return rewrite_windows(text, r'^(?:void TP_WaitBusy|u32 TP_CheckBusy)\(u32\);$', '', 2)
+    if relative == PROFILES:
+        # ov45_02255200 stores a function pointer and a zero this-adjustment.
+        return '#pragma pointers_to_members(full_generality, multiple_inheritance)\n' + text
     if relative in WINDOWS_WIFI:
         return windows_wifi(relative, text)
     if relative == AUTH:
@@ -505,7 +518,14 @@ def adapt_windows(relative, text):
         text = rewrite_windows(text, r'\(\*NitroStaticInit_\[\]\)', '(*const NitroStaticInit_[])', 1)
         return rewrite_windows(text, r'__DATA,__ntr_sinit', '.ntrinit', 1)
     if relative == NOTHROW_NEW:
-        return rewrite_windows(text, r'\b_ZnamRKSt9nothrow_t\b', '_ZnayRKSt9nothrow_t', 2)
+        text = rewrite_windows(text, r'^extern char _ZSt7nothrow\[\];$', '', 1)
+        text = rewrite_windows(text, r'_ZnamRKSt9nothrow_t\(u32, void \*\)', 'HG_LobbyAllocate(__SIZE_TYPE__)', 1)
+        return rewrite_windows(text, r'_ZnamRKSt9nothrow_t\((.+), _ZSt7nothrow\)', r'HG_LobbyAllocate(\1)', 1)
+    if relative == SORT_DELETE:
+        return rewrite_windows(text, r'\b_ZdaPv\b', 'HG_LobbyDelete', 2)
+    if relative == DEQUE_CAPACITY:
+        return rewrite_windows(text, r'^extern ((?:char|u32) gLobby(?:Str_DequeLengthError|DequeMaxSize)\w*)',
+                               r'extern "C" \1', 3)
     if relative == AVAILABILITY:
         text = rewrite_windows(text, r'\\n\.alt_entry _ov00_\w+', '', 5)
         return rewrite_windows(text, r'(?<=[ .,_])_(?=ov00_|HG_NativeAvailableCheckState)', '')

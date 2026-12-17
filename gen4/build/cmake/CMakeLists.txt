@@ -31,6 +31,14 @@ function(gen4_windows_host)
     target_compile_definitions(ntr_windows_host PRIVATE _WIN32_WINNT=0x0602)
     gen4_network(ntr_windows_host "${GEN4_GAME}")
     target_link_libraries(ntr_windows_host PUBLIC user32 ws2_32)
+    # CMake's MSVC ABI link rule uses -nostdlib. G3 fixed-point division
+    # needs Clang's 128-bit integer helpers even with the Microsoft CRT.
+    if(NOT GEN4_COMPILER_RT)
+        execute_process(COMMAND "${CMAKE_C_COMPILER}" -print-resource-dir
+            OUTPUT_VARIABLE resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        set(GEN4_COMPILER_RT "${resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
+    endif()
+    target_link_libraries(ntr_windows_host PUBLIC "${GEN4_COMPILER_RT}")
     target_compile_options(ntr_windows_host PRIVATE -Wall -Wextra -Werror)
     add_library(ntr_windows_desktop STATIC "${gen4_common}/runtime/windows/desktop.c")
     target_compile_features(ntr_windows_desktop PUBLIC c_std_11)

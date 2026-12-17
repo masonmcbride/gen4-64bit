@@ -74,7 +74,12 @@ static void write(const fs::path &path, const std::string &data) {
 
 static J readCatalogue(const fs::path &path){
  if(path.extension()!=".gz")return J::parse(read(path));
- std::unique_ptr<gzFile_s,decltype(&gzclose)> file(gzopen(path.c_str(),"rb"),gzclose);
+#ifdef _WIN32
+ auto input=gzopen_w(path.c_str(),"rb");
+#else
+ auto input=gzopen(path.c_str(),"rb");
+#endif
+ std::unique_ptr<gzFile_s,decltype(&gzclose)> file(input,gzclose);
  if(!file)throw std::runtime_error("missing constant catalogue: "+path.string());
  std::string text;char buffer[65536];int count;
  while((count=gzread(file.get(),buffer,sizeof(buffer)))>0)text.append(buffer,count);

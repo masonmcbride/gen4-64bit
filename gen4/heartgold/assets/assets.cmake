@@ -48,9 +48,6 @@ set(hg_assembler --game "${game_source}" --clang "${CMAKE_C_COMPILER}"
 file(GLOB nitroarc_sources CONFIGURE_DEPENDS "${hg_tools}/nitroarc/src/*.c")
 add_executable(hg_nitroarc "${hg_tools}/nitroarc/lib/nitroarc.c" ${nitroarc_sources})
 target_include_directories(hg_nitroarc PRIVATE "${hg_tools}/nitroarc/lib/include")
-if(WIN32)
-    target_link_libraries(hg_nitroarc PRIVATE shlwapi)
-endif()
 set_target_properties(hg_nitroarc PROPERTIES OUTPUT_NAME nitroarc)
 add_executable(hg_nitroarc_index "${hg_asset_source}/assets/tool.c"
     "${hg_tools}/nitroarc/src/common.c" "${hg_tools}/nitroarc/lib/nitroarc.c")
@@ -58,6 +55,10 @@ target_compile_definitions(hg_nitroarc_index PRIVATE HG_ASSET_NITROARC_INDEX)
 target_include_directories(hg_nitroarc_index PRIVATE "${hg_tools}"
     "${hg_tools}/nitroarc/lib/include")
 set_target_properties(hg_nitroarc_index PROPERTIES OUTPUT_NAME nitroarc-index)
+if(WIN32)
+    target_link_libraries(hg_nitroarc PRIVATE shlwapi)
+    target_link_libraries(hg_nitroarc_index PRIVATE shlwapi)
+endif()
 add_library(hg_msgenc_core OBJECT
     "${hg_tools}/msgenc/Options.cpp" "${hg_tools}/msgenc/MessagesConverter.cpp"
     "${hg_tools}/msgenc/MessagesDecoder.cpp" "${hg_tools}/msgenc/MessagesEncoder.cpp"

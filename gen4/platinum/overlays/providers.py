@@ -1,6 +1,5 @@
 """Select the native middleware in the shared source checkout."""
 from collections import defaultdict
-import os
 import re
 from pathlib import Path
 import sys
@@ -143,7 +142,7 @@ def shared_libraries(root, output, plan, *, coff):
     def span(start, stop):
         return http[labels.index(start):labels.index(stop)]
     gamespy = (span('ghiPercentEscape', 'gNdBase64Alphabet') +
-               span('sStr_ghiResetBuffer', 'gNdCaNintendoExponent') + span('ghiProxyPort', 'gNdWork'))
+               span('sStr_ghiFreeBuffer', 'gNdCaNintendoExponent') + span('ghiProxyPort', 'gNdWork'))
     generated('dwcbase', 'http.S', emit_data(gamespy, fmt))
 
     plan['shared/abi.c'] = data.dwc_native_data_abi_source(root)
@@ -156,12 +155,11 @@ def shared_libraries(root, output, plan, *, coff):
     return cmake, inventory
 
 
-def wireless_data(root, abi_object, output):
+def wireless_data(root, abi_object, output, *, coff):
     from assembly import emit_data
     from source_rules import write_if_changed
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'heartgold/compiler'))
     import native_data_ir as data
-    coff = os.name == 'nt'
     abi = data.dwc_native_data_read_abi(abi_object, coff=coff)
     images, _ = data.dwc_native_data_make(root, abi)
     # Platinum's settings, HTTP and login modules own their service state.
@@ -172,4 +170,4 @@ def wireless_data(root, abi_object, output):
 
 
 if __name__ == '__main__':
-    wireless_data(*map(Path, sys.argv[1:]))
+    wireless_data(*map(Path, sys.argv[1:4]), coff=sys.argv[4] == 'Windows')

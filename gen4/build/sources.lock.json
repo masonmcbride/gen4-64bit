@@ -59,7 +59,123 @@
     },
     "ninja_version": "1.13.0",
     "uv_version": "0.9.5",
-    "python_version": "3.12.12"
+    "python_version": "3.12.12",
+    "windows_llvm": {
+      "version": "23.1.7",
+      "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.xz",
+      "ranges": [
+        {
+          "start": 71246128,
+          "size": 32571392,
+          "sha256": "4337ef9883c9c3299d1e94f11f3bb58474e19e7eedde7774b2f773755ebed007",
+          "tar_start": 13423616,
+          "tar_end": 126692352
+        },
+        {
+          "start": 415045508,
+          "size": 22806528,
+          "sha256": "de115b9faede7c1738517b508a4cd119a124cab424e4288e4cde27cb09279a1c",
+          "tar_start": 17568256,
+          "tar_end": 93906944
+        },
+        {
+          "start": 677432840,
+          "size": 6750208,
+          "sha256": "d86409911674e64c5f6f3cf8f0d3a7608d26e2ae039be35e1631fc9a6de6389c",
+          "tar_start": 80016896,
+          "tar_end": 108163584
+        },
+        {
+          "start": 685673184,
+          "size": 10354688,
+          "sha256": "ca9ba952613f09adca1cfd04e24dd97773442b5392aca8ed249acf18aedcb415",
+          "tar_start": 60542464,
+          "tar_end": 90403328
+        },
+        {
+          "start": 821782240,
+          "size": 2949120,
+          "sha256": "08c134d8a0e1e2b94ab61bf9a93d5b4076bc6eebde67d5a0c99b1ca1afd69426",
+          "tar_start": 14241792,
+          "tar_end": 31600640
+        }
+      ]
+    },
+    "windows_runtime": [
+      {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.19041.5/microsoft.windows.sdk.cpp.10.0.19041.5.nupkg",
+        "ranges": [
+          {
+            "name": "ucrt",
+            "start": 17301684,
+            "size": 150345,
+            "sha256": "084d78a5b1b78f9bbe83f409f1474e6761a114747c530690ed58671a99a7191f"
+          }
+        ]
+      },
+      {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp.x64/10.0.19041.5/microsoft.windows.sdk.cpp.x64.10.0.19041.5.nupkg",
+        "ranges": [
+          {
+            "name": "kernel32.lib",
+            "start": 5987697,
+            "size": 57542,
+            "sha256": "4274ff7aa7832a0bb391c5a018041bb6c487b8c1e6933177c09b37a2ef541166"
+          },
+          {
+            "name": "ucrt.lib",
+            "start": 50681284,
+            "size": 39997,
+            "sha256": "3332c5d4775b05ff811e89efdb3d3dd02ed71b4fa861957cd6c9f42efacd08a8"
+          }
+        ]
+      },
+      {
+        "url": "https://download.visualstudio.microsoft.com/download/pr/67cf767c-5e71-47c2-a54a-cd5631e28942/f01f701a7bcd9587a340898c851424f6a52bb913a70c185ff0d5bf0288c5831a/Microsoft.VC.14.44.17.14.CRT.x64.Desktop.base.vsix",
+        "ranges": [
+          {
+            "name": "libcmt.lib",
+            "start": 2481549,
+            "size": 2129986,
+            "sha256": "113bf122f9887612fffdf5962722003933e0094940dc95e0cbbf963177ef7372"
+          },
+          {
+            "name": "libcpmt.lib",
+            "start": 28327300,
+            "size": 4798004,
+            "sha256": "70898d0d4f4cfe78a45eac24dbd1827e7fe678c54153dc95b9ccdf757d3f750b"
+          },
+          {
+            "name": "libvcruntime.lib",
+            "start": 49449996,
+            "size": 531294,
+            "sha256": "aba8c6f6bc5dd067e6b28042dd74890f493670aba227efea166b7930bdad9678"
+          }
+        ]
+      },
+      {
+        "url": "https://download.visualstudio.microsoft.com/download/pr/67cf767c-5e71-47c2-a54a-cd5631e28942/9135b03c0df53c7a0aa9bef7230a1c2ff4263a0ee7baa7e419d034f484f6bb56/Microsoft.VC.14.44.17.14.CRT.x64.Store.base.vsix",
+        "ranges": [
+          {
+            "name": "oldnames.lib",
+            "start": 16182013,
+            "size": 12786,
+            "sha256": "ad02953bb278c7ac59e1020d3109d56f1939d83b4b7bf77af6a687a5ac79032c"
+          }
+        ]
+      },
+      {
+        "url": "https://download.visualstudio.microsoft.com/download/pr/c610cd8c-801b-44b8-a80a-82cc382aeb43/852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5/Microsoft.VC.14.44.17.14.CRT.Headers.base.vsix",
+        "ranges": [
+          {
+            "name": "vc.vsix",
+            "start": 0,
+            "size": 2116223,
+            "sha256": "852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5"
+          }
+        ]
+      }
+    ]
   },
   "games": {
     "heartgold": {

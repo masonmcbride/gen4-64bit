@@ -1,8 +1,15 @@
-// Native ARM64 ABI boundary for original OVY_45 C++ identities.
+// Native ABI boundary for original OVY_45 C++ identities.
 // Original guest32 binaries and member ownership remain unchanged.
 #include <stdexcept>
 
 #if defined(_WIN32)
+#include <new>
+extern "C" void *HG_LobbyAllocate(std::size_t bytes) {
+    return ::operator new[](bytes, std::nothrow);
+}
+extern "C" void HG_LobbyDelete(void *data) {
+    ::operator delete[](data);
+}
 #define HG_CXX_SYMBOL(name) name
 #else
 #define HG_CXX_SYMBOL(name) "_" name
@@ -25,7 +32,11 @@ extern "C" void HG_Bytes_D1(void *)
 extern "C" void HG_VecStorage_D1(void *)
     __asm__(HG_CXX_SYMBOL("_ZN10VecStorageD1Ev"));
 extern "C" void HG_Deque_D1(void *)
+#if defined(_WIN32)
+    __asm__("??1Deque@@QEAA@XZ");
+#else
     __asm__(HG_CXX_SYMBOL("_ZN5DequeD1Ev"));
+#endif
 
 extern "C" void HG_Bytes_D1(void *self) {
     LobbyCharVector_Destroy(self);

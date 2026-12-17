@@ -113,11 +113,9 @@ Only HeartGold has a live adapter today.
 
 ## Windows x86-64
 
-Use Git for Windows and a short checkout path. The build needs native x64
-LLVM 23 with LLD, the Windows SDK, and the Microsoft C/C++ headers and
-libraries already installed. The build checks PATH and `Program Files\LLVM`.
-Set `GEN4_LLVM_ROOT` for a custom LLVM location.
-Running the game requires a Vulkan graphics driver.
+Start in cmd.exe or PowerShell with Git for Windows on PATH and a short checkout
+path. The normal build sets up its own tools without installing Visual Studio
+or the full Windows SDK. Running the game requires a Vulkan graphics driver.
 
 ```bat
 git clone https://github.com/masonmcbride/gen4-64bit.git
@@ -132,13 +130,37 @@ for both. Double-click the launcher in `games` to play with sound.
 
 ### What downloads
 
-After the local compiler and linker pass a probe, Windows `curl.exe` retrieves
+Windows `curl.exe` retrieves
 [Astral's uv installer](https://docs.astral.sh/uv/getting-started/installation/).
 The script installs uv under `%LOCALAPPDATA%\gen4\uv`. Only uv supplies
 [managed CPython](https://docs.astral.sh/uv/concepts/python-versions/#requiring-or-disabling-managed-python-versions),
-CMake and Ninja. Run `.\build.cmd --check-tools` to verify these tools without
-fetching game sources. LLVM, the Microsoft SDK and the Microsoft libraries
-are never downloaded by the script.
+CMake and Ninja.
+
+The build reuses a native Windows x64 LLVM 23 installation on PATH or in
+the standard LLVM folders. Otherwise it downloads **75.4 MB** from the
+[official LLVM 23.1.7 release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7).
+It checks each byte range against a pinned SHA-256 before extracting the
+compiler, linker, headers and tools to `%LOCALAPPDATA%\gen4\llvm\23.1.7`.
+It leaves the system PATH unchanged. Set `GEN4_LLVM_ROOT` only to override
+automatic selection.
+
+The build checks whether Clang can compile and link against an existing
+Windows SDK and Microsoft C++ installation. If that fails, it fetches
+**9.84 MB** of SHA-256 pinned ranges from Microsoft's SDK and Visual C++
+packages. These supply the C and C++ headers, static C++ and startup libraries,
+and import libraries for Kernel32 and the Universal CRT. The project declares
+the remaining [Windows interfaces](gen4/common/runtime/windows/api) and
+generates their import libraries locally with LLD. Windows provides the DLLs.
+The cache lives under `%LOCALAPPDATA%\gen4\runtime`.
+
+LLVM and the Microsoft files together are **85.27 MB** on a machine missing
+both. Git, the checkout, uv, Python, CMake, Ninja and the source repositories
+below add to that total. A proxy must allow HTTPS byte ranges. If a range
+fails verification, setup stops without installing the incomplete download.
+
+Run `.\build.cmd --check-tools` to set up the tools and link a small Windows
+C++ program without fetching game sources. The optional `--tests` compiler
+build requires a full LLVM 23 development tree, the Windows SDK and MSVC.
 
 | Build | Automatically fetched sources |
 | --- | --- |

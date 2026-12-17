@@ -545,17 +545,27 @@
     },
     "sim-frame": {
       "sha256": "4eb24d5c05325671f1fea802b33ea3d9b9ad6777abe45c55347e832e104165ba",
-      "output_sha256": "5778e086958fad82dbf49bd2d1e49638320ecd96cc85fb6f2b0d95e5873cf287",
+      "output_sha256": "67988b287ff99800ec34ba2a57edbbd8e1c95fdec15b2af655371395e24935e9",
       "edits": [
         [
           0,
           0,
-          "#include \"graphics_memory.h\"\n"
+          "#include \"graphics_memory.h\"\n#ifdef _WIN32\n#include <chrono>\n#endif\n"
         ],
         [
           14,
           0,
           "static bool rendering_frame;\n"
+        ],
+        [
+          16,
+          0,
+          "#ifdef _WIN32\n    using namespace std::chrono;\n    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();\n#else\n"
+        ],
+        [
+          19,
+          0,
+          "#endif\n"
         ],
         [
           44,

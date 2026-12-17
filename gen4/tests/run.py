@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "gen4/build"))
 import build as project
 import dependencies
+import windows_llvm
 
 
 if not __debug__:
@@ -353,6 +354,85 @@ class DependencyTests(unittest.TestCase):
         pins = (ROOT / "gen4/build/sources.lock.json").read_text().lower()
         self.assertNotRegex(pins, r"msys|mingw|python-build-standalone")
         self.assertEqual(project.settings("windows-x86_64")["GEN4_TRIPLE"], "x86_64-pc-windows-msvc")
+
+    def test_windows_llvm_download(self):
+        import io
+        import lzma
+        import tarfile
+        pin = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())["toolchains"]["windows_llvm"]
+        self.assertTrue(pin["url"].startswith("https://github.com/llvm/llvm-project/releases/download/"))
+        self.assertLess(sum(block["size"] for block in pin["ranges"]), 76_000_000)
+        # Use a real raw LZMA2 stream, with unrelated data on either side of the tar records.
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:") as stream:
+            for name in ("bin/clang-cl.exe", "bin/ld64.lld.exe", "bin/llvm-rc.exe",
+                         "bin/llvm-objcopy.exe", "bin/llvm-readelf.exe", "bin/llvm-ranlib.exe",
+                         "lib/clang/23/include/stddef.h", "lib/clang/23/lib/windows/clang_rt.builtins-x86_64.lib"):
+                info = tarfile.TarInfo("llvm/" + name)
+                info.size = len(name)
+                stream.addfile(info, io.BytesIO(name.encode()))
+        data = lzma.compress(b"prefix" + archive.getvalue() + b"suffix", format=lzma.FORMAT_RAW,
+                             filters=[{"id": lzma.FILTER_LZMA2}])
+        block = dict(start=0, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                     tar_start=6, tar_end=6 + len(archive.getvalue()))
+        root = self.root / pin["version"]
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            windows_llvm.extract_block(data[:-1], block, root)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            windows_llvm.extract_block(bytes(len(data)), block, root)
+        self.assertFalse(root.exists())
+        windows_llvm.extract_block(data, block, root)
+        self.assertEqual((root / "bin/clang++.exe").read_bytes(), b"bin/clang-cl.exe")
+        self.assertEqual((root / "bin/lld-link.exe").read_bytes(), b"bin/ld64.lld.exe")
+        self.assertEqual((root / "bin/llvm-ar.exe").read_bytes(), b"bin/llvm-ranlib.exe")
+        self.assertEqual(windows_llvm.install(pin, self.root, "offline"), root)
+
+    def test_windows_runtime_downloads(self):
+        tools = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())["toolchains"]
+        packages = tools["windows_runtime"]
+        for package in packages:
+            self.assertTrue(package["url"].startswith(("https://download.visualstudio.microsoft.com/",
+                                                       "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp")))
+        blocks = [b for p in packages for b in p["ranges"]]
+        self.assertLess(sum(b["size"] for b in blocks), 10_000_000)
+        self.assertEqual({b["name"] for b in blocks}, {"vc.vsix", "ucrt", "libcmt.lib", "libcpmt.lib",
+                         "libvcruntime.lib", "oldnames.lib", "kernel32.lib", "ucrt.lib"})
+        imports = windows_llvm.imports()
+        self.assertIn("CreateWindowExW", imports["user32"])
+        self.assertIn("inet_pton", imports["ws2_32"])
+        self.assertNotIn("kernel32", imports)
+        for exports in imports.values():
+            self.assertEqual(len(exports), len(set(exports)))
+
+    def test_windows_runtime_extraction(self):
+        import io
+        import zipfile
+        import zlib
+
+        def archive(entries, *, local_only=False):
+            output = io.BytesIO()
+            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as package:
+                for name, data in entries.items():
+                    package.writestr(name, data)
+                end = output.tell()
+            return output.getvalue()[:end] if local_only else output.getvalue()
+
+        def extract(name, data):
+            block = dict(name=name, start=32, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                windows_llvm.unpack_runtime(bytes(len(data)), block, self.root)
+            windows_llvm.unpack_runtime(data, block, self.root)
+
+        extract("ucrt", archive({"c/Include/10/ucrt/stdio.h": b"stdio",
+                                 "c/Include/10/ucrt/sys/stat.h": b"stat"}, local_only=True))
+        extract("vc.vsix", archive({"VC/Tools/MSVC/14/include/vector": b"vector", "unrelated": b""}))
+        (self.root / "lib").mkdir()
+        extract("ucrt.lib", zlib.compress(b"import library", wbits=-15))
+        self.assertEqual((self.root / "lib/ucrt.lib").read_bytes(), b"import library")
+        self.assertEqual((self.root / "ucrt/stdio.h").read_bytes(), b"stdio")
+        self.assertEqual((self.root / "ucrt/sys/stat.h").read_bytes(), b"stat")
+        self.assertEqual((self.root / "vc/vector").read_bytes(), b"vector")
+        self.assertFalse((self.root / "unrelated").exists())
 
     def test_windows_auto_fetch_and_reuse(self):
         lock = {"repositories": {self.name: self.pin}, "toolchains": {"windows": {"glslang": self.pin}},

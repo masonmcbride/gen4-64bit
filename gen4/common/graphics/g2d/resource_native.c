@@ -147,10 +147,16 @@ typedef struct Part {struct Part *next;void *data;} Part;
 typedef struct View {struct View *next;const void *file;uint32_t kind;void *descriptor;Part *parts;} View;
 typedef struct Owner {struct Owner *next;void *base;size_t size;unsigned heap;View *views;} Owner;
 static Owner *owners[1024];
+#ifdef _WIN32
+/* The Win64 SDK lock already creates a recursive HG_Mutex on first use. */
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static void enter(void){pthread_mutex_lock(&lock);}
+#else
 static pthread_mutex_t lock;
 static pthread_once_t once=PTHREAD_ONCE_INIT;
 static void init(void){pthread_mutexattr_t a;pthread_mutexattr_init(&a);pthread_mutexattr_settype(&a,PTHREAD_MUTEX_RECURSIVE);pthread_mutex_init(&lock,&a);pthread_mutexattr_destroy(&a);}
 static void enter(void){pthread_once(&once,init);pthread_mutex_lock(&lock);}
+#endif
 static void leave(void){pthread_mutex_unlock(&lock);}
 static size_t hash(const void *p){return ((uintptr_t)p>>4)%1024;}
 static void fail(const char *message){fprintf(stderr,"Nitro resource ABI: %s\n",message);abort();}

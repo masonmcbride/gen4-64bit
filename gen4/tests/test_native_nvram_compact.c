@@ -4,11 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #ifdef _WIN32
+#include <io.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "../common/guest32/guest32.h"
+#else
+#include <unistd.h>
 #endif
 #include <nitro/pxi/common/fifo.h>
 #include <dwc/dwc_bm_internal.h>

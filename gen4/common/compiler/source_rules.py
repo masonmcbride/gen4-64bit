@@ -1221,6 +1221,7 @@ def catalogue_source(catalogue_path, kind, path):
 
 
 WINDOWS_WIFI = (
+    'src/wifi_setup/wifi_setup_ui_system.c',
     'src/wifi_setup/wifi_setup_screens.c',
     'src/wifi_setup/wifi_setup_settings.c',
     'src/wifi_setup/wifi_setup_error_screen.c',
@@ -1228,6 +1229,9 @@ WINDOWS_WIFI = (
 
 
 def windows_wifi(relative, text):
+    if relative == 'src/wifi_setup/wifi_setup_ui_system.c':
+        # The Win64 ABI treats the SDK's enum as signed. Use the SDK prototypes.
+        return text.replace('void TP_WaitBusy(u32 flag);\n', '').replace('u32 TP_CheckBusy(u32 flag);\n', '')
     # Win64 swprintf takes a size_t count, unlike the original 32-bit declaration.
     if relative not in WINDOWS_WIFI:
         raise ValueError(f'Unexpected Wi-Fi setup source: {relative}')

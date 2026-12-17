@@ -3,13 +3,17 @@
  * the graphics backend's responsibility. SPDX-License-Identifier: MIT */
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
-#include <initguid.h>
+#if __has_include(<gen4_wasapi.h>)
+#include <gen4_wasapi.h>
+#include <display.h>
+#else
 #include <windows.h>
 #include <windowsx.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <avrt.h>
 #include <xinput.h>
+#endif
 #include <ntr_host.h>
 #include "../desktop.h"
 #include "../image_file.h"
@@ -217,6 +221,12 @@ static HRESULT queue_audio(IAudioRenderClient *output, UINT32 frames)
     return result;
 }
 
+/* WASAPI uses the same interface IDs with or without SDK import libraries. */
+static const GUID gen4_CLSID_MMDeviceEnumerator = {0xbcde0395,0xe52f,0x467c,{0x8e,0x3d,0xc4,0x57,0x92,0x91,0x69,0x2e}};
+static const GUID gen4_IID_IMMDeviceEnumerator = {0xa95664d2,0x9614,0x4f35,{0xa7,0x46,0xde,0x8d,0xb6,0x36,0x17,0xe6}};
+static const GUID gen4_IID_IAudioClient = {0x1cb9ad4c,0xdbfa,0x4c32,{0xb1,0x78,0xc2,0xf5,0x68,0xa7,0x03,0xb2}};
+static const GUID gen4_IID_IAudioRenderClient = {0xf294acfc,0x3146,0x4483,{0xa7,0xbf,0xad,0xdc,0xa7,0xc2,0x60,0xe2}};
+
 #define AUDIO_CHECK(call) do { result = (call); if (FAILED(result)) goto done; } while (0)
 
 static int refill_audio(void *unused)
@@ -232,10 +242,10 @@ static int refill_audio(void *unused)
     if (!com_initialized)
         goto done;
 
-    AUDIO_CHECK(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_INPROC_SERVER,
-                                  &IID_IMMDeviceEnumerator, (void **)&enumerator));
+    AUDIO_CHECK(CoCreateInstance(&gen4_CLSID_MMDeviceEnumerator, NULL, CLSCTX_INPROC_SERVER,
+                                  &gen4_IID_IMMDeviceEnumerator, (void **)&enumerator));
     AUDIO_CHECK(IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &endpoint));
-    AUDIO_CHECK(IMMDevice_Activate(endpoint, &IID_IAudioClient, CLSCTX_INPROC_SERVER, NULL, (void **)&client));
+    AUDIO_CHECK(IMMDevice_Activate(endpoint, &gen4_IID_IAudioClient, CLSCTX_INPROC_SERVER, NULL, (void **)&client));
     WAVEFORMATEX format = {.wFormatTag = WAVE_FORMAT_PCM, .nChannels = 2,
                             .nSamplesPerSec = SAMPLE_RATE, .nAvgBytesPerSec = SAMPLE_RATE * 4,
                             .nBlockAlign = 4, .wBitsPerSample = 16};
@@ -243,7 +253,7 @@ static int refill_audio(void *unused)
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                 AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIO_BUFFER_100NS, 0, &format, NULL));
     AUDIO_CHECK(IAudioClient_SetEventHandle(client, audio_ready));
-    AUDIO_CHECK(IAudioClient_GetService(client, &IID_IAudioRenderClient, (void **)&output));
+    AUDIO_CHECK(IAudioClient_GetService(client, &gen4_IID_IAudioRenderClient, (void **)&output));
     UINT32 capacity;
     AUDIO_CHECK(IAudioClient_GetBufferSize(client, &capacity));
     DWORD task = 0;

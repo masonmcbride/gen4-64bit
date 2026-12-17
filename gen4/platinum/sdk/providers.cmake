@@ -21,7 +21,7 @@ function(platinum_wireless_data)
     target_compile_options(platinum_network_abi PRIVATE "-idirafter${gen4_middleware_root}/lib/include")
     add_custom_command(OUTPUT "${data}"
         COMMAND "${Python3_EXECUTABLE}" -B "${driver}" "${gen4_middleware_root}"
-            "$<TARGET_OBJECTS:platinum_network_abi>" "${data}"
+            "$<TARGET_OBJECTS:platinum_network_abi>" "${data}" "${CMAKE_SYSTEM_NAME}"
         DEPENDS platinum_network_abi $<TARGET_OBJECTS:platinum_network_abi> "${driver}"
             "${gen4_assembly_script}" "${gen4_nitro_wireless}" VERBATIM)
     target_sources(platinum_libsoc PRIVATE "${data}")

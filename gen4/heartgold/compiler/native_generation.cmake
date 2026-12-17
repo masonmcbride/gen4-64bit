@@ -104,10 +104,10 @@ endforeach()
 list(TRANSFORM native_headers PREPEND "${native_root}/" OUTPUT_VARIABLE header_outputs)
 add_custom_target(heartgold_native_headers DEPENDS ${header_outputs})
 
-# Keep normal include order for the serialized Pokémon ABI.
+# Redirect quoted includes that would otherwise bypass the adapted headers.
 set(hg_pokemon_vfs "${native_root}/pokemon-abi-vfs.json")
 set(roots)
-foreach(header pokemon_types_def.h mystery_gift.h)
+foreach(header pokemon_types_def.h mystery_gift.h field/field_fog.h)
     list(APPEND roots
         "{\"type\":\"file\",\"name\":\"${game_source}/include/${header}\",\"external-contents\":\"${native_root}/include/${header}\"}")
 endforeach()

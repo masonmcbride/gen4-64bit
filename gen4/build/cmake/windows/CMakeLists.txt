@@ -32,7 +32,7 @@ if(GAME_ASSETS)
     foreach(header zlib.h zconf.h)
         configure_file("${INPUTS}/zlib/${header}" "${headers}/${header}" COPYONLY)
     endforeach()
-    set(zlib adler32 compress crc32 deflate inffast inflate inftrees trees uncompr zutil)
+    set(zlib adler32 compress crc32 deflate gzclose gzlib gzread gzwrite inffast inflate inftrees trees uncompr zutil)
     set(libpng png pngerror pngget pngmem pngpread pngread pngrio pngrtran pngrutil
         pngset pngtrans pngwio pngwrite pngwtran pngwutil)
     foreach(lib zlib libpng)
