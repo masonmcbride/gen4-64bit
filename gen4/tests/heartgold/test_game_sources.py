@@ -77,6 +77,16 @@ class BuildTest(unittest.TestCase):
 
 
 class TransitionTiming(BuildTest):
+    def test_save_waiting_icon_tile_width(self):
+        # Win64 callers may set only DX for a u16. Reading all of EDX made
+        # the saving indicator copy tiles from outside background memory.
+        public = (GAME / 'include/render_window.h').read_text()
+        header = 'include/render_window_internal.h'
+        internal = adapt(header, (GAME / header).read_text(), GAME)
+        implementation = function(native('render_window_icons.c'), 'WaitingIcon_New')
+        for source in (public, internal, implementation):
+            self.assertRegex(source, r'WaitingIcon_New\(Window \*\w+, u16 \w+\)')
+
     def test_native_blend_registers_and_rocket_cleanup(self):
         for member in ('field/encounter_effect_rocket.c', 'field/encounter_effect_leaders.c',
                        'field/encounter_effect_trainer.c', 'field/encounter_effect_frontier_link.c',

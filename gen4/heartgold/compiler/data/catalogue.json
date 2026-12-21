@@ -13936,6 +13936,18 @@
       "edits": [],
       "inputs": {}
     },
+    "include/render_window_internal.h": {
+      "sha256": "5c9375d367aa743d64a660b7f7ef7a71596da3fa386f39fcb03b51c12ef31b91",
+      "output_sha256": "a3943fa8c8201d07035ffdb491c7b16a6ce21cda52bfe7dee56838541ba91b31",
+      "edits": [
+        [
+          35,
+          1,
+          "WaitingIcon *WaitingIcon_New(Window *window, u16 baseTile);\n"
+        ]
+      ],
+      "inputs": {}
+    },
     "include/safari_decoration_task.h": {
       "sha256": "d754000eff7c712973161103add1bc2c9a8cabe4f12fd4d536f4dc956a76530b",
       "output_sha256": "e7169dd9f7004a5a1c585ef00ac8086c449ddbd9f865a718cefd87ed7b43ead6",
@@ -20447,12 +20459,17 @@
     },
     "src/render_window_icons.c": {
       "sha256": "8bd441e5829ed3f4ebce219feed4043cd388fb5c141979f1a3b0a54a507bf575",
-      "output_sha256": "741896ef98a6f2dc80bc4fe8c151ce6cf856cbf64665b6d65fd7f8fbbaf501b5",
+      "output_sha256": "bc796c2b8b2b897901db91fa76ba42cf90d3b0f50cdb4edec1cb9cad722cca69",
       "edits": [
         [
           152,
           3,
           "    GfGfxLoader_LoadCharData(NARC_a_0_3_6, 0, bgConfig, (GFBgLayer)bgId, baseTile, 0, FALSE, heapId);\n    plttFile = GfGfxLoader_GetPlttData(NARC_a_0_3_6, 1, &pltt, heapId);\n"
+        ],
+        [
+          234,
+          1,
+          "WaitingIcon *WaitingIcon_New(Window *window, u16 baseTile) {\n"
         ]
       ],
       "inputs": {}
