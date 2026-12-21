@@ -1,9 +1,10 @@
 """Run the source data recipes in batches. No shell or intermediate DS game build."""
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 import re
 import runpy
 import shlex
@@ -139,7 +140,9 @@ def python_jobs(rows):
             # Collect their gfx calls up to the final archive operation.
             conversions = []
             def convert(command):
-                command = [str(item) for item in command]
+                # nitroarc finds the archive basename by its last '/'. Windows
+                # backslashes make it write the index over the archive itself.
+                command = [item.as_posix() if isinstance(item, PurePath) else str(item) for item in command]
                 if command[0] == 'touch':
                     Path(command[1]).touch()
                 elif Path(command[0]).stem == 'nitrogfx':
@@ -151,6 +154,10 @@ def python_jobs(rows):
                     subprocess.run(command, check=True)
             text = script.read_text().replace('subprocess.run(', 'convert(')
             exec(compile(text, str(script), 'exec'), {'__name__': '__main__', '__file__': str(script), 'convert': convert})
+        elif script.name == 'lighting.py':
+            # The recipe emits literal CRLF records. Disable Windows text
+            # translation for this script so they don't become CR-CR-LF.
+            runpy.run_path(str(script), init_globals={'open': partial(open, newline='')}, run_name='__main__')
         else:
             try:
                 context = runpy.run_path(str(script), run_name='__main__')

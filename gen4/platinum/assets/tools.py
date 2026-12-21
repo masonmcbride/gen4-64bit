@@ -31,6 +31,18 @@ def windows_source(path, output):
     elif path.name == 'driver.c' and 'static OpenFile open[' in source:
         # The UCRT declares open() in io.h.
         source = re.sub(r'\bopen(?=\[)', 'open_files', source)
+    elif path.parts[-2:] == ('nitrogfx', 'gfx.c'):
+        # The int VLA for league_banner.png alone exceeds a 1 MiB Windows
+        # stack. Each entry only records whether a tile has been seen.
+        mask = (r'int tileMask\[outputHeight \* outputWidth\];[^\n]*\n'
+                r'    memset\(tileMask, 0, outputHeight \* outputWidth \* sizeof\(int\)\);')
+        allocation = r'''unsigned char *tileMask = calloc((size_t)outputHeight * outputWidth, sizeof(*tileMask));
+    if (!tileMask)
+        FATAL_ERROR("Failed to allocate tile mask.\n");'''
+        source, count = re.subn(mask, lambda _: allocation, source)
+        if count != 1 or source.count('free(cellInfo);') != 1:
+            raise ValueError(f'Unexpected nitrogfx tile mask layout in {path}')
+        source = source.replace('free(cellInfo);', 'free(tileMask);\n    free(cellInfo);')
     elif path.name == 'mapproc.c':
         # Match the same three ScriptEntry productions as the upstream regexes.
         source = source.replace('#include <regex.h>', '#include <ctype.h>')

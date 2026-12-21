@@ -646,6 +646,42 @@ __attribute__((used, section(".ntrinit"))) static void (*const init)(void) = 0;
             self.assertEqual([tag for _, tag in entries], ["005A", "005M", "005Z", "007A", "007Z"])
             self.assertEqual(len({section for section, _ in entries}), 1)
 
+    def test_windows_nitrogfx_has_no_variable_length_stack_arrays(self):
+        import shutil
+        source = ROOT / "upstream/pokeplatinum/tools/nitrogfx/gfx.c"
+        if not source.is_file() or not shutil.which("clang"):
+            self.skipTest("Requires Clang and the Platinum checkout")
+        with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), *sys.path]):
+            from tools import windows_source
+        # The league banner's cell layout overflowed the Windows stack. Check
+        # the actual adapted C even on hosts with a larger stack limit.
+        adapted = windows_source(source, self.root / "gfx.c")
+        subprocess.run(["clang", "-std=gnu17", "-Werror=vla", "-fsyntax-only",
+                        "-I", source.parent, adapted], check=True)
+
+    def test_platinum_windows_recipe_paths_and_newlines(self):
+        icons = self.root / "make_pl_poke_icon.py"
+        icons.write_text("from pathlib import PureWindowsPath\n"
+                         "subprocess.run(['nitroarc', '--index', '--file', PureWindowsPath('res/pokemon/icons.narc')])\n")
+        lighting = self.root / "lighting.py"
+        lighting.write_text("import sys\n"
+                            "with open(sys.argv[1], 'w') as output:\n"
+                            "    output.write('0,\\r\\nEOF')\n")
+        output = self.root / "lighting_set"
+        # Exercise Windows text-mode writes even when this suite runs on macOS.
+        native_open = open
+        def windows_open(path, mode="r", **kwargs):
+            if mode == "w":
+                kwargs.setdefault("newline", "\r\n")
+            return native_open(path, mode, **kwargs)
+
+        with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), *sys.path]), patch.object(sys, "argv"):
+            from resources import python_jobs
+            with patch("subprocess.run") as run, patch("builtins.open", windows_open):
+                python_jobs([[[str(icons)]], [[str(lighting), str(output)]]])
+        run.assert_called_once_with(["nitroarc", "--index", "--file", "res/pokemon/icons.narc"], check=True)
+        self.assertEqual(output.read_bytes(), b"0,\r\nEOF")
+
     def test_nitro_members_rebuild_from_individual_inputs(self):
         with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), *sys.path]):
             from archives import assemble, split
