@@ -680,7 +680,7 @@ def main():
         print(f'Source setup failed: {error}', file=sys.stderr)
         return 1
     if args.setup_only: return 0
-    failed = False
+    failed = []
     games = GAMES if args.game == 'all' else (args.game,) if args.game else DESKTOP_GAMES
     for game in games:
         try:
@@ -692,7 +692,7 @@ def main():
                 build(args, game, stage, initial=index == 0)
         except (ValueError, OSError, subprocess.CalledProcessError) as error:
             print(f'{game}/{args.target}: {error}', file=sys.stderr)
-            failed = True
+            failed.append(game)
             if args.target.startswith('macos-'):
                 continue
             changes = dict(status='blocked', failed_stage=stage)
@@ -705,7 +705,9 @@ def main():
             else:
                 changes['blocker'] = str(error)
             update_matrix(game, args.target, **changes)
-    return int(failed)
+    if failed and len(games) > 1:
+        print('Build failed for ' + ', '.join(TITLES.get(game, game) for game in failed), file=sys.stderr)
+    return int(bool(failed))
 
 if __name__ == '__main__':
     raise SystemExit(main())

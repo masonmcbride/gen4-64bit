@@ -248,11 +248,11 @@ int main(int argc,char **argv){try{
  capture(fs::canonical(argv[0]));capture(request.at("catalogue").get<std::string>());
  for(auto it=catalogue.at("inputs").begin();it!=catalogue.at("inputs").end();++it){auto path=declared(it.key(),request);capture(path);if(inputHashes.at(path.string())!=it.value())throw std::runtime_error("source constant contract changed: "+it.key());}
  std::map<std::string,I> messages;std::set<fs::path> headers,outputs;std::map<fs::path,fs::path> parents;
- auto binary=fs::weakly_canonical(request.at("binary").get<std::string>()).string()+"/";
+ auto binary=fs::weakly_canonical(request.at("binary").get<std::string>()).generic_string()+"/";
  for(auto &job:jobs){auto source=job.at("source").get<std::string>();capture(declared("game:"+source,request));const auto &route=catalogue.at("routes").at(source);
   for(auto &h:route.at("headers"))if(h.at("path").get<std::string>().rfind("generated:",0)==0)headers.insert(declared(h.at("path"),request));
   fs::path output=fs::path(job.at("output").get<std::string>()).lexically_normal();auto parent=output.parent_path();auto found=parents.find(parent);if(found==parents.end())found=parents.emplace(parent,fs::weakly_canonical(parent)).first;
-  output=found->second/output.filename();if(output.string().rfind(binary,0)!=0 || fs::is_symlink(output) || !outputs.insert(output).second)throw std::runtime_error("invalid asset output ownership");
+  output=found->second/output.filename();if(output.generic_string().rfind(binary,0)!=0 || fs::is_symlink(output) || !outputs.insert(output).second)throw std::runtime_error("invalid asset output ownership");
  }
  for(auto &h:headers)capture(h);
  fs::path receipt=request.at("receipt").get<std::string>();
@@ -312,9 +312,9 @@ int assetHost(const J &request,const char *reportPath,const char *executable){tr
  J records = J::array();
  std::map<std::string,size_t> owners;std::set<fs::path> parents;
  std::map<fs::path,fs::path> parentPaths;std::map<std::string,std::string> outputNames;
- auto key=[&](const std::string &name){fs::path path(name);if(!path.is_absolute())throw std::runtime_error("asset paths must be absolute");path=path.lexically_normal();auto parent=path.parent_path();auto found=parentPaths.find(parent);if(found==parentPaths.end())found=parentPaths.emplace(parent,fs::weakly_canonical(parent)).first;return (found->second/path.filename()).string();};
- auto binary=fs::weakly_canonical(request.at("binary").get<std::string>()).string()+"/";
- for(auto scope:{"game","ntr"})if(request.contains(scope)){auto source=fs::weakly_canonical(request.at(scope).get<std::string>()).string()+"/";if(source.rfind(binary,0)==0 || binary.rfind(source,0)==0)throw std::runtime_error("binary owner overlaps original sources");}
+ auto key=[&](const std::string &name){fs::path path(name);if(!path.is_absolute())throw std::runtime_error("asset paths must be absolute");path=path.lexically_normal();auto parent=path.parent_path();auto found=parentPaths.find(parent);if(found==parentPaths.end())found=parentPaths.emplace(parent,fs::weakly_canonical(parent)).first;return (found->second/path.filename()).generic_string();};
+ auto binary=fs::weakly_canonical(request.at("binary").get<std::string>()).generic_string()+"/";
+ for(auto scope:{"game","ntr"})if(request.contains(scope)){auto source=fs::weakly_canonical(request.at(scope).get<std::string>()).generic_string()+"/";if(source.rfind(binary,0)==0 || binary.rfind(source,0)==0)throw std::runtime_error("binary owner overlaps original sources");}
  fs::remove(reportPath);
  for(size_t i=0;i<jobs.size();++i){auto &job=jobs[i];for(auto &out:job.at("outputs")){auto path=key(out.get<std::string>());if(path.rfind(binary,0)!=0 || fs::is_symlink(path))throw std::runtime_error("asset output escapes its binary owner");if(!owners.emplace(path,i).second)throw std::runtime_error("duplicate asset output owner");outputNames[path]=out;parents.insert(fs::path(path).parent_path());}}
  // The configure-time plan is already topologically ordered. Verify that

@@ -371,6 +371,18 @@ static u16 MonEncryptionLCRNG(u32 *seed);
 
 
 class Scheduling(BuildTest):
+    def test_cmake_paths_from_windows_source_records(self):
+        from pathlib import PureWindowsPath
+        from unittest.mock import patch
+        import native_image_graph
+
+        with patch.object(native_image_graph, 'Path', PureWindowsPath):
+            source = r'C:\Game Files\native\src\wifi_connection.c'
+            for value in (source, PureWindowsPath(source)):
+                self.assertEqual(native_image_graph.cmake_path(value), 'C:/Game Files/native/src/wifi_connection.c')
+            with self.assertRaisesRegex(ValueError, 'delimiter'):
+                native_image_graph.cmake_path(source + ';extra')
+
     def test_graphics_cache_tracks_outputs_across_plan_changes(self):
         root = self.workspace()
         plan, report = root / 'plan.json', root / 'report.json'
@@ -619,6 +631,7 @@ class Scheduling(BuildTest):
         for name,relative,directory in recipes:
             with self.subTest(archive=name):
                 order=BUILD/'generated'/f'heartgold_{name}_assets-order.txt'
+                self.assertNotIn(b'\r', order.read_bytes())
                 archive=work/(name+'.narc')
                 self.command([BUILD/'nitroarc-index',archive,order])
                 early=archive.with_suffix('.naix').read_bytes()

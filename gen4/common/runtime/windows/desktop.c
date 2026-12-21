@@ -165,13 +165,27 @@ static LRESULT CALLBACK window_proc(HWND owner, UINT message, WPARAM param, LPAR
         closed = 1;
         ShowWindow(owner, SW_HIDE);
         return 0;
+    case WM_ERASEBKGND:
+        // WM_PAINT covers the whole client, including the letterbox bars.
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT paint;
         HDC dc = BeginPaint(owner, &paint);
         RECT client;
         GetClientRect(owner, &client);
-        FillRect(dc, &client, GetStockObject(BLACK_BRUSH));
-        RECT rect = screen_rect(owner);
+        // Keep the previous frame visible until StretchDIBits replaces it.
+        // Clearing the viewport first can expose a black frame between calls.
+        RECT rect = pixels ? screen_rect(owner) : (RECT){0};
+        const RECT bars[] = {
+            {0, 0, client.right, rect.top},
+            {0, rect.bottom, client.right, client.bottom},
+            {0, rect.top, rect.left, rect.bottom},
+            {rect.right, rect.top, client.right, rect.bottom},
+        };
+        for (size_t i = 0; i < sizeof bars / sizeof *bars; ++i) {
+            if (bars[i].left < bars[i].right && bars[i].top < bars[i].bottom)
+                FillRect(dc, &bars[i], GetStockObject(BLACK_BRUSH));
+        }
         BITMAPINFO bitmap = {0};
         bitmap.bmiHeader.biSize = sizeof bitmap.bmiHeader;
         bitmap.bmiHeader.biWidth = SCREEN_WIDTH * (int)bitmap_scale;

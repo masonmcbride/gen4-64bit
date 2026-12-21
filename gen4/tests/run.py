@@ -651,12 +651,14 @@ __attribute__((used, section(".ntrinit"))) static void (*const init)(void) = 0;
         source = ROOT / "upstream/pokeplatinum/tools/nitrogfx/gfx.c"
         if not source.is_file() or not shutil.which("clang"):
             self.skipTest("Requires Clang and the Platinum checkout")
-        with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), *sys.path]):
+        recipes = ROOT / "gen4/platinum/assets"
+        with patch.object(sys, "path", [str(recipes), *sys.path]):
             from tools import windows_source
         # The league banner's cell layout overflowed the Windows stack. Check
         # the actual adapted C even on hosts with a larger stack limit.
         adapted = windows_source(source, self.root / "gfx.c")
-        subprocess.run(["clang", "-std=gnu17", "-Werror=vla", "-fsyntax-only",
+        headers = ["-include", recipes / "windows.h.in"] if os.name == "nt" else ["-D_GNU_SOURCE"]
+        subprocess.run(["clang", "-std=gnu17", "-Werror=vla", "-fsyntax-only", *headers,
                         "-I", source.parent, adapted], check=True)
 
     def test_platinum_windows_recipe_paths_and_newlines(self):

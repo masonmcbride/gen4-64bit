@@ -115,7 +115,8 @@ def graph(game, binary=None):
 
 
 def cmake_path(value):
-    path = str(value)
+    # Inputs include native path strings read back from the source records.
+    path = Path(value).as_posix()
     if any(c in path for c in (';', '"', '\n', '$', '\\')):
         raise ValueError('Unsupported CMake path delimiter: ' + path)
     return path
@@ -257,7 +258,7 @@ def configure(game, out, object_format='macho'):
         objects = (obj for obj in images[name]['objects']
                    if members[obj]['kind'] == 'assembly' and members[obj]['status'] == 'available')
         commands, outputs = data_commands(game, out.parent/directory, objects, object_format, name != 'main')
-        return commands + cmake_set(variable, outputs)
+        return commands + cmake_set(variable, map(cmake_path, outputs))
 
     main = data_sources('main', 'native-data', 'hg_main_data_sources')
     write(out/'main-data.cmake', '\n'.join(main)+'\n')

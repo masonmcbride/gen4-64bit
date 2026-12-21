@@ -151,6 +151,10 @@ static void check_desktop(void)
 
     for (unsigned i = 0; i < 6; ++i)
         HG_RuntimePresent(pixels);
+    // Resizing can request a background erase between frames.
+    HDC dc = GetDC(window);
+    assert(dc && SendMessageW(window, WM_ERASEBKGND, (WPARAM)dc, 0) == 1);
+    assert(ReleaseDC(window, dc));
     uint64_t start = HG_GetTicks64();
     unsigned first = atomic_load(&pcm_frames);
     while (HG_GetTicks64() - start < 1000)
