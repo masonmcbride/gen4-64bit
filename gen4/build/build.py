@@ -206,15 +206,29 @@ def prepare_yyjson(source, output):
     patches = ROOT / 'upstream/pokeplatinum/subprojects/packagefiles/yyjson_patch'
     target = output / 'src'
     target.mkdir(parents=True, exist_ok=True)
+    names = ('fix-trailing-comma-errpos', 'feat-value-spans', 'arm-f64_pow10_table-unused')
+    inputs = [source / 'src/yyjson.c', source / 'src/yyjson.h',
+              *(patches / (name + '.patch') for name in names)]
+    key = hashlib.sha256(b''.join(path.read_bytes() for path in inputs)).hexdigest()
+    outputs = [target / 'yyjson.c', target / 'yyjson.h', output / 'include/yyjson.h']
+    receipt = output / '.yyjson-inputs'
+    def record():
+        return dict(inputs=key, outputs=[hashlib.sha256(path.read_bytes()).hexdigest() for path in outputs])
+    try:
+        if json.loads(receipt.read_text()) == record():
+            return
+    except (OSError, ValueError):
+        pass
     for name in ('yyjson.c', 'yyjson.h'):
         shutil.copyfile(source / 'src' / name, target / name)
     directory = output.relative_to(ROOT).as_posix()
-    for name in ('fix-trailing-comma-errpos', 'feat-value-spans', 'arm-f64_pow10_table-unused'):
+    for name in names:
         subprocess.run(['git', 'apply', '--no-index', '--directory=' + directory,
                         '--include=' + directory + '/src/*', patches / (name + '.patch')], cwd=ROOT, check=True)
     if 'beginning of value-span' not in (target / 'yyjson.h').read_text():
         raise ValueError('Failed to apply Platinum yyjson patches')
     shutil.copyfile(target / 'yyjson.h', output / 'include/yyjson.h')
+    receipt.write_text(json.dumps(record()) + '\n')
 
 
 def windows_inputs(args):
@@ -324,7 +338,9 @@ def build_native_assets(args, source, output, env, llvm):
     if recipes:
         root = WINDOWS_INPUTS
         libraries = [f'-DPNG_PNG_INCLUDE_DIR={root / "include"}', f'-DZLIB_INCLUDE_DIR={root / "include"}',
-                     f'-DPNG_LIBRARY={root / "lib/libpng16.lib"}', f'-DZLIB_LIBRARY={root / "lib/zlib.lib"}']
+                     *(f'-D{name}_LIBRARY{variant}={root / "lib" / filename}'
+                       for name, filename in (('PNG', 'libpng16.lib'), ('ZLIB', 'zlib.lib'))
+                       for variant in ('', '_RELEASE', '_DEBUG'))]
     run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=assets', '-B', directory, *windows_generator(),
          f'-DGEN4_ROOT={ROOT}', f'-DGEN4_GAME_SOURCE={recipes}', f'-DGEN4_OUTPUT_ROOT={output}',
          '-DCMAKE_BUILD_TYPE=Release', f'-DCMAKE_PROGRAM_PATH={host}', f'-DCMAKE_C_COMPILER={executable(host, "clang")}',
@@ -609,7 +625,9 @@ def main():
     parser.add_argument('--setup-only', action='store_true')
     if os.name == 'nt':
         parser.add_argument('--check-tools', action='store_true', help='Check the Windows tools without fetching game sources')
-        parser.add_argument('--keep-build', action='store_true', help='Keep editable checkouts and incremental build trees')
+        layout = parser.add_mutually_exclusive_group()
+        layout.add_argument('--keep-build', action='store_true', help='Keep incremental build trees (the default)')
+        layout.add_argument('--compact', action='store_true', help='Discard build trees after installing; updates require full rebuilds')
     parser.add_argument('--bootstrap', action='store_true',
                         help='Provision the pinned Linux host tools under build/toolchains (Linux only)')
     parser.add_argument('--clean', action='store_true')
@@ -642,7 +660,12 @@ def main():
     if args.help_env:
         print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
         return 0
-    if (os.name == 'nt' and not args.keep_build and not args.setup_only and not args.check_tools
+    if os.name == 'nt' and args.compact and not (
+            args.stage == 'game' and args.no_tests and args.game in (None, *DESKTOP_GAMES)
+            and args.configuration == 'release' and not (ROOT / 'upstream').exists()
+            and not args.setup_only and not args.check_tools):
+        parser.error('--compact needs a release game build without --tests or existing upstream checkouts. Omit it to keep incremental builds.')
+    if (os.name == 'nt' and args.compact and not args.setup_only and not args.check_tools
             and args.stage == 'game' and args.no_tests and args.game in (None, *DESKTOP_GAMES)
             and args.configuration == 'release' and not (ROOT / 'upstream').exists()):
         from windows_player import build_games
@@ -707,6 +730,8 @@ def main():
             update_matrix(game, args.target, **changes)
     if failed and len(games) > 1:
         print('Build failed for ' + ', '.join(TITLES.get(game, game) for game in failed), file=sys.stderr)
+    if os.name == 'nt' and not failed:
+        windows_llvm.discard_installers(lock, Path(os.environ.get('GEN4_DOWNLOADS', ROOT / 'build/downloads')))
     return int(bool(failed))
 
 if __name__ == '__main__':

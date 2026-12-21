@@ -164,7 +164,7 @@ build a missing launcher and start the game muted.
 Close both games, open a terminal in the same `gen4-64bit` folder and run
 
 ```bat
-git pull --ff-only
+git pull
 .\build.cmd
 ```
 
@@ -173,10 +173,12 @@ Keep this checkout when updating. If Git reports conflicting edits, save your
 changes before trying the pull again. The build reads your working files,
 including edits you have yet to commit.
 
-The build checks each game's inputs and the installed files. Unchanged games
-skip compilation and source downloads. A change to shared code rebuilds both
-games. A rebuild fetches the required upstream sources again and reuses the
-cached tools. Use `.\build.cmd --clean` to force a rebuild. If setup fails,
+The build retains Ninja's object files, dependency graph and logs. It reuses
+the same Python, CMake, Ninja and compiler paths on every invocation, so only
+affected targets rebuild after a pull. Pinned upstream sources are fetched
+once and clean managed checkouts advance when their lock entries change.
+Local dependency edits and commits are preserved. Use `.\build.cmd --clean`
+to force a rebuild of the selected games. If setup fails,
 check the error, close any open game and run the same command again.
 
 ### Downloads and disk space
@@ -207,28 +209,30 @@ Vulkan-Headers, glslang, libpng, zlib and yyjson. Resource tools compile
 locally. Platinum's [recipes](gen4/platinum/assets/data.json) can be regenerated
 with [recipes.py](gen4/platinum/assets/recipes.py) on a configured macOS tree.
 
-On a fresh checkout, the default build stages sources, compiler files and
-intermediate outputs under `build\`. It checks each game before replacing
-its installed files. It removes the staging folders and retains the managed
-Python interpreter, verified downloads and two small build records. The
-batch file redirects temporary and application data paths into the project
-for its own process and children.
+The default build keeps independent sources under `upstream\`, portable tools
+under `build\tools\`, shared resource tools under `build\windows-inputs\`,
+and Ninja outputs under `build\<target>\<game>\<configuration>\`. CMake and
+Ninja share one small uv-managed environment without pip or seed packages.
+Temporary uv extraction files are removed after each command. After a successful
+build, verified installer downloads are discarded too; the expanded tools stay
+available at stable paths for subsequent builds. The script applies transparent
+NTFS compression to `build\tools\` when supported to reduce its disk allocation.
+The batch file redirects temporary and application data paths into the project
+for its own process and children. Keeping compiled objects uses more space
+than a disposable build, but lets runtime updates rebuild incrementally.
 
-The target is **500 MB** after cleanup, counting all file lengths including
-`.git`, both games, source and caches. The validation checkout used about
-**464.5 MB** after cleanup, including 242 MB for both games. Estimated working
-space reached **2.6 GB** with the expanded tools and build trees present.
-These figures come from a macOS cross-build and Windows tool runs under Wine.
-A full native Windows build and graphics test are still needed. File allocation
-on disk, Git history and extra user files can change these numbers.
+For a fresh checkout where disk space matters more than rebuild time, use
+`.\build.cmd --compact`. This checks each game before replacing its installed
+files, then discards sources and intermediates. Updates require full builds
+and source downloads. Existing upstream checkouts prevent compact mode so local
+work is preserved. Its previous 500 MB target does not apply to incremental
+builds. Saves and firmware remain in `profile\` in either mode.
 
 ### Developer options
 
 - `.\build.cmd --check-tools` checks the toolchain without fetching game sources.
-- `.\build.cmd --keep-build` retains editable sources and incremental build trees.
-  A checkout with an existing `upstream\` directory keeps using that layout
-  to preserve local work. `--setup-only` also creates that directory. These
-  development layouts use more disk space than the default player build.
+- `.\build.cmd --keep-build` is accepted for compatibility; retaining sources
+  and incremental build trees is now the default. `--setup-only` fetches sources.
 - `.\build.cmd --tests` requires an installed LLVM 23 development tree.
   Set `GEN4_LLVM_ROOT` to choose a particular compatible installation.
 - Run `.\gen4\build\benchmark.ps1` in PowerShell to time a separate Platinum

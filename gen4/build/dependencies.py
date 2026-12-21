@@ -55,6 +55,7 @@ def clone(path, pin, *, middleware_only=False):
         git(checkout, 'checkout', '--quiet', *ref, revision)
         if branch:
             git(checkout, 'branch', '--set-upstream-to', 'origin/' + branch, branch)
+        git(checkout, 'config', 'gen4.pinnedRevision', revision)
         checkout.rename(path)
 
 
@@ -69,6 +70,19 @@ def validate(name, pin):
     dirty = git(path, 'status', '--porcelain', '--untracked-files=all')
     if '/subprojects/' in name:
         dirty = '\n'.join(row for row in dirty.splitlines() if row != '?? .meson-subproject-wrap-hash.txt')
+    branch = git(path, 'branch', '--show-current')
+    previous = git(path, 'config', '--default', '', '--get', 'gen4.pinnedRevision')
+    if head != revision and not dirty and head == previous and branch == pin.get('branch', ''):
+        # Advance only checkouts still at the last pin we validated. Local
+        # commits, edits, branch switches and changed origins are preserved.
+        present = subprocess.run(['git', '-C', path, 'cat-file', '-e', revision + '^{commit}'],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if present.returncode:
+            subprocess.run(['git', '-C', path, 'fetch', '--depth=1', '--no-tags',
+                            '--no-recurse-submodules', 'origin', revision], check=True)
+        ref = ['-B', branch] if branch else ['--detach']
+        git(path, 'checkout', '--quiet', '--no-overwrite-ignore', *ref, revision)
+        head = revision
     if branch := pin.get('branch'):
         if git(path, 'branch', '--show-current') != branch:
             raise ValueError(f'{path} must be on {branch}. Local work preserved.')
@@ -80,6 +94,7 @@ def validate(name, pin):
             print(f'{name} using local changes on {branch} at {head[:12]}', flush=True)
     elif head != revision or dirty:
         raise ValueError(f'{path} must match clean pin {revision}, local work preserved')
+    git(path, 'config', 'gen4.pinnedRevision', revision)
 
 
 def setup(game=None, *, windows=None, stage='game', build_tools=None):

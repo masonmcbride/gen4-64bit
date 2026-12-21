@@ -355,11 +355,12 @@ class DependencyTests(unittest.TestCase):
         for key in ("TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA"):
             self.assertIn('set "' + key + '=', (ROOT / "build.cmd").read_text())
         self.assertIn("--managed-python", script)
-        self.assertIn("--isolated", script)
-        self.assertIn("--script", script)
+        self.assertIn("venv --clear --managed-python", script)
+        self.assertIn("Scripts\\python.exe", script)
+        self.assertIn('& $python -X utf8 -E -s -B', script)
         for file in ("build.ps1", "build.cmd", "play.cmd", "gen4/build/benchmark.ps1"):
             self.assertNotRegex((ROOT / file).read_text().lower(), r"\.zip\b|\.bundle|source_kit|--package")
-        self.assertNotRegex(script.lower(), r"python[\d.]*\.exe|pip install|tools\.tar|pacman|msys|mingw")
+        self.assertNotRegex(script.lower(), r"(?m)^\s*&?\s*(?:python|py)(?:\.exe)?\s|tools\.tar|pacman|msys|mingw")
         pins = (ROOT / "gen4/build/sources.lock.json").read_text().lower()
         self.assertNotRegex(pins, r"download.visualstudio|microsoft.windows.sdk|windows_runtime|msys|python-build-standalone")
         tools = json.loads(pins)["toolchains"]
@@ -478,6 +479,21 @@ class DependencyTests(unittest.TestCase):
         self.assertEqual(profile.read_bytes(), b"saved")
         self.assertEqual(original.read_text(), "unrelated")
         self.assertFalse(any(path.exists() for path in staged))
+
+    def test_installer_cleanup_preserves_modified_and_unrelated_files(self):
+        cache = self.root / 'downloads'
+        cache.mkdir()
+        data = b'verified installer'
+        pin = dict(url='https://example.invalid/tool', size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        lock = dict(windows_uv=pin, windows_wheels=[dict(pin, url='https://example.invalid/modified')],
+                    windows_llvm=dict(ranges=[pin]))
+        for name in ('tool', pin['sha256']):
+            (cache / name).write_bytes(data)
+        (cache / 'modified').write_bytes(b'local changes')
+        (cache / 'notes').write_text('keep')
+        windows_llvm.discard_installers(lock, cache)
+        self.assertEqual({path.name for path in cache.iterdir()}, {'modified', 'notes'})
+        self.assertEqual((cache / 'modified').read_bytes(), b'local changes')
 
     def test_windows_locked_game_rolls_back_update(self):
         import windows_player as player
@@ -786,6 +802,66 @@ __attribute__((used, section(".ntrinit"))) static void (*const init)(void) = 0;
         with self.assertRaisesRegex(ValueError, "local work preserved"):
             dependencies.setup(windows=False)
         self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), head)
+
+    def test_updated_pins_advance_clean_managed_checkouts(self):
+        for branch in (None, "main"):
+            with self.subTest(branch=branch):
+                self.name = "upstream/" + ("sdk" if branch else "game")
+                self.checkout = self.root / self.name
+                if branch:
+                    self.pin["branch"] = branch
+                self.write_lock()
+                dependencies.setup(windows=False)
+                origin = Path(self.pin["url"])
+                (origin / "source.c").write_text(f"int updated_{branch or 'detached'};\n")
+                self.git(origin, "commit", "-am", "New pin")
+                self.pin["revision"] = dependencies.git(origin, "rev-parse", "HEAD")
+                self.write_lock()
+                dependencies.setup(windows=False)
+                self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), self.pin["revision"])
+                self.assertEqual(dependencies.git(self.checkout, "status", "--porcelain"), "")
+                self.assertEqual(dependencies.git(self.checkout, "branch", "--show-current"), branch or "")
+
+    def test_updated_pin_preserves_dirty_checkout(self):
+        dependencies.setup(windows=False)
+        previous = self.pin["revision"]
+        source = self.checkout / "source.c"
+        source.write_text("int local_work;\n")
+        origin = Path(self.pin["url"])
+        self.git(origin, "commit", "--allow-empty", "-m", "New pin")
+        self.pin["revision"] = dependencies.git(origin, "rev-parse", "HEAD")
+        self.write_lock()
+        with self.assertRaisesRegex(ValueError, "local work preserved"):
+            dependencies.setup(windows=False)
+        self.assertEqual(dependencies.git(self.checkout, "rev-parse", "HEAD"), previous)
+        self.assertEqual(source.read_text(), "int local_work;\n")
+
+    def test_yyjson_preparation_preserves_unchanged_output_times(self):
+        self.git(self.root, "init", "-b", "main")
+        source = self.root / "upstream/windows/yyjson"
+        (source / "src").mkdir(parents=True)
+        (source / "src/yyjson.c").write_text("original c\n")
+        (source / "src/yyjson.h").write_text("original h\n")
+        patches = self.root / "upstream/pokeplatinum/subprojects/packagefiles/yyjson_patch"
+        patches.mkdir(parents=True)
+        for name, file, before, after in (
+                ("fix-trailing-comma-errpos", "yyjson.c", "original c", "first"),
+                ("feat-value-spans", "yyjson.h", "original h", "beginning of value-span"),
+                ("arm-f64_pow10_table-unused", "yyjson.c", "first", "patched c")):
+            (patches / (name + ".patch")).write_text(
+                f"diff --git a/src/{file} b/src/{file}\n--- a/src/{file}\n+++ b/src/{file}\n"
+                f"@@ -1 +1 @@\n-{before}\n+{after}\n")
+        output = self.root / "build/inputs"
+        (output / "include").mkdir(parents=True)
+        with patch.object(project, "ROOT", self.root):
+            project.prepare_yyjson(source, output)
+            files = [output / "src/yyjson.c", output / "src/yyjson.h", output / "include/yyjson.h"]
+            times = [file.stat().st_mtime_ns for file in files]
+            project.prepare_yyjson(source, output)
+            self.assertEqual([file.stat().st_mtime_ns for file in files], times)
+            files[-1].unlink()
+            project.prepare_yyjson(source, output)
+            self.assertEqual(files[-1].read_bytes(), files[1].read_bytes())
 
     def test_owned_sdk_uses_main_and_preserves_local_changes(self):
         self.name = "upstream/libntr"

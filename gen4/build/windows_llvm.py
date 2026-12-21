@@ -31,6 +31,23 @@ def valid(path, block):
         return hashlib.file_digest(stream, 'sha256').hexdigest() == block['sha256']
 
 
+def discard_installers(lock, cache):
+    """Expanded tools serve incremental builds; discard only verified duplicates."""
+    pins = [(Path(pin['url']).name, pin) for pin in [lock['windows_uv'], *lock['windows_wheels']]]
+    pins += [(block['sha256'], block) for block in lock['windows_llvm']['ranges']]
+    removed = 0
+    for name, pin in pins:
+        path = cache / name
+        if valid(path, pin):
+            try:
+                path.unlink()
+            except OSError:
+                continue
+            removed += pin['size']
+    if removed:
+        print(f'Released {removed / 1e6:.2f} MB of verified installer downloads; incremental build files retained.', flush=True)
+
+
 def cached_range(cache, url, block):
     destination = cache / block['sha256']
     if valid(destination, block):

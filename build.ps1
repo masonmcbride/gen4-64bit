@@ -59,25 +59,60 @@ $env:CONDA_PREFIX = $null
 $env:GEN4_DOWNLOADS = $downloads
 $env:GEN4_BUILD_WORK = $work
 try {
-    $archive = Get-BuildDownload $tools.windows_uv
-    $uv = Join-Path $work 'uv.exe'
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
-    try {
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('uv.exe'), $uv)
-    } finally { $zip.Dispose() }
-    $version = & $uv --version
-    if ($LASTEXITCODE -or ($version -split ' ')[1] -ne $tools.uv_version) { throw 'Unexpected uv version.' }
-    $packages = @()
-    foreach ($wheel in $tools.windows_wheels) {
-        $packages += @('--with', (Get-BuildDownload $wheel))
+    # CMake and Ninja record absolute tool and Python paths. Keep one small
+    # environment at a stable path; only download/extract wheels when pins change.
+    $environment = "$PSScriptRoot\build\tools\environment"
+    $python = Join-Path $environment 'Scripts\python.exe'
+    $receipt = Join-Path $environment '.gen4-tools'
+    $key = $tools.python_version + ':' + ($tools.windows_wheels.sha256 -join ':')
+    $ready = (Test-Path -LiteralPath $python -PathType Leaf) -and
+        (Test-Path -LiteralPath $receipt -PathType Leaf) -and
+        [IO.File]::ReadAllText($receipt) -eq $key
+    if ($ready) {
+        $check = @'
+import sys, platform, importlib.metadata as m
+from pathlib import Path
+import cmake
+assert platform.python_version() == sys.argv[1]
+assert m.version('cmake') == sys.argv[2] and m.version('ninja') == sys.argv[3]
+assert Path(cmake.CMAKE_BIN_DIR, 'cmake.exe').is_file()
+assert Path(sys.executable).with_name('ninja.exe').is_file()
+'@
+        & $python -I -B -c $check $tools.python_version $tools.cmake_version $tools.ninja_version
+        $ready = $LASTEXITCODE -eq 0
     }
-    & $uv run --no-config --isolated --managed-python --python "cpython-$($tools.python_version)" --no-build --no-index `
-        @packages --script "$PSScriptRoot/gen4/build/build.py" @args
+    if (!$ready) {
+        $archive = Get-BuildDownload $tools.windows_uv
+        $uv = Join-Path $work 'uv.exe'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+        try {
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('uv.exe'), $uv)
+        } finally { $zip.Dispose() }
+        $version = & $uv --version
+        if ($LASTEXITCODE -or ($version -split ' ')[1] -ne $tools.uv_version) { throw 'Unexpected uv version.' }
+        & $uv --no-config venv --clear --managed-python --python "cpython-$($tools.python_version)" $environment
+        if ($LASTEXITCODE) { throw 'Could not prepare the managed build environment.' }
+        $packages = @()
+        foreach ($wheel in $tools.windows_wheels) {
+            $packages += Get-BuildDownload $wheel
+        }
+        & $uv --no-config pip install --python $python --no-build --no-index --no-deps @packages
+        if ($LASTEXITCODE) { throw 'Could not install the pinned build tools.' }
+        [IO.File]::WriteAllText($receipt, $key)
+    }
+    & $python -X utf8 -E -s -B "$PSScriptRoot/gen4/build/build.py" @args
     $result = $LASTEXITCODE
+    if ($result -eq 0) {
+        # Transparent NTFS compression keeps the portable tools usable in place.
+        # Other filesystems can decline it without failing a successful build.
+        try {
+            & "$env:SystemRoot/System32/compact.exe" /C /I /Q "/S:$PSScriptRoot\build\tools" 2>$null | Out-Null
+        } catch { }
+    }
 } finally {
     # Only the environment we created on this invocation. Cached downloads
-    # and the managed interpreter survive for the next pull and rebuild.
+    # and the stable build environment survive for the next pull and rebuild.
     [IO.Directory]::Delete($work, $true)
 }
 exit $result
