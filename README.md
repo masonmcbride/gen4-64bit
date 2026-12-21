@@ -245,6 +245,9 @@ builds. Saves and firmware remain in `profile\` in either mode.
 Run `./build.sh --game platinum` to build one title. Use
 `./run_cmd --game platinum` for terminal diagnostics or custom runtime files.
 Use Z/X for A/B, Enter for Start, and the arrow keys for the D-pad.
+On Windows, the last arrow you press takes priority. Hold Up, press Left to
+turn, then release Left to resume moving up. You can switch directly between
+Left and Right while holding either key.
 Set `GEN4_RUNTIME_DIR` or the per-game `CARTRIDGE`, `SAVE`, and `FIRMWARE`
 variables with a `HEARTGOLD_` or `PLATINUM_` prefix.
 
@@ -447,6 +450,19 @@ On Windows, `GEN4_LLVM_ROOT` selects native LLVM.
 
 ### Graphics and diagnostics
 
+On Windows, both games default to 16× Vulkan rendering (4096×3072 for the
+3D scene). The GPU averages samples to fit the window before transferring
+the image. The original 2D artwork keeps its pixel grid. If the GPU cannot
+allocate the default raster, the renderer retries at lower scales. To pick
+a specific scale, run `set HEARTGOLD_RENDER_SCALE=8` in CMD before launching
+either game from that terminal.
+
+The Windows compositor runs at the configured display refresh rate. The
+game keeps the original DS clock (about 60 updates per second). Each refresh
+can show the latest complete frame. Faster monitors hold it until a new
+frame is available. Input is sampled after the frame wait, just before the
+game receives it.
+
 Both games use Metal by default on macOS. To use the optional Tinygrad backend,
 run `./run_cmd --setup-tinygrad` once, then `./run_cmd heartgold --tinygrad` or
 `./run_cmd platinum --tinygrad`. The backend and its Python environment stay in
@@ -456,8 +472,9 @@ Both games read the graphics settings with the `HEARTGOLD_` prefix.
 
 | Variable | Values / default | Effect |
 | --- | --- | --- |
-| HEARTGOLD_RENDER_SCALE | Integer 1–16. default 4 | Internal rendering scale. |
-| HEARTGOLD_GRAPHICS_BACKEND | metal (default), tinygrad | Graphics backend. |
+| HEARTGOLD_RENDER_SCALE | Integer 1–16. Windows defaults to 16, Metal to 4 | Internal 3D rendering scale. |
+| HEARTGOLD_GRAPHICS_BACKEND | Windows uses vulkan. macOS uses metal (default) or tinygrad | Graphics backend. |
+| HEARTGOLD_TIMING_TRACE | 1 enables Windows diagnostics | Log raster dimensions, frame times, input delay, compositor refreshes and submitted frames to stderr. |
 | HEARTGOLD_LIGHTING | original (default), raytraced | Lighting mode. raytraced requires supported hardware and render scale >= 2. |
 | HEARTGOLD_LIGHTING_SAMPLES | Integer 1–64. default 4 | Samples for raytraced lighting. |
 | HEARTGOLD_SHADOW_SAMPLES | Integer 1–64. default 32 | Samples for raytraced shadows. |

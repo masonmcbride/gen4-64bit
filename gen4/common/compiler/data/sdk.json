@@ -545,7 +545,7 @@
     },
     "sim-frame": {
       "sha256": "4eb24d5c05325671f1fea802b33ea3d9b9ad6777abe45c55347e832e104165ba",
-      "output_sha256": "67988b287ff99800ec34ba2a57edbbd8e1c95fdec15b2af655371395e24935e9",
+      "output_sha256": "a5d17fc16c8f6e02f80e0275341d3f47285e263453772c67be53c080d4c8a5df",
       "edits": [
         [
           0,
@@ -578,9 +578,19 @@
           "    if (rendering_frame) return arg;\n    rendering_frame = true;\n"
         ],
         [
+          60,
+          0,
+          "    auto pollInput = [] {\n"
+        ],
+        [
+          67,
+          0,
+          "    };\n#ifndef _WIN32\n    pollInput();\n#endif\n"
+        ],
+        [
           69,
           0,
-          "    else if(!HG_GraphicsFinishReads())std::abort();\n"
+          "    else if(!HG_GraphicsFinishReads())std::abort();\n#ifdef _WIN32\n    // Poll after the Windows presentation wait, just before the game reads the pad.\n    pollInput();\n#endif\n"
         ],
         [
           71,

@@ -47,6 +47,7 @@ int HG_HostUtf8ToNfc(const char *text, uint16_t *output, size_t capacity);
 int HG_HostUtf16ToUtf8(const uint16_t *text, size_t units, char *output, size_t capacity);
 int HG_HostRasterGlyph(uint32_t scalar, unsigned height, unsigned width, uint8_t pixels[256]);
 int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale);
+unsigned HG_RuntimeDisplayScale(unsigned renderScale);
 int HG_GetExecutablePath(char *buffer, uint32_t *size);
 void HG_RestartProcess(void);
 int HG_SetEnv(const char *name, const char *value, int overwrite);

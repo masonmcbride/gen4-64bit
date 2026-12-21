@@ -41,9 +41,9 @@ struct ScreenPass : HGVulkanRenderer {
     }
 
     template<size_t N>
-    void dispatch(VkShaderStageFlags stages, const uint32_t (&push)[N], unsigned screens = 1) {
+    void dispatch(VkShaderStageFlags stages, const uint32_t (&push)[N], unsigned screens = 1, unsigned factor = 1) {
         CmdPushConstants(command, layout, stages, 0, sizeof(push), push);
-        CmdDispatch(command, width / 16, screens * height / 8, 1);
+        CmdDispatch(command, width / factor / 16, screens * height / factor / 8, 1);
     }
 
     uint8_t *storage(unsigned slot) const { return mapped + ranges[slot].offset; }
@@ -123,6 +123,7 @@ extern "C" const uint8_t *HG_VulkanG2End(HGVulkanG2 *compositor, const uint8_t *
 namespace {
 struct HGVulkanG3 : ScreenPass {
     using ScreenPass::ScreenPass;
+    unsigned displayScale{};
     static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
                                                  VK_SHADER_STAGE_COMPUTE_BIT;
     bool initialize();
@@ -218,11 +219,19 @@ bool HGVulkanG3::render(size_t vertexCount, const HG_G3Draw *draws, size_t drawC
     CmdEndRenderPass(command);
     barrier(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-    push[2] = 1;
-    dispatch(stages, push);
+    // Keep the full-resolution raster on the GPU. Only the resolved scene
+    // crosses back to the desktop compositor, including after a resize.
+    const unsigned target = HG_RuntimeDisplayScale(scale);
+    if (target != displayScale && std::getenv("HEARTGOLD_TIMING_TRACE"))
+        std::fprintf(stderr, "Vulkan 3D: raster=%ux%u scale=%ux resolved=%ux%u\n",
+                     width, height, scale, target * HG_Resolution::width, target * HG_Resolution::height);
+    displayScale = target;
+    const unsigned factor = scale / displayScale;
+    push[2] = factor;
+    dispatch(stages, push, 1, factor);
     barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-    VkBufferCopy download{ranges[5].offset, readbackOffset, ranges[5].range};
+    VkBufferCopy download{ranges[5].offset, readbackOffset, ranges[5].range / (factor * factor)};
     CmdCopyBuffer(command, buffer, staging, 1, &download);
     barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
@@ -264,13 +273,21 @@ struct Arena {
 struct Renderer : HG_FrameState<Arena> {
     HG_G3Registers pendingRegisters{};
     Output native, scaled;
-    bool configured{}, failed{};
+    bool configured{}, failed{}, automaticScale{};
+
+    void setScale(unsigned scale) {
+        resolution.scale = scale;
+        stats.render_scale = scale;
+        stats.raster_width = resolution.rasterWidth();
+        stats.raster_height = resolution.rasterHeight();
+    }
 
     bool configure() {
         if (configured || failed)
             return configured;
         const char *value = std::getenv("HEARTGOLD_RENDER_SCALE");
-        if (!HG_Resolution::parse(value, resolution.scale)) {
+        automaticScale = !value;
+        if (!HG_Resolution::parse(value ? value : "16", resolution.scale)) {
             std::fputs("HEARTGOLD_RENDER_SCALE must be an integer from 1 through 16\n", stderr);
             failed = true;
             return false;
@@ -282,9 +299,7 @@ struct Renderer : HG_FrameState<Arena> {
             failed = true;
             return false;
         }
-        stats.render_scale = resolution.scale;
-        stats.raster_width = resolution.rasterWidth();
-        stats.raster_height = resolution.rasterHeight();
+        setScale(resolution.scale);
         configured = true;
         return true;
     }
@@ -305,11 +320,15 @@ int submit(const G3NativeVertex *vertices, size_t vertexCount, const HG_G3Draw *
     std::lock_guard lock(r.mutex);
     if (r.failed || !r.configure() || (shared && (!r.owns(vertices, HG_VERTEX_ARENA) || !r.owns(draws, HG_DRAW_ARENA))))
         return 0;
-    const auto scale = r.resolution.scale;
-    const bool upscale = shared && scale > 1;
     Output::ensure(r.native.raster, 1, "vulkan_g3_begin", "vulkan_g3_ready");
-    if (upscale)
-        Output::ensure(r.scaled.raster, scale, "vulkan_scaled_g3_begin", "vulkan_scaled_g3_ready");
+    while (shared && r.resolution.scale > 1 && !r.scaled.raster) {
+        Output::ensure(r.scaled.raster, r.resolution.scale, "vulkan_scaled_g3_begin", "vulkan_scaled_g3_ready");
+        if (r.scaled.raster || !r.automaticScale) break;
+        // Some Vulkan devices cannot bind a 144 MiB 16x raster.
+        r.setScale(r.resolution.scale / 2);
+        std::fprintf(stderr, "Vulkan: retrying at %ux render scale\n", r.resolution.scale);
+    }
+    const bool upscale = shared && r.resolution.scale > 1;
 
     HG_G3State state;
     state.capture(registers);
@@ -342,11 +361,13 @@ HG_G2Scanline *begin2d(Renderer &r, const uint8_t *const layers[18])
 {
     if (r.failed || r.frameOwner != std::thread::id{} || !r.configure())
         return nullptr;
-    const auto scale = r.resolution.scale;
+    const unsigned scale = r.scaled.scene ? r.scaled.raster->displayScale : HG_RuntimeDisplayScale(r.resolution.scale);
     Output::ensure(r.native.compositor, 1, "vulkan_g2_begin", "vulkan_g2_ready");
+    if (r.scaled.compositor && r.scaled.compositor->scale != scale)
+        r.scaled.compositor.reset();
     if (scale > 1)
         Output::ensure(r.scaled.compositor, scale, "vulkan_scaled_g2_begin", "vulkan_scaled_g2_ready");
-    if (!r.native.compositor || (r.resolution.scale > 1 && !r.scaled.compositor)) {
+    if (!r.native.compositor || (scale > 1 && !r.scaled.compositor)) {
         r.failed = true;
         return nullptr;
     }
@@ -371,9 +392,9 @@ const uint8_t *end2d(Renderer &r, bool present)
     unsigned scale = 1;
     if (r.scaled.lines) {
         const uint8_t *scene = r.scaled.scene ? r.scaled.scene : r.native.scene;
-        unsigned sceneScale = r.scaled.scene ? r.resolution.scale : r.native.scene ? 1 : 0;
+        scale = r.scaled.compositor->scale;
+        unsigned sceneScale = r.scaled.scene ? scale : r.native.scene ? 1 : 0;
         display = HG_VulkanG2End(r.scaled.compositor.get(), scene, sceneScale);
-        scale = r.resolution.scale;
         r.scaled.lines = nullptr;
     }
     if (!logical || !display) {

@@ -329,7 +329,7 @@ uvec4 neighbor(ivec2 p) {
     return uvec4((z<<9)+(z==32767u ? 511u : 0u),(regs.clear_color>>24)&63u,64u,0u);
 }
 
-uint resolve(uvec2 p, Pixel pixel) {
+uvec4 resolve(uvec2 p, Pixel pixel) {
     uvec4 meta=unpack_attributes(pixel);
     uvec3 c=unpack_color(pixel.color);
     uint a=pixel.color>>18;
@@ -346,15 +346,34 @@ uint resolve(uvec2 p, Pixel pixel) {
     uvec4 rgba=resolve_fog(meta,c,a);
     c=(rgba.rgb*255u+31u)/63u;
     a=(rgba.a*255u+15u)/31u;
-    return c.r|(c.g<<8)|(c.b<<16)|(a<<24);
+    return uvec4(c,a);
 }
 
 void main() {
     uvec2 p=gl_GlobalInvocationID.xy;
-    if(p.x>=params.width || p.y>=params.height)return;
-    uint offset=p.y*params.width+p.x;
-    if(params.drawIndex==0u)raster[offset]=clear_pixel(p);
-    else pixels[offset]=resolve(p,raster[offset]);
+    // In the compute pass the draw index is zero for a clear, otherwise
+    // it gives the side of the sample block for each output pixel.
+    uint factor=params.drawIndex;
+    if(factor==0u) {
+        raster[p.y*params.width+p.x]=clear_pixel(p);
+        return;
+    }
+    uvec4 color;
+    if(factor==1u) {
+        color=resolve(p,raster[p.y*params.width+p.x]);
+    } else {
+        // Apply fog and edge marking at raster resolution. Average in
+        // premultiplied alpha so transparent texels don't tint the edges.
+        uvec4 sum=uvec4(0);
+        for(uint y=0u;y<factor;++y)for(uint x=0u;x<factor;++x) {
+            uvec2 q=p*factor+uvec2(x,y);
+            uvec4 s=resolve(q,raster[q.y*params.width+q.x]);
+            sum+=uvec4(s.rgb*s.a,s.a);
+        }
+        uint count=factor*factor;
+        color=uvec4((sum.rgb+sum.a/2u)/max(sum.a,1u),(sum.a+count/2u)/count);
+    }
+    pixels[p.y*(params.width/factor)+p.x]=color.r|(color.g<<8)|(color.b<<16)|(color.a<<24);
 }
 #endif
 #endif

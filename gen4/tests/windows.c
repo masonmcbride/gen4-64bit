@@ -141,6 +141,17 @@ static void check_desktop(void)
     assert(GetWindowTextW(window, title, ARRAYSIZE(title)) && !wcscmp(title, expected));
     HICON icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     assert(icon && (HICON)GetClassLongPtrW(window, GCLP_HICON) == icon);
+    // The GPU resolves complete sample blocks into the desktop viewport.
+    assert(HG_RuntimeDisplayScale(1) == 1);
+    assert(HG_RuntimeDisplayScale(2) == 2);
+    RECT client;
+    assert(GetClientRect(window, &client));
+    if (client.right == 512 && client.bottom == 768)
+        assert(HG_RuntimeDisplayScale(16) == 2);
+    for (unsigned scale = 1; scale <= 16; ++scale) {
+        unsigned display = HG_RuntimeDisplayScale(scale);
+        assert(display && display <= scale && scale % display == 0);
+    }
     uint16_t x, y;
     int touch;
     // A tap completed between two DS input polls must still reach the SDK.
@@ -154,6 +165,32 @@ static void check_desktop(void)
         assert(HG_RuntimePollInput(&x, &y, &touch) == taps[i].mask);
         assert(HG_RuntimePollInput(&x, &y, &touch) == 0);
     }
+
+    // Last physical direction wins across both axes. Repeats and releases
+    // of older keys must not steal it, and other buttons stay independent.
+    const struct { UINT message; WPARAM key; uint16_t expected; } turns[] = {
+        {WM_KEYDOWN, 'X', 2}, {WM_KEYDOWN, VK_LEFT, 34},
+        {WM_KEYDOWN, VK_RIGHT, 18}, {WM_KEYDOWN, VK_LEFT, 18},
+        {WM_KEYDOWN, VK_UP, 66}, {WM_KEYDOWN, VK_DOWN, 130},
+        {WM_KEYUP, VK_RIGHT, 130}, {WM_KEYUP, VK_DOWN, 66},
+        {WM_KEYDOWN, VK_LEFT, 66}, {WM_KEYUP, VK_LEFT, 66},
+        {WM_KEYDOWN, VK_LEFT, 34}, {WM_KEYUP, VK_LEFT, 66},
+        {WM_KEYUP, 'X', 64},
+    };
+    for (size_t i = 0; i < ARRAYSIZE(turns); ++i) {
+        assert(PostMessageW(window, turns[i].message, turns[i].key, 0));
+        assert(HG_RuntimePollInput(&x, &y, &touch) == turns[i].expected);
+        assert(HG_RuntimePollInput(&x, &y, &touch) == turns[i].expected);
+    }
+    assert(PostMessageW(window, WM_KEYDOWN, VK_LEFT, 0));
+    assert(PostMessageW(window, WM_KEYUP, VK_LEFT, 0));
+    assert(HG_RuntimePollInput(&x, &y, &touch) == 32);
+    assert(HG_RuntimePollInput(&x, &y, &touch) == 64);
+    assert(PostMessageW(window, WM_KEYDOWN, VK_RIGHT, 0));
+    assert(PostMessageW(window, WM_KILLFOCUS, 0, 0));
+    assert(HG_RuntimePollInput(&x, &y, &touch) == 0);
+    assert(PostMessageW(window, WM_KEYDOWN, VK_UP, 1L << 30));
+    assert(HG_RuntimePollInput(&x, &y, &touch) == 0);
 
     for (unsigned i = 0; i < 6; ++i)
         HG_RuntimePresent(pixels);

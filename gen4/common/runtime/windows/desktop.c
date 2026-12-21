@@ -30,10 +30,17 @@ static HINSTANCE instance;
 static HANDLE audio_ready, audio_stop, audio_initialized;
 static int audio_started;
 static HG_Thread *audio_worker;
+static HG_Thread *display_worker;
+static HANDLE display_slot, display_stop;
+static HMODULE compositor;
+static HRESULT (WINAPI *flush_desktop)(void);
 static HG_PCMRender render_pcm;
 static uint32_t *pixels;
 static unsigned bitmap_scale;
 static uint16_t buttons, pressed, touch_x, touch_y;
+// Keep physical key order so releasing a turn resumes the previous direction.
+enum { DIRECTION_MASK = 0xF0 };
+static uint16_t directions[4];
 static int touching, active, closed;
 static uint64_t next_frame;
 static unsigned frame_fraction;
@@ -43,16 +50,56 @@ static int presented, painted;
 static DWORD trace_press_time;
 static unsigned trace_frames, trace_late, trace_paint_ms, trace_copy_ms, trace_work_ms;
 static uint64_t trace_start, trace_previous_frame;
-static volatile LONG trace_pcm_frames, trace_audio_empty;
+static volatile LONG trace_pcm_frames, trace_audio_empty, trace_refreshes;
+static unsigned trace_presents;
 
 static void trace_interval(uint64_t now)
 {
-    fprintf(stderr, "Win32 timing: frames=%u elapsed_ms=%llu late=%u work_ms=%u copy_ms=%u paint_ms=%u pcm_frames=%ld empty=%ld\n",
+    fprintf(stderr, "Win32 timing: frames=%u elapsed_ms=%llu late=%u work_ms=%u copy_ms=%u paint_ms=%u pcm_frames=%ld empty=%ld refreshes=%ld presents=%u\n",
             trace_frames, (unsigned long long)(now - trace_start), trace_late,
             trace_work_ms, trace_copy_ms, trace_paint_ms,
-            InterlockedExchange(&trace_pcm_frames, 0), InterlockedExchange(&trace_audio_empty, 0));
+            InterlockedExchange(&trace_pcm_frames, 0), InterlockedExchange(&trace_audio_empty, 0),
+            InterlockedExchange(&trace_refreshes, 0), trace_presents);
+    trace_presents = 0;
     trace_frames = trace_late = trace_work_ms = trace_copy_ms = trace_paint_ms = 0;
     trace_start = now;
+}
+
+// DWM provides the actual display cadence, including refresh-rate changes.
+// Never block the game thread on a compositor flush. An auto-reset event
+// retains at most one opportunity to submit the latest completed frame.
+static int display_clock(void *unused)
+{
+    (void)unused;
+    uint64_t start = HG_GetTicks64();
+    unsigned ticks = 0;
+    while (WaitForSingleObject(display_stop, 0) == WAIT_TIMEOUT) {
+        if (FAILED(flush_desktop())) break;
+        if (trace_timing) InterlockedIncrement(&trace_refreshes);
+        SetEvent(display_slot);
+        // A disabled compositor can return immediately. Avoid a busy loop.
+        if (++ticks == 16) {
+            uint64_t now = HG_GetTicks64();
+            if (now - start < 8) break;
+            start = now;
+            ticks = 0;
+        }
+    }
+    SetEvent(display_stop);
+    SetEvent(display_slot);
+    return 0;
+}
+
+static void start_display_clock(void)
+{
+    compositor = LoadLibraryExW(L"dwmapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!compositor) return;
+    flush_desktop = (HRESULT (WINAPI *)(void))GetProcAddress(compositor, "DwmFlush");
+    if (!flush_desktop) return;
+    display_slot = CreateEventW(NULL, FALSE, TRUE, NULL);
+    display_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (display_slot && display_stop)
+        display_worker = HG_CreateThread(display_clock, "Display refresh", NULL);
 }
 
 static HMODULE xinput;
@@ -113,6 +160,19 @@ static RECT screen_rect(HWND owner)
     return (RECT){left, top, left + width, top + height};
 }
 
+unsigned HG_RuntimeDisplayScale(unsigned renderScale)
+{
+    if (!active || renderScale <= 2) return renderScale;
+    RECT rect = screen_rect(window);
+    unsigned width = (unsigned)(rect.right - rect.left);
+    // Use complete sample blocks. Keep at least two samples per DS pixel
+    // for the display, even when the window is temporarily minimized.
+    for (unsigned scale = 2; scale < renderScale; ++scale)
+        if (scale * SCREEN_WIDTH >= width && renderScale % scale == 0)
+            return scale;
+    return renderScale;
+}
+
 static void update_touch(HWND owner, LPARAM point)
 {
     RECT rect = screen_rect(owner);
@@ -133,17 +193,35 @@ static LRESULT CALLBACK window_proc(HWND owner, UINT message, WPARAM param, LPAR
     switch (message) {
     case WM_KEYDOWN: {
         uint16_t key = key_button(param);
-        if (trace_timing && (key & ~buttons))
+        if (!key || (buttons & key) || (data & (1L << 30)))
+            return 0;
+        if (trace_timing)
             trace_press_time = (DWORD)GetMessageTime();
-        pressed |= key & ~buttons;
+        if (key & DIRECTION_MASK) {
+            memmove(directions + 1, directions, 3 * sizeof(*directions));
+            directions[0] = key;
+            pressed &= ~DIRECTION_MASK;
+        }
+        pressed |= key;
         buttons |= key;
         return 0;
     }
-    case WM_KEYUP:
-        buttons &= ~key_button(param);
+    case WM_KEYUP: {
+        uint16_t key = key_button(param);
+        buttons &= ~key;
+        if (key & DIRECTION_MASK) {
+            for (size_t i = 0; i < ARRAYSIZE(directions); ++i) {
+                if (directions[i] != key) continue;
+                memmove(directions + i, directions + i + 1, (ARRAYSIZE(directions) - i - 1) * sizeof(*directions));
+                directions[ARRAYSIZE(directions) - 1] = 0;
+                break;
+            }
+        }
         return 0;
+    }
     case WM_KILLFOCUS:
         buttons = pressed = 0;
+        memset(directions, 0, sizeof directions);
         touching = 0;
         return 0;
     case WM_LBUTTONDOWN:
@@ -312,6 +390,16 @@ done:
 
 void HG_RuntimeShutdown(void)
 {
+    if (display_worker) {
+        SetEvent(display_stop);
+        HG_WaitThread(display_worker, NULL);
+        display_worker = NULL;
+    }
+    if (display_slot) CloseHandle(display_slot);
+    if (display_stop) CloseHandle(display_stop);
+    display_slot = display_stop = NULL;
+    if (compositor) FreeLibrary(compositor);
+    compositor = NULL;
     if (active && trace_timing)
         trace_interval(HG_GetTicks64());
     active = 0;
@@ -351,8 +439,10 @@ int HG_RuntimeInitialize(HG_PCMRender render)
     presented = painted = 0;
     trace_frames = trace_late = trace_paint_ms = trace_copy_ms = trace_work_ms = 0;
     trace_pcm_frames = trace_audio_empty = 0;
+    trace_presents = trace_refreshes = 0;
     closed = touching = 0;
     touch_x = touch_y = buttons = pressed = 0;
+    memset(directions, 0, sizeof directions);
     instance = GetModuleHandleW(NULL);
     wchar_t title[64];
     if (!LoadStringW(instance, 1, title, ARRAYSIZE(title)))
@@ -380,6 +470,7 @@ int HG_RuntimeInitialize(HG_PCMRender render)
         goto fail;
     load_controller();
     ShowWindow(window, SW_SHOW);
+    start_display_clock();
     next_frame = HG_GetTicks64();
     trace_start = trace_previous_frame = next_frame;
     frame_fraction = 0;
@@ -409,12 +500,23 @@ uint16_t HG_RuntimePollInput(uint16_t *x, uint16_t *y, int *touch)
     *x = touch_x;
     *y = touch_y;
     *touch = touching;
-    uint16_t result = buttons | pressed;
+    uint16_t result = buttons | pressed | controller_buttons();
+    // Even a complete tap between polls takes precedence for one frame.
+    uint16_t direction = pressed & DIRECTION_MASK;
+    if (!direction) direction = directions[0];
+    if (direction) result = (result & ~DIRECTION_MASK) | direction;
     if (trace_timing && pressed)
-        fprintf(stderr, "Win32 input: buttons=0x%03x delay_ms=%lu\n", (unsigned)pressed,
+        fprintf(stderr, "Win32 input: buttons=0x%03x delay_ms=%lu\n", (unsigned)result,
                 (unsigned long)(GetTickCount() - trace_press_time));
     pressed = 0;
-    return result | controller_buttons();
+    return result;
+}
+
+static void present_latest(void)
+{
+    InvalidateRect(window, NULL, FALSE);
+    UpdateWindow(window);
+    if (trace_timing && painted) ++trace_presents;
 }
 
 int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
@@ -439,8 +541,9 @@ int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
         pixels[i] = ((color & 0xff) << 16) | (color & 0xff00) | ((color >> 16) & 0xff);
     }
     uint64_t trace_before_paint = trace_timing ? HG_GetTicks64() : 0;
-    InvalidateRect(window, NULL, FALSE);
-    UpdateWindow(window);
+    int pending = display_worker && WaitForSingleObject(display_stop, 0) == WAIT_TIMEOUT &&
+                  WaitForSingleObject(display_slot, 0) == WAIT_TIMEOUT;
+    if (!pending) present_latest();
     if (!presented && painted) {
         HG_StartupMark("first_present");
         const wchar_t *name = _wgetenv(L"GEN4_FIRST_FRAME_EVENT");
@@ -465,7 +568,12 @@ int HG_RuntimePresentScaled(const uint8_t *rgba, unsigned scale)
         trace_paint_ms += (unsigned)(now - trace_before_paint);
     }
     while (now < next_frame) {
-        MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)(next_frame - now), QS_ALLINPUT);
+        DWORD event = MsgWaitForMultipleObjects(pending, pending ? &display_slot : NULL, FALSE,
+                                               (DWORD)(next_frame - now), QS_ALLINPUT);
+        if (pending && event == WAIT_OBJECT_0) {
+            present_latest();
+            pending = 0;
+        }
         process_messages();
         now = HG_GetTicks64();
     }
