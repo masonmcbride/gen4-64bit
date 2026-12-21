@@ -35,6 +35,18 @@ def runtime_file(game, name, packaged=None):
 TITLES = {'heartgold': 'HeartGold', 'platinum': 'Platinum'}
 
 
+def windows_resources(game, banner, work):
+    """Give the launcher and the process that owns the window the same resources."""
+    work.mkdir(parents=True, exist_ok=True)
+    title = 'SoulSilver' if game == 'soulsilver' else TITLES[game]
+    icon = banner.read_bytes()
+    # One 32x32 PNG image from the original cartridge banner.
+    (work / 'game.ico').write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 32, 32, 0, 0,
+                                                1, 32, len(icon), 22) + icon)
+    (work / 'game.rc').write_text('1 ICON "game.ico"\nSTRINGTABLE\nBEGIN\n'
+                                 f'    1 "{title}"\nEND\n')
+
+
 def install_windows_runtime(games, game, output, cartridge, env, run):
     # A linked overlay lives in the executable. Older verified manifests
     # can still name individual DLLs when installing an existing build.
@@ -97,12 +109,6 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
         return
 
     work = output / 'generated/desktop'
-    work.mkdir(parents=True, exist_ok=True)
-    icon = source_icon(game).read_bytes()
-    # An ICO directory with one 32x32 PNG image from the original banner art.
-    (work / 'game.ico').write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 32, 32, 0, 0,
-                                                1, 32, len(icon), 22) + icon)
-    (work / 'game.rc').write_text('1 ICON ' + json.dumps(str(work / 'game.ico')) + '\n')
 
     def wide(value):
         return 'L' + json.dumps(str(value), ensure_ascii=False)
@@ -116,8 +122,6 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
 
     tools = toolchain / 'bin'
     from build import executable as tool_path
-    run([tool_path(tools, 'llvm-rc'), '/fo', work / 'game.res', work / 'game.rc'],
-        output / 'logs/desktop-icon.log', env)
     pending = work / (title + '.exe')
     link = (['-static', '-municode', '-mwindows', '-Wl,--no-insert-timestamp'] if env.get('GEN4_MINGW')
             else ['-fms-runtime-lib=static', '-Wl,/subsystem:windows,/timestamp:0'])
@@ -128,11 +132,6 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
     installed = games / pending.name
     os.replace(pending, installed)
     print(f'Installed {installed.relative_to(ROOT)}', flush=True)
-
-
-def source_icon(game):
-    upstream = 'pokeheartgold' if game == 'heartgold' else 'pokeplatinum'
-    return ROOT / 'upstream' / upstream / f'{game}.us/icon.png'
 
 
 def install_macos(games, title, game, output, cartridge):
@@ -235,6 +234,8 @@ def setup_tinygrad():
 
 
 def main():
+    if sys.argv[1:2] == ['--windows-resources']:
+        return windows_resources(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
     from build import GAMES, TARGETS, default_target, update_matrix
     parser=argparse.ArgumentParser(description=__doc__, epilog='You can also put the game first, as in ./run_cmd platinum.')
     parser.add_argument('--game', choices=GAMES, default='heartgold')

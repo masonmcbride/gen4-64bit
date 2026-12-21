@@ -354,14 +354,18 @@ int HG_RuntimeInitialize(HG_PCMRender render)
     closed = touching = 0;
     touch_x = touch_y = buttons = pressed = 0;
     instance = GetModuleHandleW(NULL);
+    wchar_t title[64];
+    if (!LoadStringW(instance, 1, title, ARRAYSIZE(title)))
+        goto fail;
     WNDCLASSW cls = {.lpfnWndProc = window_proc, .hInstance = instance,
+                     .hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1)),
                      .hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512)),
                      .lpszClassName = window_class};
-    if (!RegisterClassW(&cls))
+    if (!cls.hIcon || !RegisterClassW(&cls))
         goto fail;
     RECT bounds = {0, 0, 2 * SCREEN_WIDTH, 2 * STACK_HEIGHT};
     AdjustWindowRect(&bounds, WS_OVERLAPPEDWINDOW, FALSE);
-    window = CreateWindowW(window_class, L"Gen4 Native", WS_OVERLAPPEDWINDOW,
+    window = CreateWindowW(window_class, title, WS_OVERLAPPEDWINDOW,
                             CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left,
                             bounds.bottom - bounds.top, NULL, NULL, instance, NULL);
     if (!window)

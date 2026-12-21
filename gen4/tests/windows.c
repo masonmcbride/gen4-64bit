@@ -135,6 +135,12 @@ static void check_desktop(void)
     HWND window = NULL;
     EnumThreadWindows(GetCurrentThreadId(), find_desktop, (LPARAM)&window);
     assert(window);
+    wchar_t title[64], expected[64];
+    HINSTANCE instance = GetModuleHandleW(NULL);
+    assert(LoadStringW(instance, 1, expected, ARRAYSIZE(expected)));
+    assert(GetWindowTextW(window, title, ARRAYSIZE(title)) && !wcscmp(title, expected));
+    HICON icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    assert(icon && (HICON)GetClassLongPtrW(window, GCLP_HICON) == icon);
     uint16_t x, y;
     int touch;
     // A tap completed between two DS input polls must still reach the SDK.

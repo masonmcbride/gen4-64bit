@@ -25,6 +25,23 @@ if(WIN32)
     add_compile_definitions(NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()
 
+function(gen4_windows_resources work)
+    string(JSON upstream GET "${gen4_pins}" games "${GEN4_GAME}" upstream)
+    set(banner "${gen4_upstream}/${upstream}/${GEN4_GAME}.us/icon.png")
+    set(generator "${gen4_root}/gen4/build/desktop.py")
+    get_filename_component(tools "${CMAKE_C_COMPILER}" DIRECTORY)
+    set(rc "${tools}/llvm-rc${gen4_host_suffix}")
+    add_custom_command(OUTPUT "${work}/game.res"
+        BYPRODUCTS "${work}/game.ico" "${work}/game.rc"
+        COMMAND "${Python3_EXECUTABLE}" -B "${generator}" --windows-resources "${GEN4_GAME}" "${banner}" "${work}"
+        COMMAND "${CMAKE_COMMAND}" -E chdir "${work}" "${rc}" /fo game.res game.rc
+        DEPENDS "${banner}" "${generator}" "${rc}" VERBATIM)
+    set_source_files_properties("${work}/game.res" PROPERTIES EXTERNAL_OBJECT TRUE)
+    foreach(target IN LISTS ARGN)
+        target_sources(${target} PRIVATE "${work}/game.res")
+    endforeach()
+endfunction()
+
 function(gen4_windows_host)
     # Shared host implementation consumed by both games; no engine replacement.
     add_library(ntr_windows_host STATIC
@@ -136,6 +153,7 @@ elseif(GEN4_STAGE STREQUAL "windows-host")
     export(TARGETS ntr_windows_host ntr_windows_desktop ntr_guest32 ntr_vulkan_ds
         FILE "${CMAKE_BINARY_DIR}/host.cmake")
     gen4_windows_host_checks()
+    gen4_windows_resources("${CMAKE_BINARY_DIR}/desktop" test_windows_heartgold test_windows_platinum)
 
 elseif(GEN4_STAGE MATCHES "^windows-(sdk|game)$")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -158,6 +176,7 @@ elseif(GEN4_STAGE MATCHES "^windows-(sdk|game)$")
     gen4_simulation("${GEN4_GAME}" "${GEN4_GENERATED}/sdk")
 
     gen4_game("${GEN4_GAME}")
+    gen4_windows_resources("${GEN4_GENERATED}/desktop" ${GEN4_GAME})
     target_link_libraries(${GEN4_GAME} PRIVATE nitro_sdk ntr_guest32)
     if(NOT MINGW)
         target_link_options(${GEN4_GAME} PRIVATE LINKER:/errorlimit:0)

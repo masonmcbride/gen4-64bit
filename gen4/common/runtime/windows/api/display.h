@@ -65,6 +65,8 @@ GEN4_IMPORT(user32, HWND, GetForegroundWindow, void);
 GEN4_IMPORT(user32, HWND, SetCapture, HWND);
 GEN4_IMPORT(user32, BOOL, ReleaseCapture, void);
 GEN4_IMPORT(user32, HANDLE, LoadCursorW, HINSTANCE, LPCWSTR);
+GEN4_IMPORT(user32, HANDLE, LoadIconW, HINSTANCE, LPCWSTR);
+GEN4_IMPORT(user32, int, LoadStringW, HINSTANCE, UINT, PWSTR, int);
 GEN4_IMPORT(user32, BOOL, InvalidateRect, HWND, const RECT *, BOOL);
 GEN4_IMPORT(user32, HDC, BeginPaint, HWND, PAINTSTRUCT *);
 GEN4_IMPORT(user32, BOOL, EndPaint, HWND, const PAINTSTRUCT *);
