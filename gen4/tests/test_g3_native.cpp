@@ -16,6 +16,29 @@
 #endif
 
 namespace {
+void check_model_matrices() {
+    // The starter turntable reuses stack matrices. Each constructor must
+    // define the complete transform, including the translation row.
+    MtxFx43 matrix;
+    constexpr fx32 one = FX32_ONE;
+    const fx32 scale[] = {one,0,0, 0,2*one,0, 0,0,3*one, 0,0,0};
+    const fx32 rot_x[] = {one,0,0, 0,0,one, 0,-one,0, 0,0,0};
+    const fx32 rot_y[] = {0,0,-one, 0,one,0, one,0,0, 0,0,0};
+    const fx32 rot_z[] = {0,one,0, -one,0,0, 0,0,one, 0,0,0};
+    std::memset(&matrix, 0x5a, sizeof(matrix));
+    MTX_Scale43(&matrix, one, 2*one, 3*one);
+    assert(!std::memcmp(matrix.a, scale, sizeof(scale)));
+    std::memset(&matrix, 0x5a, sizeof(matrix));
+    MTX_RotX43(&matrix, one, 0);
+    assert(!std::memcmp(matrix.a, rot_x, sizeof(rot_x)));
+    std::memset(&matrix, 0x5a, sizeof(matrix));
+    MTX_RotY43(&matrix, one, 0);
+    assert(!std::memcmp(matrix.a, rot_y, sizeof(rot_y)));
+    std::memset(&matrix, 0x5a, sizeof(matrix));
+    MTX_RotZ43(&matrix, one, 0);
+    assert(!std::memcmp(matrix.a, rot_z, sizeof(rot_z)));
+}
+
 void set_edges(const GXRgb *colors) {
 #ifdef _WIN32
     // This renderer test drives the four packed registers directly. The
@@ -271,6 +294,7 @@ int main(int argc, char **argv) {
 #else
     if (argc != 1) return 2;
 #endif
+    check_model_matrices();
     // Intersecting surfaces can exchange depth ownership inside a polygon.
     // Those interior pixels are not polygon edges and must not gain outlines.
     {

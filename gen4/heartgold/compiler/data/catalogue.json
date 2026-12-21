@@ -20457,6 +20457,23 @@
       "edits": [],
       "inputs": {}
     },
+    "src/render_window_frame_icon.c": {
+      "sha256": "7a3edcc324f37e358d21d9577e857955b4ffd2733c2c4d04b9afaf67f8c9ac4c",
+      "output_sha256": "d7d132c4e4716ce762d917a024ae5d6e253afd87865b93d1b9f77e907d70ff35",
+      "edits": [
+        [
+          4,
+          15,
+          "#include \"gf_gfx_loader.h\"\n#include \"heap.h\"\n#include \"render_window_internal.h\"\n"
+        ],
+        [
+          23,
+          1,
+          "void LoadWindowFrameIconTiles(Window *window, int member, int baseTile, int count, u8 srcX, u8 srcY) {\n"
+        ]
+      ],
+      "inputs": {}
+    },
     "src/render_window_icons.c": {
       "sha256": "8bd441e5829ed3f4ebce219feed4043cd388fb5c141979f1a3b0a54a507bf575",
       "output_sha256": "bc796c2b8b2b897901db91fa76ba42cf90d3b0f50cdb4edec1cb9cad722cca69",
@@ -22170,6 +22187,7 @@
       "src/char_tiles.c",
       "src/options_app.c",
       "src/heap.c",
+      "src/render_window_frame_icon.c",
       "src/render_window_icons.c",
       "src/touchscreen_list_menu.c",
       "src/field/map_prop_render.c",

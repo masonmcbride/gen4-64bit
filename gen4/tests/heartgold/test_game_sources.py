@@ -22,7 +22,7 @@ sys.path[:0] = [str(ROOT / folder) for folder in ('compiler', 'assets', 'wireles
 sys.path[:0] = [str(ROOT.parent / folder) for folder in ('common/compiler', 'common/overlays')]
 from source_cartridge import inventory, pack
 import native_overlay_link as binding
-from native_sources import adapt
+from native_sources import MAIN_NATIVE_SOURCES, OVERLAY_NATIVE_SOURCES, adapt
 from asset_manifest import unicode_tables, RESERVED
 import encode_distribution as radio
 
@@ -77,6 +77,21 @@ class BuildTest(unittest.TestCase):
 
 
 class TransitionTiming(BuildTest):
+    def test_dialogue_arrow_uses_shared_blit_signature(self):
+        # The Win64 caller used to write byte arguments into stack slots
+        # that the blitter reads as halfwords, corrupting the next allocation.
+        header = 'include/render_window_internal.h'
+        internal = adapt(header, (GAME / header).read_text(), GAME)
+        signature = function(original('render_window.c'), 'BlitPixelRect4Bit').split(' {', 1)[0]
+        self.assertIn(signature + ';', internal)
+        for member in ('render_window_frame_icon.c', 'render_window_icons.c'):
+            with self.subTest(member=member):
+                self.assertIn('src/' + member, MAIN_NATIVE_SOURCES + OVERLAY_NATIVE_SOURCES)
+                source = native(member)
+                self.assertIn('#include "render_window_internal.h"', source)
+                self.assertNotRegex(source, r'\bvoid\s+BlitPixelRect4Bit\s*\(')
+                self.assertIn('BlitPixelRect4Bit(', source)
+
     def test_save_waiting_icon_tile_width(self):
         # Win64 callers may set only DX for a u16. Reading all of EDX made
         # the saving indicator copy tiles from outside background memory.

@@ -499,7 +499,11 @@ function(gen4_sdk_libraries overlay_mode)
         set(directory "${ntr_source}/libraries/${component}")
         ntr_component_sources(${component} sources)
 
-        if(component STREQUAL "fs")
+        if(component STREQUAL "fx")
+            # Match the ARM constructors, which write all twelve coefficients
+            # even when a model reuses temporary matrices on the stack.
+            ntr_adapt(fx-mtx43 fx_mtx43.c)
+        elseif(component STREQUAL "fs")
             ntr_adapt("${overlay_mode}" fs_overlay.c)
             ntr_adapt(fs-rom fs_rom.c)
         elseif(component STREQUAL "gx")

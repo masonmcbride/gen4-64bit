@@ -92,8 +92,7 @@ function(gen4_windows_host_checks)
 endfunction()
 
 function(gen4_windows_game_checks)
-    gen4_test_program(test_g3_raster_rules test_g3_native.cpp "${ntr_source}/libraries/sim/src/sim_vars.c"
-        LIBRARIES nitro_config ntr_vulkan_ds)
+    gen4_test_program(test_g3_raster_rules test_g3_native.cpp LIBRARIES nitro_sdk)
     target_include_directories(test_g3_raster_rules PRIVATE "${gen4_common}/graphics")
 endfunction()
 

@@ -1,5 +1,31 @@
 {
   "nitro": {
+    "fx-mtx43": {
+      "sha256": "48032f344126d60612b0dce4aef3e767521d5aaa27b382809d70dd570242cbb4",
+      "output_sha256": "d4f4f0cd5d1e87c1364ef811c1f1f977e36c90a94cccbcd2edf3369078139e54",
+      "edits": [
+        [
+          110,
+          0,
+          "\tMTX_Identity43_(pDst);\n"
+        ],
+        [
+          156,
+          0,
+          "    pDst->_30 = pDst->_31 = pDst->_32 = 0;\n"
+        ],
+        [
+          168,
+          0,
+          "    pDst->_30 = pDst->_31 = pDst->_32 = 0;\n"
+        ],
+        [
+          180,
+          0,
+          "    pDst->_30 = pDst->_31 = pDst->_32 = 0;\n"
+        ]
+      ]
+    },
     "fs-overlay-resident": {
       "sha256": "66aac6083669358359981618c407c8d0627bf05e46a1bb3d2382b937a7ed0786",
       "output_sha256": "3d9782a77f4ac0b84206313f1bce417f21bbf4658c1e52a821db5cf903d53b93",
