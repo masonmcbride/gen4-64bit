@@ -157,7 +157,8 @@ When the build finishes, open the `games` folder and double-click
 **HeartGold.exe** or **Platinum.exe**. Keep the `runtime` folder next to
 them. For just one game, use `.\build.cmd heartgold` or `.\build.cmd platinum`.
 The optional `.\play.cmd platinum` and `.\play.cmd heartgold` shortcuts
-build a missing launcher and start the game muted.
+build a missing launcher and start the game with sound enabled by default.
+Set `GEN4_MUTE=1` before launching to play silently.
 
 ### Get updates
 

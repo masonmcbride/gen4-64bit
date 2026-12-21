@@ -1,6 +1,5 @@
 @echo off
 setlocal
-set "GEN4_MUTE=1"
 set "game=platinum"
 if "%~1"=="" goto play
 if /i "%~1"=="platinum" goto play
