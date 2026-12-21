@@ -65,8 +65,10 @@ def build_tools(source, inputs, pool):
     cc, cxx = (llvm / (name + suffix) for name in ('clang', 'clang++'))
     common = ['-O1', '-DNDEBUG', '-w', '-ftrivial-auto-var-init=zero', '-I' + str(inputs / 'include')]
     if windows:
-        common += ['-fms-runtime-lib=static', '-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX',
+        common += ['-D_CRT_SECURE_NO_WARNINGS', '-DNOMINMAX',
                    '-I' + str(HERE.parents[1] / 'build/cmake/windows/crt')]
+        if not os.environ.get('GEN4_MINGW'):
+            common.append('-fms-runtime-lib=static')
     tasks, links = [], []
 
     def compile_sources(files, includes=(), flags=(), batch=False):
@@ -90,8 +92,8 @@ def build_tools(source, inputs, pool):
         target.parent.mkdir(parents=True, exist_ok=True)
         args = [cxx if cpp else cc, *members]
         if windows:
-            args += ['-fuse-ld=lld', '-fms-runtime-lib=static', '-lshlwapi']
-            args += os.environ.get('GEN4_WINDOWS_LINK', '').split()
+            args += ['-fuse-ld=lld', '-static' if os.environ.get('GEN4_MINGW') else '-fms-runtime-lib=static',
+                     '-lshlwapi']
         if png:
             libraries = ('libpng16.lib', 'zlib.lib') if windows else ('liblibpng16.a', 'libzlib.a')
             args += [inputs / 'lib' / lib for lib in libraries]

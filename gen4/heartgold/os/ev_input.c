@@ -1,4 +1,5 @@
-/* The local planner can request a button or an unlocked Fly destination.
+/* The local planner can request a button, an unlocked Fly destination or,
+ * in the Pineco routine only, give the party's Impish Pineco an Exp. Share.
  * Game state, field move checks and task creation stay on the frame thread. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +8,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "bag.h"
 #include "field_system.h"
 #include "field_move.h"
 #include "field_warp_state.h"
@@ -26,10 +28,12 @@
 #include "constants/field_move_response.h"
 #include "constants/flags.h"
 #include "constants/global_fieldmap.h"
+#include "constants/heap.h"
 #include "constants/items.h"
 #include "constants/moves.h"
 #include "constants/pokemon.h"
 #include "constants/spawns.h"
+#include "constants/species.h"
 #include "constants/trainers.h"
 
 // main.c keeps the type of its public overlay state private.
@@ -41,12 +45,15 @@ extern struct MainOverlayState {
     MainOverlayArgs args;
 } gMainOverlayState;
 extern const OverlayManagerTemplate gOverlayTemplate_Battle;
+extern void HG_RuntimeSetFastForward(int enabled);
 
 static int battle_frame(OverlayManager *child, char *out, size_t size)
 {
     if (child->template.exec != gOverlayTemplate_Battle.exec) return -1;
     BattleSetup *setup = child->args;
-    if (!setup || setup->battleType != BATTLE_TYPE_NONE || setup->battleSpecial) return -1;
+    if (!setup || setup->battleSpecial) return -1;
+    BOOL roamer = setup->battleType == BATTLE_TYPE_ROAMER;
+    if (setup->battleType != BATTLE_TYPE_NONE && !roamer) return -1;
     // Battle_Run uses the same data pointer for several different work types.
     enum { BSTATE_BATTLE_MAIN = 9 };
     if (child->exec_state != 2 || child->proc_state != BSTATE_BATTLE_MAIN)
@@ -57,6 +64,10 @@ static int battle_frame(OverlayManager *child, char *out, size_t size)
     BattleMenuCursor cursor = input->menuCursor;
     BattleMon *lead = &bs->ctx->battleMons[BATTLER_PLAYER];
     BattleMon *foe = &bs->ctx->battleMons[BATTLER_ENEMY];
+    if (foe->shiny) {
+        fprintf(stderr, "[EV] Shiny encounter. Take control!\n");
+        return -1;
+    }
     const char *menu;
     switch (input->curMenuId) {
     case BATTLE_MENU_NONE:
@@ -67,14 +78,16 @@ static int battle_frame(OverlayManager *child, char *out, size_t size)
     // The previous menu ID can persist through the level-up stat panels.
     // Those panels wait for a face button and ignore directional input.
     case BATTLE_MENU_FIGHT: menu = foe->hp > 0 ? "moves" : "text"; break;
-    default: return -1; // Hand back move learning, switching and other prompts.
+    case BATTLE_MENU_KEEP_FORGET_MOVE: menu = "keep"; break;
+    case BATTLE_MENU_GIVE_UP_ON_MOVE: menu = "confirmkeep"; break;
+    default: return -1; // Hand back switching and other prompts.
     }
     return snprintf(out, size,
         "{\"stage\":\"battle\",\"menu\":\"%s\",\"cursor\":[%d,%d,%d],"
-        "\"foe\":%u,\"level\":%u,\"identity\":%u,\"species\":%u,\"hp\":%d,"
+        "\"foe\":%u,\"level\":%u,\"roamer\":%d,\"identity\":%u,\"species\":%u,\"hp\":%d,"
         "\"moves\":[%u,%u,%u,%u],\"pp\":[%u,%u,%u,%u]}\n",
         menu, cursor.enabled, cursor.menuX, cursor.menuY,
-        foe->species, foe->level, lead->personality, lead->species, lead->hp,
+        foe->species, foe->level, roamer, lead->personality, lead->species, lead->hp,
         lead->moves[0], lead->moves[1], lead->moves[2], lead->moves[3],
         lead->movePPCur[0], lead->movePPCur[1], lead->movePPCur[2], lead->movePPCur[3]);
 }
@@ -109,13 +122,43 @@ static u32 fly_options(FieldSystem *fs, int *slot)
     return mask;
 }
 
-static int field_frame(FieldSystem *fs, char *out, size_t size, u32 *fly, int *slot)
+static Pokemon *find_pineco(Party *party)
+{
+    Pokemon *target = NULL;
+    for (int i = 1; i < Party_GetCount(party); ++i) {
+        Pokemon *mon = Party_GetMonByIndex(party, i);
+        u32 species = GetMonData(mon, MON_DATA_SPECIES_OR_EGG, NULL);
+        if ((species == SPECIES_PINECO || species == SPECIES_FORRETRESS) && GetMonNature(mon) == NATURE_IMPISH) {
+            if (target) return NULL;
+            target = mon;
+        }
+    }
+    return target;
+}
+
+static int field_frame(FieldSystem *fs, char *out, size_t size, u32 *fly, int *slot, Pokemon **recipient)
 {
     PlayerAvatar *avatar = fs->playerAvatar;
     Party *party = SaveArray_Party_Get(fs->saveData);
     if (!avatar || !avatar->mapObject || !fs->location || !Party_GetCount(party) ||
         PlayerAvatar_GetState(avatar) != PLAYER_STATE_WALKING) return -1;
     Pokemon *lead = Party_GetMonByIndex(party, 0);
+    char share[192] = "";
+    if (getenv("HEARTGOLD_EV_PINECO")) {
+        Pokemon *mon = find_pineco(party);
+        if (!mon || GetMonData(lead, MON_DATA_SPECIES_OR_EGG, NULL) != SPECIES_STARYU) {
+            fprintf(stderr, "[EV] Need Staryu first and one Impish Pineco or Forretress in the party\n");
+            return -1;
+        }
+        *recipient = mon;
+#define TARGET(field) GetMonData(mon, MON_DATA_##field, NULL)
+        snprintf(share, sizeof(share),
+                 "\"share\":{\"identity\":%u,\"level\":%u,\"hp\":%u,\"item\":%u,\"pokerus\":%u,"
+                 "\"ev\":[%u,%u,%u,%u,%u,%u]},",
+                 TARGET(PERSONALITY), TARGET(LEVEL), TARGET(HP), TARGET(HELD_ITEM), TARGET(POKERUS),
+                 TARGET(HP_EV), TARGET(ATK_EV), TARGET(DEF_EV), TARGET(SPEED_EV), TARGET(SPATK_EV), TARGET(SPDEF_EV));
+#undef TARGET
+    }
     if (getenv("HEARTGOLD_EV_FLY")) *fly = fly_options(fs, slot);
     // Trainer battles end automation, so the flags stay fixed for this run.
     static char defeated[LAST_TRAINER_INDEX / 4 + 2];
@@ -132,12 +175,12 @@ static int field_frame(FieldSystem *fs, char *out, size_t size, u32 *fly, int *s
     }
 #define MON(field) GetMonData(lead, MON_DATA_##field, NULL)
     return snprintf(out, size,
-        "{\"stage\":\"field\",\"pos\":[%d,%u,%u],\"facing\":%u,\"period\":%d,"
+        "{\"stage\":\"field\",%s\"pos\":[%d,%u,%u],\"facing\":%u,\"period\":%d,"
         "\"fly\":%u,\"badges\":%d,\"defeated\":\"%s\","
         "\"species\":%u,\"identity\":%u,\"level\":%u,\"item\":%u,\"pokerus\":%u,"
         "\"hp\":%u,\"max_hp\":%u,\"status\":%u,\"ev\":[%u,%u,%u,%u,%u,%u],"
         "\"moves\":[%u,%u,%u,%u],\"pp\":[%u,%u,%u,%u]}\n",
-        fs->location->mapId, PlayerAvatar_GetXCoord(avatar), PlayerAvatar_GetZCoord(avatar),
+        share, fs->location->mapId, PlayerAvatar_GetXCoord(avatar), PlayerAvatar_GetZCoord(avatar),
         PlayerAvatar_GetFacingDirection(avatar), GF_RTC_GetTimeOfDayWildParam(),
         *fly, PlayerProfile_CountBadges(Save_PlayerData_GetProfile(fs->saveData)), defeated,
         MON(SPECIES_OR_EGG), MON(PERSONALITY), MON(LEVEL), MON(HELD_ITEM), MON(POKERUS),
@@ -199,9 +242,11 @@ uint16_t HG_EVInput(uint16_t buttons, int touch)
         }
         fd = planner_connect(path);
         if (fd < 0) goto stop;
+        if (getenv("HEARTGOLD_EV_FAST")) HG_RuntimeSetFastForward(1);
     }
     if (buttons || touch || !fs) goto stop;
-    char frame[768];
+    char frame[1024];
+    Pokemon *recipient = NULL;
     int length, slot = -1;
     u32 fly = 0;
     if (fs->processManager->child)
@@ -209,7 +254,7 @@ uint16_t HG_EVInput(uint16_t buttons, int touch)
     else if (!FieldSystem_IsPlayerMovementAllowed(fs))
         length = snprintf(frame, sizeof(frame), "{\"stage\":\"busy\"}\n");
     else
-        length = field_frame(fs, frame, sizeof(frame), &fly, &slot);
+        length = field_frame(fs, frame, sizeof(frame), &fly, &slot, &recipient);
     if (length < 0 || length >= (int)sizeof(frame)) {
         fprintf(stderr, "[EV] Unsupported party, movement, application or battle prompt\n");
         goto stop;
@@ -218,6 +263,17 @@ uint16_t HG_EVInput(uint16_t buttons, int touch)
     if (send(fd, frame, length, 0) != length || recv(fd, &key, 1, 0) != 1) goto stop;
     switch (key) {
     case 0: case 1: case 2: case 16: case 32: case 64: case 128: return key;
+    case 3: {
+        // The party menu uses these same operations for an empty held-item slot.
+        u32 item = ITEM_EXP__SHARE;
+        if (!recipient || GetMonData(recipient, MON_DATA_HELD_ITEM, NULL) != ITEM_NONE ||
+            !Bag_TakeItem(Save_Bag_Get(fs->saveData), item, 1, HEAP_ID_FIELD2)) {
+            fprintf(stderr, "[EV] Cannot give Exp. Share. Check the Bag and held item.\n");
+            goto stop;
+        }
+        SetMonData(recipient, MON_DATA_HELD_ITEM, &item);
+        return 0;
+    }
     }
     int id = key - 128;
     if (id >= SPAWN_NEW_BARK && id <= SPAWN_SAFARI && (fly & (1u << id)) &&
@@ -233,6 +289,7 @@ uint16_t HG_EVInput(uint16_t buttons, int touch)
         return 0;
     }
 stop:
+    HG_RuntimeSetFastForward(0);
     if (fd >= 0) close(fd);
     disabled = 1;
     fprintf(stderr, "[EV] Manual control restored\n");

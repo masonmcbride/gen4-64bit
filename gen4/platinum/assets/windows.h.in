@@ -1,8 +1,13 @@
 /* The native Windows tools consume and emit byte streams, including script pipes. */
+#ifdef __MINGW32__
+#define _GNU_SOURCE
+#endif
 #include <stdarg.h>
 #include <stdint.h>
 #include <direct.h>
+#ifndef __MINGW32__
 typedef intptr_t ssize_t;
+#endif
 #include <fcntl.h>
 #include <io.h>
 #include <stdio.h>
@@ -35,6 +40,7 @@ static inline ssize_t getline(char **line, size_t *size, FILE *stream)
     return (ssize_t)length;
 }
 
+#ifndef __MINGW32__
 static inline char *strndup(const char *source, size_t length)
 {
     length = strnlen(source, length);
@@ -64,3 +70,4 @@ static inline int asprintf(char **output, const char *format, ...)
     va_end(args);
     return size;
 }
+#endif

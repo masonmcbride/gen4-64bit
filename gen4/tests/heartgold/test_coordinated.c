@@ -120,6 +120,11 @@ static void check_coordinated(void) {
     assert((u8 *)REG_BLDALPHA_ADDR - (u8 *)REG_BLDCNT_ADDR == 2);
     assert((u8 *)REG_BLDY_ADDR - (u8 *)REG_BLDCNT_ADDR == 4);
     assert((u8 *)REG_DB_BLDY_ADDR - (u8 *)REG_DB_BLDCNT_ADDR == 4);
+    /* Petrel's opening blend and the second screen use independent registers. */
+    G2_SetBlendAlpha(GX_BLEND_PLANEMASK_BG1, 0x3d, 12, 4);
+    G2S_SetBlendAlpha(0, 17, 7, 10);
+    assert(reg_G2_BLDCNT == 0x3d42 && reg_G2_BLDALPHA == 0x040c);
+    assert(reg_G2S_DB_BLDCNT == 0x1140 && reg_G2S_DB_BLDALPHA == 0x0a07);
     reg_G2_BLDALPHA = 0x4567;
     G2x_SetBlendBrightness_((u64)(uintptr_t)REG_BLDCNT_ADDR,1,-5);
     assert(reg_G2_BLDY == 5 && reg_G2_BLDALPHA == 0x4567);

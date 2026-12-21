@@ -83,11 +83,11 @@ fs::path project_directory()
 {
     auto directory = environment_path("GEN4_PROJECT_DIR");
     if (!directory.empty()) return directory;
-    // A directly opened native binary can inherit an unrelated working directory.
-    // Only accept the root that owns this build tree.
+    // Finder and a directly opened binary can inherit an unrelated working directory.
+    // Only accept the checkout that owns this app bundle or build tree.
     directory = fs::canonical(fs::u8path(executable)).parent_path();
     while (directory.has_relative_path()) {
-        if (directory.filename() == "build") {
+        if (directory.filename() == "build" || directory.filename() == "games") {
             auto root = directory.parent_path();
             if (fs::is_directory(root / "gen4") && fs::is_regular_file(root / "run_cmd"))
                 return root;
@@ -211,6 +211,10 @@ fs::path built_cartridge(const Directories &paths)
     if (paths.size() == 1 && fs::is_regular_file(paths.front() / "source-cartridge.nds"))
         return paths.front() / "source-cartridge.nds";
     const auto output = fs::canonical(fs::u8path(executable)).parent_path().parent_path();
+#ifndef _WIN32
+    if (output.filename() == "Contents")
+        return output / "Resources" / cartridge_name;
+#endif
     for (auto directory : {"obj/cartridge", "generated/cartridge"})
         if (fs::is_regular_file(output / directory / cartridge_name)) return output / directory / cartridge_name;
     return find_input(paths, "source-cartridge.nds");

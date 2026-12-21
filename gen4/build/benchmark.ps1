@@ -2,7 +2,7 @@
 param(
     [string]$Source = 'https://github.com/masonmcbride/gen4-64bit.git',
     [string]$Branch = 'main',
-    [string]$Destination = (Join-Path (Get-Location) ('pt-' + [guid]::NewGuid().ToString('N').Substring(0, 6)))
+    [string]$Destination = (Join-Path "$PSScriptRoot/../../build" ('pt-' + [guid]::NewGuid().ToString('N').Substring(0, 6)))
 )
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {
@@ -10,10 +10,19 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitO
 }
 if (Test-Path -LiteralPath $Destination) { throw 'Choose a new destination for the clean build.' }
 $Destination = [IO.Path]::GetFullPath($Destination)
+$root = [IO.Path]::GetFullPath("$PSScriptRoot/../../")
+if (!$Destination.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The benchmark destination must be inside this checkout.'
+}
 $eventName = 'Local\Gen4Frame-' + [guid]::NewGuid().ToString('N')
 $frame = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $eventName)
 $previous = @{}
 try {
+    $scratch = [IO.Directory]::CreateDirectory((Join-Path $root 'build/tmp'))
+    foreach ($key in 'TEMP','TMP','TMPDIR') {
+        $previous[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key, $scratch.FullName)
+    }
     # Use the freshly generated cartridge and an isolated profile.
     foreach ($key in 'GEN4_MUTE','GEN4_FIRST_FRAME_EVENT','GEN4_RUNTIME_DIR','PLATINUM_CARTRIDGE','PLATINUM_SAVE','PLATINUM_FIRMWARE') {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)

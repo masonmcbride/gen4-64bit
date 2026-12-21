@@ -50,8 +50,35 @@ Pokémon that knows Fly in the party. This example uses Aura Sphere in move
 slot 2. Omit `--move 2` for automatic move selection. Stand on foot and
 release the controls to begin. A button press or touchscreen tap stops the
 routine. **Save in game yourself** to keep the results. The trainer never
-saves, equips items or changes party order. A normal `./run_cmd heartgold`
-launch leaves it off.
+saves or changes party order. A normal `./run_cmd heartgold` launch leaves it off.
+
+To train Impish Pineco, put a fully trained Staryu first and exactly one
+Impish Pineco or Forretress elsewhere in the party. Staryu earns EVs too
+until it reaches the cap. Give Pineco the Exp. Share or leave its item slot
+empty and keep the Exp. Share in the Bag.
+
+```sh
+python3 gen4/training/train.py --pineco
+```
+
+This preset equips the Exp. Share if needed, checks Pineco's EVs after
+each battle and aims for **252 HP, 252 Defense and 4 Special Defense**.
+It fast-forwards, uses Fly when available, limits opponents to level 12,
+and declines moves that would replace an existing move. Normal speed and
+sound return when you take control.
+
+For Staryu, start on foot in Sprout Tower with the Macho Brace and Water
+Gun in slot 1. This preset resumes from the lead's existing EVs.
+
+```sh
+python3 gen4/training/train.py --sprout
+```
+
+It trains Speed on 2F, then looks for Mareep and Hoppip on Route 32.
+At night it uses Gastly on 2F and Drowzee near Goldenrod, so keep a Fly
+user in the party with Goldenrod unlocked. It limits foes to level 12,
+declines new moves, and runs from roamers. Add `--target speed=252`
+to stop after Speed. Save manually when control returns.
 
 `--macho-brace` waits for the lead to hold the item. `--fly` checks the Storm
 Badge, party moves, current field restrictions and unlocked destinations in
@@ -99,8 +126,10 @@ levels below the lead by default. It heads for a nurse below 75% HP, on a
 status condition, or when usable moves are low on PP. It runs from encounters
 on the way. Keep an eye on the game. A failed escape, an ability, or an
 opponent's own move can still affect the outcome. Unexpected battle types,
-move-learning prompts, an unreachable goal or a prolonged stall return
-control to you. Restart the trainer after handling the interruption.
+an unreachable goal, a shiny encounter or a prolonged stall return control
+to you. Both `--sprout` and `--pineco` flee roamers and keep existing moves.
+Other runs stop for these decisions. Restart the trainer after handling
+the interruption.
 
 [HeartGold data and controls](gen4/training/heartgold.py) read the local
 source checkout. The first run caches the walking graph under `build/training/`.
@@ -113,88 +142,99 @@ Only HeartGold has a live adapter today.
 
 ## Windows x86-64
 
-Start in cmd.exe or PowerShell with Git for Windows on PATH and a short checkout
-path. The normal build sets up its own tools without installing Visual Studio
-or the full Windows SDK. Running the game requires a Vulkan graphics driver.
+Use 64-bit Windows 10 or 11 on an Intel or AMD PC with a Vulkan 1.1 graphics
+driver. Install [Git for Windows](https://git-scm.com/install/windows) with
+the default command-line option. Open a new PowerShell or Command Prompt
+in a short, writable folder. Allow about **3 GB free** for the first build.
 
 ```bat
 git clone https://github.com/masonmcbride/gen4-64bit.git
 cd gen4-64bit
-.\play.cmd platinum
+.\build.cmd
 ```
 
-The play command builds the game if its launcher is missing, then starts
-it muted. Use `.\play.cmd heartgold` for HeartGold. To rebuild after pulling
-changes, run `.\build.cmd platinum`, `.\build.cmd heartgold`, or `.\build.cmd`
-for both. Double-click the launcher in `games` to play with sound.
+When the build finishes, open the `games` folder and double-click
+**HeartGold.exe** or **Platinum.exe**. Keep the `runtime` folder next to
+them. For just one game, use `.\build.cmd heartgold` or `.\build.cmd platinum`.
+The optional `.\play.cmd platinum` and `.\play.cmd heartgold` shortcuts
+build a missing launcher and start the game muted.
 
-### What downloads
+### Get updates
 
-Windows `curl.exe` retrieves
-[Astral's uv installer](https://docs.astral.sh/uv/getting-started/installation/).
-The script installs uv under `%LOCALAPPDATA%\gen4\uv`. Only uv supplies
-[managed CPython](https://docs.astral.sh/uv/concepts/python-versions/#requiring-or-disabling-managed-python-versions),
-CMake and Ninja.
+Close both games, open a terminal in the same `gen4-64bit` folder and run
 
-The build reuses a native Windows x64 LLVM 23 installation on PATH or in
-the standard LLVM folders. Otherwise it downloads **75.4 MB** from the
-[official LLVM 23.1.7 release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.7).
-It checks each byte range against a pinned SHA-256 before extracting the
-compiler, linker, headers and tools to `%LOCALAPPDATA%\gen4\llvm\23.1.7`.
-It leaves the system PATH unchanged. Set `GEN4_LLVM_ROOT` only to override
-automatic selection.
-
-The build checks whether Clang can compile and link against an existing
-Windows SDK and Microsoft C++ installation. If that fails, it fetches
-**9.84 MB** of SHA-256 pinned ranges from Microsoft's SDK and Visual C++
-packages. These supply the C and C++ headers, static C++ and startup libraries,
-and import libraries for Kernel32 and the Universal CRT. The project declares
-the remaining [Windows interfaces](gen4/common/runtime/windows/api) and
-generates their import libraries locally with LLD. Windows provides the DLLs.
-The cache lives under `%LOCALAPPDATA%\gen4\runtime`.
-
-LLVM and the Microsoft files together are **85.27 MB** on a machine missing
-both. Git, the checkout, uv, Python, CMake, Ninja and the source repositories
-below add to that total. A proxy must allow HTTPS byte ranges. If a range
-fails verification, setup stops without installing the incomplete download.
-
-Run `.\build.cmd --check-tools` to set up the tools and link a small Windows
-C++ program without fetching game sources. The optional `--tests` compiler
-build requires a full LLVM 23 development tree, the Windows SDK and MSVC.
-
-| Build | Automatically fetched sources |
-| --- | --- |
-| Both games | libntr, pokeheartgold, Vulkan-Headers, glslang, libpng and zlib |
-| Platinum only | pokeplatinum, metang and yyjson |
-
-The build fetches the required Git revisions from the [source list](gen4/build/sources.lock.json)
-automatically. It checks existing checkouts and preserves local libntr work.
-Platinum uses libntr for Download Play and its ARM7 wireless compiler.
-The HeartGold sources include graphics, sound, networking and voice chat.
-Platinum uses a sparse checkout of shared files. Building HeartGold later
-fetches the remaining game files automatically. With --tests, a locally
-installed spirv-val.exe also checks compiled shaders when available.
-
-The build compiles the resource processors from source. Platinum's
-[data recipes](gen4/platinum/assets/data.json) list commands and dependencies.
-They contain no game binaries. Regenerate the list when changing the upstream
-resource rules using [recipes.py](gen4/platinum/assets/recipes.py) on a configured
-macOS resource tree. The build uses the archive members supplied by upstream
-for assets without editable originals.
-
-### Measure a clean Platinum build
-
-On Windows, run the following from PowerShell. Use
-`-Source` and `-Branch` to select another Git remote or branch.
-
-```powershell
-.\gen4\build\benchmark.ps1
+```bat
+git pull --ff-only
+.\build.cmd
 ```
 
-The timer starts before Git clone and stops at the first muted frame. The
-script creates a separate checkout and writes `build\first-frame.json`.
-It reuses installed tools and any existing uv cache. The one-minute target
-has not been verified on Windows.
+Saves and firmware stay in `profile\heartgold` and `profile\platinum`.
+Keep this checkout when updating. If Git reports conflicting edits, save your
+changes before trying the pull again. The build reads your working files,
+including edits you have yet to commit.
+
+The build checks each game's inputs and the installed files. Unchanged games
+skip compilation and source downloads. A change to shared code rebuilds both
+games. A rebuild fetches the required upstream sources again and reuses the
+cached tools. Use `.\build.cmd --clean` to force a rebuild. If setup fails,
+check the error, close any open game and run the same command again.
+
+### Downloads and disk space
+
+Git is the only manual tool install. The script uses Windows PowerShell and
+`curl.exe` to fetch [uv](https://docs.astral.sh/uv/), CMake and Ninja. uv
+manages Python and the build environment inside `build\`. The script probes
+existing x64 Clang 23 installations. On a stock PC it downloads only the
+required parts of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261202).
+The network must allow HTTPS byte ranges. SHA-256 hashes in the
+[source lock](gen4/build/sources.lock.json) check the downloads. The games
+link C++ support statically and use the Universal C Runtime in Windows.
+The build installs no Windows SDK, Visual Studio or separate Visual C++ package.
+It leaves your system PATH unchanged.
+
+| First build of both games | Approximate download |
+| --- | ---: |
+| Main Git clone | 11.54 MB |
+| uv and managed Python | 42.19 MB |
+| CMake and Ninja | 36.71 MB |
+| x64 compiler, headers and libraries | 80.79 MB |
+| Pinned upstream Git sources | 114.90 MB |
+| **Total before protocol overhead** | **286 MB** |
+
+The Git estimates use the pack sizes from a fresh clone and the nine source
+checkouts. These include libntr, pokeheartgold, pokeplatinum, metang,
+Vulkan-Headers, glslang, libpng, zlib and yyjson. Resource tools compile
+locally. Platinum's [recipes](gen4/platinum/assets/data.json) can be regenerated
+with [recipes.py](gen4/platinum/assets/recipes.py) on a configured macOS tree.
+
+On a fresh checkout, the default build stages sources, compiler files and
+intermediate outputs under `build\`. It checks each game before replacing
+its installed files. It removes the staging folders and retains the managed
+Python interpreter, verified downloads and two small build records. The
+batch file redirects temporary and application data paths into the project
+for its own process and children.
+
+The target is **500 MB** after cleanup, counting all file lengths including
+`.git`, both games, source and caches. The validation checkout used about
+**464.5 MB** after cleanup, including 242 MB for both games. Estimated working
+space reached **2.6 GB** with the expanded tools and build trees present.
+These figures come from a macOS cross-build and Windows tool runs under Wine.
+A full native Windows build and graphics test are still needed. File allocation
+on disk, Git history and extra user files can change these numbers.
+
+### Developer options
+
+- `.\build.cmd --check-tools` checks the toolchain without fetching game sources.
+- `.\build.cmd --keep-build` retains editable sources and incremental build trees.
+  A checkout with an existing `upstream\` directory keeps using that layout
+  to preserve local work. `--setup-only` also creates that directory. These
+  development layouts use more disk space than the default player build.
+- `.\build.cmd --tests` requires an installed LLVM 23 development tree.
+  Set `GEN4_LLVM_ROOT` to choose a particular compatible installation.
+- Run `.\gen4\build\benchmark.ps1` in PowerShell to time a separate Platinum
+  clone through its first muted frame. The default destination is inside
+  `build\`. The script writes `build\first-frame.json` in that clone.
+  The one-minute target remains unverified.
 
 ## Build and runtime options
 

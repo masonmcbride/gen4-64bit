@@ -658,7 +658,6 @@ function(gen4_windows_sdk)
     target_compile_options(nitro_config INTERFACE -ffunction-sections -fdata-sections)
     set(native_sdk "${GEN4_GENERATED}/sdk")
     gen4_sdk_libraries(fs-overlay)
-    target_link_options(nitro_sdk INTERFACE LINKER:/opt:ref)
 endfunction()
 
 # Both ports build the SDK from the same revision and source manifests.
@@ -731,7 +730,20 @@ function(gen4_macos_sdk game title)
     find_library(QUARTZCORE QuartzCore REQUIRED)
     find_library(AUDIOTOOLBOX AudioToolbox REQUIRED)
     find_library(GAMECONTROLLER GameController REQUIRED)
-    add_library(hg_desktop STATIC "${gen4_common}/runtime/macos/desktop.mm")
+    # Embed the same icon Finder uses so a direct launch also has a Dock icon.
+    add_executable(gen4_iconset "${gen4_root}/gen4/build/macos_icon.mm")
+    target_compile_options(gen4_iconset PRIVATE -fobjc-arc)
+    target_link_libraries(gen4_iconset PRIVATE "${APPKIT}")
+    set(banner "${game_source}/${game}.us/icon.png")
+    set(icons "${PROJECT_BINARY_DIR}/desktop")
+    add_custom_command(OUTPUT "${icons}/Game.icns" "${icons}/GameIcon.inc"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${icons}/Game.iconset"
+        COMMAND gen4_iconset "${banner}" "${icons}/Game.iconset"
+        COMMAND /usr/bin/iconutil -c icns "${icons}/Game.iconset" -o "${icons}/Game.icns"
+        COMMAND /usr/bin/xxd -i -n gameIcon "${icons}/Game.icns" "${icons}/GameIcon.inc"
+        DEPENDS gen4_iconset "${banner}" VERBATIM)
+    add_library(hg_desktop STATIC "${gen4_common}/runtime/macos/desktop.mm" "${icons}/GameIcon.inc")
+    target_include_directories(hg_desktop PRIVATE "${icons}")
     target_include_directories(hg_desktop PRIVATE "${gen4_common}/runtime/macos" "${gen4_common}/runtime")
     target_compile_features(hg_desktop PRIVATE cxx_std_17)
     target_compile_options(hg_desktop PRIVATE -fobjc-arc)

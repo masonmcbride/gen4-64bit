@@ -95,7 +95,7 @@ static void configure() {
       @"config":@{@"tree":@{@"p":@[@78,@414,@168],@"facing":@64},@"heal_facing":@64,
         @"routes":@{@"heal":@[step(78,414,168,16),step(78,415,168,64),step(81,8,13,0)],
                     @"return":@[step(81,8,13,128),step(78,415,168,32),step(78,414,168,0)]}}};
-    NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *file = [NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSData *data=[NSJSONSerialization dataWithJSONObject:config options:0 error:NULL];
     assert([data writeToFile:file atomically:YES]);
     assert(HG_TrainerConfigure(file.UTF8String)==0);

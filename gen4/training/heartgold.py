@@ -22,6 +22,7 @@ CACHE = ROOT / "build/training/heartgold.json.gz"
 
 STATS = ("hp", "atk", "def", "speed", "spatk", "spdef")
 MACHO_BRACE = 215
+EXP_SHARE = 216
 PERIODS = ("morn", "day", "nite")
 WEIGHTS = (20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1)
 # Order matches the field engine's facing directions.
@@ -282,6 +283,10 @@ def attack(data, frame, foe, slot, ignore_pp=False):
 
 def battle_button(frame, slot):
     enabled, x, y = frame["cursor"]
+    if frame["menu"] == "keep":
+        return "b"
+    if frame["menu"] == "confirmkeep":
+        return "up" if not enabled or y else "a"
     if frame["menu"] == "command":
         if slot is None:
             if not enabled or y == 0:

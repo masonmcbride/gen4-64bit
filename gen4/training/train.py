@@ -8,7 +8,24 @@ import sys
 import tempfile
 
 import heartgold as hg
-from routine import DIRECTIONS, Routine, Stop, World, approved, remaining
+from routine import DIRECTIONS, NoLoop, Routine, Stop, World, approved, remaining
+
+
+class SproutWorld(World):
+    """Train a low-level Water type without fighting Route 38's Raticate."""
+
+    def encounter_tables(self, period, left):
+        # Keep all exits and healing paths available. Only restrict the patrol.
+        night = hg.PERIODS[period] == "nite"
+        if left is None or left[hg.STATS.index("speed")] or (night and left[hg.STATS.index("spatk")]):
+            zone = "SPROUT_TOWER_2F"
+        elif not night:
+            zone = "ROUTE_32"  # Mareep and Hoppip near Violet
+        else:
+            zone = "ROUTE_34"  # Drowzee near Goldenrod
+        for area, slots in super().encounter_tables(period, left):
+            if self.data["maps"][area] == zone:
+                yield area, slots
 
 
 def spread(text):
@@ -38,8 +55,19 @@ def preview(world, args):
         if town not in towns:
             raise Stop(f"Unknown Fly destination {town}. Choose from {', '.join(towns)}")
         fly |= 1 << towns[town]
-    plan = world.plan(start, hg.PERIODS.index(args.time), allowed, args.max_level or 25, left, fly)
+    route = hg.PERIODS.index(args.time), allowed, args.max_level or 25, left, fly
+    approach = [start]
+    try:
+        plan = world.plan(start, *route)
+    except NoLoop:
+        # Match live navigation when an indoor start needs an outdoor Fly tile.
+        approach = world.exit_path(start) if fly else []
+        if len(approach) < 2:
+            raise
+        plan = world.plan(approach[-1], *route)
     print(f"From {world.describe(start)}")
+    if len(approach) > 1:
+        print(f"Walk {len(approach)-1} steps outside to {world.describe(approach[-1])}.")
     print(world.summary(plan))
     if args.script:
         def walk(path, flight=None, origin=None):
@@ -48,7 +76,8 @@ def preview(world, args):
                 actions.append(dict(pos=world.tiles[origin], action=f"fly:{flight}", landing=world.tiles[path[0]]))
             return actions + [{"pos": world.tiles[n], "action": DIRECTIONS[world.edges[n][d]]}
                               for n, d in zip(path, path[1:])]
-        script = dict(approach=walk(plan.approach, plan.fly, start), patrol=walk([*plan.patrol, plan.patrol[0]]),
+        script = dict(approach=walk(approach) + walk(plan.approach, plan.fly, approach[-1]),
+                      patrol=walk([*plan.patrol, plan.patrol[0]]),
                       heal=walk(plan.heal, plan.heal_fly, plan.patrol[0]) + [dict(pos=world.tiles[plan.heal[-1]], action="heal")],
                       back=walk(plan.back), opponents=sorted(world.data["species"][s] for s in plan.opponents))
         with open(args.script, "x") as stream:
@@ -56,7 +85,7 @@ def preview(world, args):
             stream.write("\n")
 
 
-KEYS = {"wait": 0, "a": 1, "b": 2, "right": 16, "left": 32, "up": 64, "down": 128}
+KEYS = {"wait": 0, "a": 1, "b": 2, "give_share": 3, "right": 16, "left": 32, "up": 64, "down": 128}
 KEYS.update({f"fly:{i}": 128 + i for i in range(1, 25)})
 
 
@@ -77,13 +106,17 @@ def play(routine):
         raise Stop("Live control requires the macOS HeartGold build")
     # The shell launcher may close inherited descriptors. Use a private,
     # short-lived socket in a mode-0700 directory, with no network listener.
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as server:
+    scratch = hg.ROOT / "build/tmp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as directory, socket.socket(socket.AF_UNIX) as server:
         path = directory + "/input"
         server.bind(path)
         server.listen(1)
         server.settimeout(0.5)
         lead = routine.world.data["species"][routine.species]
         env = dict(os.environ, HEARTGOLD_EV_SOCKET=path, HEARTGOLD_EV_LEAD=str(routine.species))
+        if routine.pineco:
+            env.update(HEARTGOLD_EV_PINECO="1", HEARTGOLD_EV_FAST="1")
         if routine.fly:
             env["HEARTGOLD_EV_FLY"] = "1"
         if routine.brace:
@@ -105,8 +138,15 @@ def play(routine):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--species", default="RAIKOU", type=str.upper, help="required party lead")
-    parser.add_argument("--target", type=spread, default="spatk=252,speed=252,spdef=4",
+    parser.add_argument("--species", type=str.upper,
+                        help="required party lead (default Raikou, Staryu with --sprout or --pineco)")
+    presets = parser.add_mutually_exclusive_group()
+    presets.add_argument("--pineco", action="store_true",
+                         help="give Impish Pineco the Exp. Share and use Staryu to train HP, Defense and Sp. Def")
+    presets.add_argument("--sprout", action="store_true",
+                        help="train Staryu from Sprout Tower with Macho Brace, slot 1 and Fly. "
+                             "Declines new moves and flees roamers")
+    parser.add_argument("--target", type=spread,
                         help="final EVs, e.g. speed=252,spatk=252,spdef=4. Unlisted stats stay fixed")
     parser.add_argument("--max-level", type=int, help="maximum opponent level (default lead level minus 5)")
     parser.add_argument("--move", type=int, choices=range(1, 5), help="use only this move slot")
@@ -122,6 +162,26 @@ def main():
     group.add_argument("--pokerus", action="store_true")
     group.add_argument("--script", help="write preview actions to a new JSON file")
     args = parser.parse_args()
+    if args.pineco:
+        if args.species not in (None, "STARYU") or args.macho_brace or args.item:
+            parser.error("--pineco uses a Staryu lead and an Exp. Share on Pineco")
+        args.species = "STARYU"
+        args.fly = args.fly or not args.start
+        args.max_level = 12 if args.max_level is None else args.max_level
+        args.target = args.target or spread("hp=252,def=252,spdef=4")
+    else:
+        args.target = args.target or spread("spatk=252,speed=252,spdef=4")
+    if args.sprout:
+        args.species = args.species or "STARYU"
+        if not args.start:
+            args.move = args.move or 1
+            args.fly = True
+        args.max_level = 12 if args.max_level is None else args.max_level
+        args.macho_brace = True
+        if any(n and stat not in ("speed", "spatk", "spdef") for stat, n in zip(hg.STATS, args.target)):
+            parser.error("--sprout supports only speed, spatk and spdef")
+    else:
+        args.species = args.species or "RAIKOU"
     if args.max_level is not None and not 1 <= args.max_level <= 100:
         parser.error("--max-level must be between 1 and 100")
     if args.item and args.macho_brace:
@@ -138,13 +198,20 @@ def main():
         return 0
     if args.species not in data["species"][1:]:
         parser.error(f"Unknown species {args.species}")
-    world = World(data)
+    world = SproutWorld(data) if args.sprout else World(data)
     if args.start:
         preview(world, args)
         return 0
+    if args.sprout:
+        print(f"Sprout Tower will use slot {args.move}, decline new moves and flee roamers. Save manually when done.")
+    if args.pineco:
+        print("Training Impish Pineco via Exp. Share. Staryu also earns EVs until its cap. "
+              "Fast-forwarding battles and travel. Existing moves stay. Save manually when done.", flush=True)
     routine = Routine(world, hg, data["species"].index(args.species), args.target,
                       args.move - 1 if args.move else None, args.max_level,
-                      log=lambda line: print(line, flush=True), fly=args.fly, brace=args.macho_brace)
+                      log=lambda line: print(line, flush=True), fly=args.fly, brace=args.macho_brace,
+                      keep_moves=args.sprout or args.pineco, flee_roamers=args.sprout or args.pineco,
+                      pineco=args.pineco)
     return play(routine)
 
 

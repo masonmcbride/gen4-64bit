@@ -283,7 +283,9 @@ class PlazaStats:
 def self_test():
     import tempfile
 
-    with tempfile.TemporaryDirectory() as directory:
+    scratch = Path(__file__).resolve().parents[3] / 'build/tmp'
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
         server = PlazaStats(directory)
 
         pid = 12345

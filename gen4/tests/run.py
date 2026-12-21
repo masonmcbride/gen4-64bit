@@ -8,6 +8,7 @@ import shlex
 from struct import iter_unpack, unpack_from
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import time
@@ -264,7 +265,9 @@ def ds_checks():
 
 class DependencyTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
+        scratch = ROOT / "build/tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name) / "workspace"
         self.root.mkdir()
@@ -344,95 +347,187 @@ class DependencyTests(unittest.TestCase):
 
     def test_windows_build_uses_only_managed_python(self):
         script = (ROOT / "build.ps1").read_text()
-        self.assertIn("https://astral.sh/uv/", script)
+        self.assertIn("Get-BuildDownload $tools.windows_uv", script)
+        self.assertIn("Get-FileHash -Algorithm SHA256", script)
+        self.assertIn("UV_PYTHON_INSTALL_DIR", script)
+        self.assertIn("UV_CACHE_DIR", script)
+        self.assertNotIn("uv python dir", script)
+        for key in ("TEMP", "TMP", "TMPDIR", "APPDATA", "LOCALAPPDATA"):
+            self.assertIn('set "' + key + '=', (ROOT / "build.cmd").read_text())
         self.assertIn("--managed-python", script)
         self.assertIn("--isolated", script)
         self.assertIn("--script", script)
         for file in ("build.ps1", "build.cmd", "play.cmd", "gen4/build/benchmark.ps1"):
-            self.assertNotRegex((ROOT / file).read_text().lower(), r"\.zip|\.bundle|source_kit|--package")
+            self.assertNotRegex((ROOT / file).read_text().lower(), r"\.zip\b|\.bundle|source_kit|--package")
         self.assertNotRegex(script.lower(), r"python[\d.]*\.exe|pip install|tools\.tar|pacman|msys|mingw")
         pins = (ROOT / "gen4/build/sources.lock.json").read_text().lower()
-        self.assertNotRegex(pins, r"msys|mingw|python-build-standalone")
+        self.assertNotRegex(pins, r"download.visualstudio|microsoft.windows.sdk|windows_runtime|msys|python-build-standalone")
+        tools = json.loads(pins)["toolchains"]
+        self.assertIn(f"/{tools['uv_version']}/", tools["windows_uv"]["url"])
+        for name, wheel in zip(["cmake", "ninja"], tools["windows_wheels"], strict=True):
+            self.assertIn(f"/{name}-{tools[name + '_version']}-", wheel["url"])
+            self.assertTrue(wheel["url"].endswith("win_amd64.whl"))
         self.assertEqual(project.settings("windows-x86_64")["GEN4_TRIPLE"], "x86_64-pc-windows-msvc")
+
+    def test_windows_ninja_package_paths(self):
+        from importlib.metadata import PackagePath
+        from pathlib import PureWindowsPath
+
+        site = self.root / "Lib/site-packages"
+        site.mkdir(parents=True)
+        ninja = self.root / "Scripts/ninja.exe"
+        ninja.parent.mkdir()
+        ninja.touch()
+        with patch("importlib.metadata.distribution") as distribution:
+            package = distribution.return_value
+            # Emulate Windows path handling on every test host.
+            package.locate_file.side_effect = lambda p: site / PureWindowsPath(p).as_posix()
+            for name in (r"..\..\Scripts\ninja.exe", "../../Scripts/ninja.exe"):
+                with self.subTest(record=name):
+                    package.files = [PackagePath("ninja/__init__.py"), PackagePath(name)]
+                    for entry in package.files:
+                        entry.dist = package
+                    self.assertEqual(project.windows_ninja(), ninja.resolve())
+            package.files = []
+            with self.assertRaisesRegex(SystemExit, "ninja.exe"):
+                project.windows_ninja()
 
     def test_windows_llvm_download(self):
         import io
-        import lzma
-        import tarfile
-        pin = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())["toolchains"]["windows_llvm"]
-        self.assertTrue(pin["url"].startswith("https://github.com/llvm/llvm-project/releases/download/"))
-        self.assertLess(sum(block["size"] for block in pin["ranges"]), 76_000_000)
-        # Use a real raw LZMA2 stream, with unrelated data on either side of the tar records.
-        archive = io.BytesIO()
-        with tarfile.open(fileobj=archive, mode="w:") as stream:
-            for name in ("bin/clang-cl.exe", "bin/ld64.lld.exe", "bin/llvm-rc.exe",
-                         "bin/llvm-objcopy.exe", "bin/llvm-readelf.exe", "bin/llvm-ranlib.exe",
-                         "lib/clang/23/include/stddef.h", "lib/clang/23/lib/windows/clang_rt.builtins-x86_64.lib"):
-                info = tarfile.TarInfo("llvm/" + name)
-                info.size = len(name)
-                stream.addfile(info, io.BytesIO(name.encode()))
-        data = lzma.compress(b"prefix" + archive.getvalue() + b"suffix", format=lzma.FORMAT_RAW,
-                             filters=[{"id": lzma.FILTER_LZMA2}])
-        block = dict(start=0, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
-                     tar_start=6, tar_end=6 + len(archive.getvalue()))
-        root = self.root / pin["version"]
-        with self.assertRaisesRegex(ValueError, "SHA-256"):
-            windows_llvm.extract_block(data[:-1], block, root)
-        with self.assertRaisesRegex(ValueError, "SHA-256"):
-            windows_llvm.extract_block(bytes(len(data)), block, root)
-        self.assertFalse(root.exists())
-        windows_llvm.extract_block(data, block, root)
-        self.assertEqual((root / "bin/clang++.exe").read_bytes(), b"bin/clang-cl.exe")
-        self.assertEqual((root / "bin/lld-link.exe").read_bytes(), b"bin/ld64.lld.exe")
-        self.assertEqual((root / "bin/llvm-ar.exe").read_bytes(), b"bin/llvm-ranlib.exe")
-        self.assertEqual(windows_llvm.install(pin, self.root, "offline"), root)
-
-    def test_windows_runtime_downloads(self):
-        tools = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())["toolchains"]
-        packages = tools["windows_runtime"]
-        for package in packages:
-            self.assertTrue(package["url"].startswith(("https://download.visualstudio.microsoft.com/",
-                                                       "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp")))
-        blocks = [b for p in packages for b in p["ranges"]]
-        self.assertLess(sum(b["size"] for b in blocks), 10_000_000)
-        self.assertEqual({b["name"] for b in blocks}, {"vc.vsix", "ucrt", "libcmt.lib", "libcpmt.lib",
-                         "libvcruntime.lib", "oldnames.lib", "kernel32.lib", "ucrt.lib"})
-        imports = windows_llvm.imports()
-        self.assertIn("CreateWindowExW", imports["user32"])
-        self.assertIn("inet_pton", imports["ws2_32"])
-        self.assertNotIn("kernel32", imports)
-        for exports in imports.values():
-            self.assertEqual(len(exports), len(set(exports)))
-
-    def test_windows_runtime_extraction(self):
-        import io
         import zipfile
-        import zlib
-
-        def archive(entries, *, local_only=False):
-            output = io.BytesIO()
-            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as package:
-                for name, data in entries.items():
-                    package.writestr(name, data)
-                end = output.tell()
-            return output.getvalue()[:end] if local_only else output.getvalue()
-
-        def extract(name, data):
-            block = dict(name=name, start=32, size=len(data), sha256=hashlib.sha256(data).hexdigest())
+        tools = json.loads((ROOT / "gen4/build/sources.lock.json").read_text())["toolchains"]
+        source = tools["windows_llvm"]
+        self.assertTrue(source["url"].startswith("https://github.com/mstorsjo/llvm-mingw/releases/download/"))
+        self.assertLess(sum(block["size"] for block in source["ranges"]), 81_000_000)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as stream:
+            for name in windows_llvm.BIN:
+                stream.writestr("sdk/bin/" + name, name.encode())
+            stream.writestr("sdk/include/c++/v1/vector", b"vector")
+            skipped = stream.fp.tell()
+            stream.writestr("sdk/bin/lldb.exe", b"unused")
+            end = stream.fp.tell()
+        data = archive.getvalue()
+        pin = dict(version="23.1.7", url="https://example.invalid/sdk.zip", ranges=[], archive_sha256=hashlib.sha256(data).hexdigest())
+        cache = self.root / "downloads"
+        cache.mkdir()
+        for start, buf in ((0, data[:skipped]), (end, data[end:])):
+            block = dict(start=start, size=len(buf), sha256=hashlib.sha256(buf).hexdigest())
+            pin["ranges"].append(block)
+            (cache / block["sha256"]).write_bytes(buf)
+        with patch("windows_llvm.subprocess.run", side_effect=AssertionError("unexpected network access")):
+            installed = windows_llvm.install(pin, cache, self.root / "tools")
+            self.assertEqual((installed / "bin/clang++.exe").read_bytes(), b"clang++.exe")
+            self.assertEqual((installed / "include/c++/v1/vector").read_bytes(), b"vector")
+            self.assertFalse((installed / "bin/lldb.exe").exists())
+        broken = cache / block["sha256"]
+        broken.write_bytes(bytes(len(buf)))
+        with patch.dict(os.environ, SystemRoot=str(self.root)), patch("windows_llvm.subprocess.run"):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                windows_llvm.unpack_runtime(bytes(len(data)), block, self.root)
-            windows_llvm.unpack_runtime(data, block, self.root)
+                windows_llvm.install(pin, cache, self.root / "other")
+        self.assertFalse((self.root / "other/sdk").exists())
 
-        extract("ucrt", archive({"c/Include/10/ucrt/stdio.h": b"stdio",
-                                 "c/Include/10/ucrt/sys/stat.h": b"stat"}, local_only=True))
-        extract("vc.vsix", archive({"VC/Tools/MSVC/14/include/vector": b"vector", "unrelated": b""}))
-        (self.root / "lib").mkdir()
-        extract("ucrt.lib", zlib.compress(b"import library", wbits=-15))
-        self.assertEqual((self.root / "lib/ucrt.lib").read_bytes(), b"import library")
-        self.assertEqual((self.root / "ucrt/stdio.h").read_bytes(), b"stdio")
-        self.assertEqual((self.root / "ucrt/sys/stat.h").read_bytes(), b"stat")
-        self.assertEqual((self.root / "vc/vector").read_bytes(), b"vector")
-        self.assertFalse((self.root / "unrelated").exists())
+    def test_player_build_and_update(self):
+        import windows_player as player
+        from argparse import Namespace
+        options = Namespace(jobs=2, verbose=False, clean=False)
+        source = self.root / "gen4/platinum/main.c"
+        source.parent.mkdir(parents=True)
+        source.write_text("first")
+        for file in ("build.cmd", "build.ps1"):
+            (self.root / file).touch()
+        profile = self.root / "profile/platinum/save"
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b"saved")
+        original = self.root / "build/local.txt"
+        original.parent.mkdir()
+        original.write_text("unrelated")
+        staged = []
+        def compile_game(command, cwd, env):
+            staged.append(cwd)
+            self.assertTrue(cwd.is_relative_to(self.root / "build"))
+            (cwd / "upstream").mkdir()
+            for name in player.files("platinum"):
+                path = cwd / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((cwd / "gen4/platinum/main.c").read_bytes())
+            return subprocess.CompletedProcess(command, 0)
+        def build():
+            return player.build_games(self.root, ["platinum"], options)
+        with patch("windows_player.subprocess.run", side_effect=compile_game):
+            self.assertEqual(build(), 0)
+            self.assertEqual(build(), 0)
+            self.assertEqual(len(staged), 1)
+            shared = self.root / "gen4/heartgold/compiler/native_sources.py"
+            shared.parent.mkdir(parents=True)
+            shared.write_text("# Both games use this compiler.")
+            self.assertEqual(build(), 0)
+            self.assertEqual(len(staged), 2)
+            source.write_text("second")
+            self.assertEqual(build(), 0)
+            self.assertEqual(len(staged), 3)
+            exe = self.root / "games/Platinum.exe"
+            self.assertEqual(exe.read_text(), "second")
+            exe.write_text("broken")
+            self.assertEqual(build(), 0)
+            self.assertEqual(exe.read_text(), "second")
+        with patch("windows_player.subprocess.run", return_value=subprocess.CompletedProcess([], 1)):
+            source.write_text("third")
+            self.assertEqual(build(), 1)
+        self.assertEqual(exe.read_text(), "second")
+        self.assertEqual(profile.read_bytes(), b"saved")
+        self.assertEqual(original.read_text(), "unrelated")
+        self.assertFalse(any(path.exists() for path in staged))
+
+    def test_windows_locked_game_rolls_back_update(self):
+        import windows_player as player
+        stage = self.root / "build/staging"
+        paths = player.files("heartgold")
+        for folder, data in ((self.root, b"working"), (stage, b"new")):
+            for name in paths:
+                target = folder / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+        receipt = self.root / "build/heartgold.json"
+        receipt.write_text("original")
+        replace = os.replace
+        def locked(source, target):
+            if source == self.root / paths[1]:
+                raise PermissionError("Game running")
+            replace(source, target)
+        with patch("windows_player.os.replace", side_effect=locked), self.assertRaises(PermissionError):
+            player.publish(self.root, stage, "heartgold", "updated")
+        self.assertEqual(receipt.read_text(), "original")
+        for name in paths:
+            self.assertEqual((self.root / name).read_bytes(), b"working")
+
+    def test_player_size_limit_only_evicts_verified_compiler_downloads(self):
+        import windows_player as player
+        cache = self.root / "build/downloads"
+        cache.mkdir(parents=True)
+        data = b"compiler"
+        digest = hashlib.sha256(data).hexdigest()
+        block = dict(size=len(data), sha256=digest)
+        pin = self.root / "gen4/build/sources.lock.json"
+        pin.parent.mkdir(parents=True)
+        pin.write_text(json.dumps({"toolchains": {"windows_llvm": {"ranges": [block]}}}))
+        work = self.root / "build/tmp/uv"
+        work.mkdir(parents=True)
+        (work / "uv.exe").write_bytes(b"temporary tool")
+        download = cache / digest
+        download.write_bytes(data)
+        retained = player.size(self.root, exclude=work)
+        with patch.dict(os.environ, GEN4_BUILD_WORK=str(work)), patch.object(player, "LIMIT", retained):
+            player.footprint(self.root, 0, 0)
+            self.assertTrue(download.exists())
+            local = cache / "my-notes"
+            local.write_bytes(b"keep")
+            player.footprint(self.root, 0, 0)
+            self.assertFalse(download.exists())
+            download.write_bytes(b"modified")
+            player.footprint(self.root, 0, 0)
+            self.assertEqual(download.read_bytes(), b"modified")
+            self.assertEqual(local.read_bytes(), b"keep")
 
     def test_windows_auto_fetch_and_reuse(self):
         lock = {"repositories": {self.name: self.pin}, "toolchains": {"windows": {"glslang": self.pin}},
@@ -715,6 +810,16 @@ class ProfileTests(unittest.TestCase):
                                 text=True, cwd=self.project, env=self.env | overrides)
         return tuple(map(Path, result.stdout.splitlines()))
 
+    def test_game_icon_includes_standard_and_retina_sizes(self):
+        icon = Path(self.build) / "desktop/Game.icns"
+        iconset = self.project / "Game.iconset"
+        subprocess.run(["/usr/bin/iconutil", "-c", "iconset", icon, "-o", iconset], check=True)
+        for points in (16, 32, 128, 256, 512):
+            for suffix, pixels in (("", points), ("@2x", 2 * points)):
+                image = iconset / f"icon_{points}x{points}{suffix}.png"
+                self.assertEqual(unpack_from(">II", image.read_bytes(), 16), (pixels, pixels))
+        self.assertTrue(icon.read_bytes() in Path(self.probe).read_bytes(), "Missing embedded Dock icon")
+
     def test_command_and_desktop_select_the_same_cartridge_and_profile(self):
         # A disposable checkout tests the full launch selection without touching a real save.
         import desktop
@@ -725,22 +830,43 @@ class ProfileTests(unittest.TestCase):
         executable.parent.mkdir(parents=True)
         cartridge.parent.mkdir(parents=True)
         cartridge.write_bytes(b"test cartridge")
-        executable.write_text('#!/bin/sh\necho "$' + self.prefix + '_CARTRIDGE"\nexec "$PROBE" --check-profile\n')
+        executable.write_bytes(Path(self.probe).read_bytes())
         executable.chmod(0o755)
-        launcher = self.project / "games/Test.app/Contents/MacOS/Test"
-        launcher.parent.mkdir(parents=True)
-        env = self.env | {"PROBE": self.probe}
+        (self.project / "gen4").mkdir()
+        (self.project / "run_cmd").touch()
+        (output / "obj").mkdir(exist_ok=True)
+        (output / "obj/native-overlays").symlink_to(Path(self.build) / "native-overlays")
+        icon = output / "obj/desktop/Game.icns"
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes((Path(self.build) / "desktop/Game.icns").read_bytes())
+        title = desktop.TITLES[self.game]
+        games = self.project / "games"
+        env = self.env.copy()
         env.pop(self.prefix + "_CARTRIDGE", None)
         env.pop("GEN4_PROJECT_DIR", None)
         with patch.object(desktop, "ROOT", self.project):
-            launcher.write_text(desktop.macos_launcher(self.game, executable, cartridge))
-        command = [sys.executable, "-B", "-c",
-                   "import desktop, pathlib; desktop.ROOT = pathlib.Path.cwd(); raise SystemExit(desktop.main())", self.game]
-        env["PYTHONPATH"] = str(Path(desktop.__file__).parent)
-        for argv in (command, ["sh", launcher]):
-            text = subprocess.check_output(argv, cwd=self.project, env=env, text=True)
-            paths = tuple(self.project / path for path in text.splitlines())
-            self.assertEqual(paths, (cartridge, self.profile / SAVE, self.profile / FIRMWARE))
+            desktop.install_macos(games, title, self.game, output, cartridge)
+        contents = games / (title + ".app") / "Contents"
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        self.assertEqual((contents / "Resources" / info["CFBundleIconFile"]).read_bytes(), icon.read_bytes())
+        launcher = contents / "MacOS" / info["CFBundleExecutable"]
+        self.assertFalse(launcher.samefile(executable))
+        subprocess.run(["/usr/bin/codesign", "--verify", contents.parent], check=True)
+        self.assertTrue((contents / "Resources" / cartridge.name).samefile(cartridge))
+        text = subprocess.check_output([launcher, "--check-profile"], cwd="/", env=env, text=True)
+        self.assertEqual(tuple(map(Path, text.splitlines())), (self.profile / SAVE, self.profile / FIRMWARE))
+
+        # Change only the fixture's build, then check the first and subsequent launches.
+        subprocess.run(["/usr/bin/codesign", "-f", "-s", "-", "-i", "test.relinked", executable], check=True)
+        with patch.object(desktop, "ROOT", self.project), patch.dict(os.environ, env, clear=True), \
+                patch.object(sys, "argv", ["run_cmd", self.game]), patch.object(subprocess, "call", return_value=0) as launch, \
+                patch.object(desktop, "install_macos", wraps=desktop.install_macos) as install:
+            for _ in range(2):
+                self.assertEqual(desktop.main(), 0)
+                self.assertEqual(launch.call_args.args[0], [str(launcher)])
+                self.assertEqual(launch.call_args.kwargs["env"][self.prefix + "_CARTRIDGE"], str(cartridge))
+            install.assert_called_once()
+        subprocess.run(["/usr/bin/codesign", "--verify", contents.parent], check=True)
 
     def test_git_add_keeps_player_data_private(self):
         save, firmware = self.resolve()

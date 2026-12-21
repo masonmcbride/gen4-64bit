@@ -134,6 +134,10 @@ class World:
             raise Stop("Cannot reach the nurse")
         return path, flight
 
+    def encounter_tables(self, period, left):
+        for area, table in self.data["encounters"].items():
+            yield area, table[period]
+
     def plan(self, start, period, eligible, limit, left=None, fly=0, pp=18):
         """Compare time per useful EV over the next batch of encounters.
 
@@ -145,8 +149,7 @@ class World:
         if left:
             batch = min(batch, max(1, sum(left) / 4))
         scores = {}
-        for area, table in self.data["encounters"].items():
-            slots = table[period]
+        for area, slots in self.encounter_tables(period, left):
             matches = [(species, weight) for species, level, weight in slots
                        if species in eligible and level <= limit]
             if matches:
@@ -234,7 +237,7 @@ def approved(data, left, gain, item, pokerus):
 class Routine:
     """One observation in, one action out. Only the adapter encodes buttons."""
     def __init__(self, world, rules, species, targets, move=None, max_level=None, log=print,
-                 *, fly=False, brace=False):
+                 *, fly=False, brace=False, keep_moves=False, flee_roamers=False, pineco=False):
         self.world, self.rules, self.log = world, rules, log
         self.species, self.targets, self.move, self.max_level = species, targets, move, max_level
         self.identity = self.last = self.plan = self.signature = self.health = None
@@ -244,8 +247,12 @@ class Routine:
         self.ticks = self.stall = self.blocks = self.busy = self.battle = self.idle = 0
         self.nurse_started = False
         self.fly, self.brace = fly, brace
+        self.keep_moves = keep_moves
+        self.flee_roamers = flee_roamers
         self.flight = self.landing = None
         self.fly_mask = 0
+        self.pineco = pineco
+        self.recipient = None
 
     def check_lead(self, frame):
         if frame["species"] != self.species:
@@ -258,25 +265,27 @@ class Routine:
     def update(self, frame):
         self.check_lead(frame)
         self.identity = frame["identity"]
-        if frame["level"] >= 100:
+        trainee = frame["share"] if self.pineco else frame
+        if trainee["level"] >= 100:
             raise Stop("Level 100 cannot earn battle EVs in this game")
         if self.brace and frame["item"] != self.rules.MACHO_BRACE:
             raise Stop("Equip the Macho Brace on the lead before continuing")
         if self.last is None:
             # Freeze all six targets, including stats the user didn't name.
-            self.targets = tuple(n if n is not None else v for n, v in zip(self.targets, frame["ev"]))
+            self.targets = tuple(n if n is not None else v for n, v in zip(self.targets, trainee["ev"]))
             if "defeated" in frame:
                 self.world.avoid_trainers(int(frame["defeated"], 16))
             if self.brace:
                 self.log(f"Macho Brace equipped. EV multiplier {4 if frame['pokerus'] else 2}x.")
-        left = remaining(self.targets, frame["ev"])
-        if self.last is None or self.last["ev"] != frame["ev"]:
-            self.log(f"EVs {frame['ev']} / {list(self.targets)}")
+        left = remaining(self.targets, trainee["ev"])
+        previous = self.last["share"] if self.last and self.pineco else self.last
+        if previous is None or previous["ev"] != trainee["ev"]:
+            self.log(f"EVs {trainee['ev']} / {list(self.targets)}")
             self.idle = 0
             self.blocks = 0
         self.last = frame
         self.limit = self.max_level or max(1, frame["level"] - 5)
-        allowed = approved(self.world.data, left, self.rules.gain, frame["item"], frame["pokerus"])
+        allowed = approved(self.world.data, left, self.rules.gain, trainee["item"], trainee["pokerus"])
         self.left = left
         self.allowed = {s: reward for s, reward in allowed.items()
                         if self.rules.attack(self.world.data, frame, s, self.move, ignore_pp=True) is not None}
@@ -300,6 +309,19 @@ class Routine:
         self.flight = flight
 
     def field(self, frame):
+        if self.pineco:
+            self.check_lead(frame)
+            trainee = frame.get("share")
+            if not trainee or not trainee["hp"] or trainee["level"] >= 100:
+                raise Stop("Need a healthy Impish Pineco below level 100")
+            if self.recipient is None:
+                remaining(self.targets, trainee["ev"])
+                self.recipient = trainee["identity"]
+                if not trainee["item"]:
+                    self.log("Giving the Exp. Share to Impish Pineco.")
+                    return "give_share"
+            if trainee["identity"] != self.recipient or trainee["item"] != self.rules.EXP_SHARE:
+                raise Stop("Exp. Share missing or recipient changed. No held item replaced")
         if self.landing is not None:
             if tuple(frame["pos"]) != self.world.tiles[self.landing]:
                 raise Stop(f"Unexpected Fly landing at {frame['pos']}")
@@ -337,7 +359,7 @@ class Routine:
         if mask & ~self.fly_mask and self.phase == "approach":
             self.plan = None
         self.fly_mask = mask
-        if self.last is None or any(self.last[k] != frame[k] for k in
+        if self.last is None or self.last.get("share") != frame.get("share") or any(self.last[k] != frame[k] for k in
                                     ("species", "identity", "level", "item", "pokerus", "ev",
                                      "period", "moves", "pp", "hp", "max_hp", "status")):
             self.update(frame)
@@ -421,14 +443,20 @@ class Routine:
     def fight(self, frame):
         if self.last is None:
             raise Stop("No field observation before battle")
+        if frame.get("roamer") and not self.flee_roamers:
+            raise Stop("Roaming encounter. Take over the battle")
         if frame["menu"] == "text":
             return "b"
         self.check_lead(frame)
         if frame["moves"] != self.last["moves"]:
             raise Stop("Moves changed during battle")
+        if frame["menu"] in ("keep", "confirmkeep"):
+            if not self.keep_moves:
+                raise Stop("Choose whether to learn the new move")
+            return self.rules.battle_button(frame, None)
         foe = frame["foe"]
         attack = None
-        if (foe in self.allowed and frame["level"] <= self.limit and
+        if (not frame.get("roamer") and foe in self.allowed and frame["level"] <= self.limit and
                 self.phase == "patrol" and not self.health and frame["hp"] * 2 >= self.last["max_hp"]):
             attack = self.rules.attack(self.world.data, frame, foe, self.move)
         return self.rules.battle_button(frame, attack)

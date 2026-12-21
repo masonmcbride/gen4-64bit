@@ -109,6 +109,10 @@ def show_metrics():
 def run(command, log, env=None, cwd=ROOT):
     log.parent.mkdir(parents=True, exist_ok=True)
     argv = list(map(str, command))
+    if os.name == 'nt' and '-S' in argv and Path(argv[0]).name.lower() == 'cmake.exe':
+        # CMake copies cache entries into quoted .cmake files. A Windows
+        # user directory can otherwise introduce a literal backslash-U escape.
+        argv = [arg.replace('\\', '/') if arg.startswith('-D') else arg for arg in argv]
     trace = (env or os.environ).get('GEN4_VERBOSE') == '1'
     quiet = ('--build' in argv or log.name == 'resources.log') and not trace
     if quiet:
@@ -174,15 +178,27 @@ def cmake():
     return str(local) if local.exists() else 'cmake'
 
 
+def windows_ninja():
+    from importlib.metadata import distribution
+    # PackagePath uses POSIX separators, but uv 0.9.5 writes Windows paths
+    # in RECORD. Ask the installed distribution for native paths first.
+    paths = (entry.locate() for entry in distribution('ninja').files or ())
+    matches = [path for path in paths if path.name == 'ninja.exe' and path.is_file()]
+    if len(matches) != 1:
+        raise SystemExit(f'Expected one ninja.exe in the uv-managed Ninja package, found {len(matches)}.')
+    return matches[0].resolve()
+
+
 def windows_generator():
     # Pin every stage to the same tools, even if it has an older CMake cache.
-    import windows_llvm
     tools = compiler_root() / 'bin'
-    return ['-G', 'Ninja', f'-DCMAKE_MAKE_PROGRAM={os.environ["GEN4_NINJA"]}',
-            f'-DCMAKE_ASM_COMPILER={tools / "clang.exe"}',
-            f'-DCMAKE_AR={tools / "llvm-ar.exe"}', f'-DCMAKE_RANLIB={tools / "llvm-ranlib.exe"}',
-            f'-DCMAKE_RC_COMPILER={tools / "llvm-rc.exe"}', '-DCMAKE_LINKER_TYPE=LLD',
-            f'-DPython3_EXECUTABLE={sys.executable}', *windows_llvm.cmake_flags()]
+    mingw = os.environ.get('GEN4_MINGW')
+    resource = 'llvm-windres.exe' if mingw else 'llvm-rc.exe'
+    return ['-G', 'Ninja', f'-DCMAKE_MAKE_PROGRAM={Path(os.environ["GEN4_NINJA"]).as_posix()}',
+            f'-DCMAKE_ASM_COMPILER={tools.as_posix()}/clang.exe',
+            f'-DCMAKE_AR={tools.as_posix()}/llvm-ar.exe', f'-DCMAKE_RANLIB={tools.as_posix()}/llvm-ranlib.exe',
+            f'-DCMAKE_RC_COMPILER={tools.as_posix()}/{resource}', f'-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}',
+            *([] if mingw else ['-DCMAKE_LINKER_TYPE=LLD', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'])]
 
 
 def prepare_yyjson(source, output):
@@ -356,6 +372,8 @@ def build(args, game, stage, initial):
     for name in ['generated', 'obj', 'bin', 'logs']:
         (output / name).mkdir(parents=True, exist_ok=True)
     target_settings = settings(args.target)
+    if os.name == 'nt' and os.environ.get('GEN4_MINGW'):
+        target_settings['GEN4_TRIPLE'] = 'x86_64-w64-windows-gnu'
     env = dict(os.environ, **target_settings)
     if os.name == 'nt':
         env['CMAKE_NINJA_FORCE_RESPONSE_FILE'] = '1'
@@ -575,8 +593,7 @@ def main():
                 or platform.python_version() != lock['python_version']):
             raise SystemExit('Start the build through build.cmd for the pinned uv-managed Python.')
         # Only the packages installed by uv for this script can provide the generators.
-        from importlib.metadata import distribution
-        ninja, = (p.locate().resolve() for p in distribution('ninja').files if p.name == 'ninja.exe')
+        ninja = windows_ninja()
         os.environ['GEN4_NINJA'] = str(ninja)
         os.environ['PATH'] = os.pathsep.join((str(Path(cmake()).parent), str(ninja.parent), os.environ['PATH']))
     if sys.argv[1:2] == ['--macos-stage']:
@@ -592,6 +609,7 @@ def main():
     parser.add_argument('--setup-only', action='store_true')
     if os.name == 'nt':
         parser.add_argument('--check-tools', action='store_true', help='Check the Windows tools without fetching game sources')
+        parser.add_argument('--keep-build', action='store_true', help='Keep editable checkouts and incremental build trees')
     parser.add_argument('--bootstrap', action='store_true',
                         help='Provision the pinned Linux host tools under build/toolchains (Linux only)')
     parser.add_argument('--clean', action='store_true')
@@ -624,10 +642,25 @@ def main():
     if args.help_env:
         print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
         return 0
+    if (os.name == 'nt' and not args.keep_build and not args.setup_only and not args.check_tools
+            and args.stage == 'game' and args.no_tests and args.game in (None, *DESKTOP_GAMES)
+            and args.configuration == 'release' and not (ROOT / 'upstream').exists()):
+        from windows_player import build_games
+        try:
+            return build_games(ROOT, [args.game] if args.game else DESKTOP_GAMES, args)
+        except PermissionError as error:
+            print(f'Close both games and check write access to this checkout. {error}', file=sys.stderr)
+            return 1
+        except OSError as error:
+            print(f'Windows build failed: {error}', file=sys.stderr)
+            return 1
     if os.name == 'nt' and (args.check_tools or not args.setup_only):
         import windows_llvm
         try:
-            windows_llvm.prepare(lock, development=args.stage in ('compiler', 'guest32')
+            # The tool check can unpack into the same disposable workspace as uv.
+            work = os.environ.get('GEN4_BUILD_WORK')
+            windows_llvm.prepare(lock, tools=Path(work) if args.check_tools and work else None,
+                                 development=args.stage in ('compiler', 'guest32')
                                  or (args.stage == 'game' and not args.no_tests))
             if args.check_tools:
                 print('uv-managed Python', platform.python_version(), sys.executable)

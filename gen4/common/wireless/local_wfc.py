@@ -355,7 +355,9 @@ def serving(server):
 
 
 def self_test(game):
-    with tempfile.TemporaryDirectory() as profile, serving(create_server(0, game=game, profile=profile)) as server:
+    scratch = Path(__file__).resolve().parents[3] / 'build/tmp'
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as profile, serving(create_server(0, game=game, profile=profile)) as server:
         base = f"http://127.0.0.1:{server.server_port}"
         with urlopen(base + "/conntest", timeout=3) as response:
             assert response.status == 200

@@ -12589,6 +12589,12 @@
       "edits": [],
       "inputs": {}
     },
+    "include/application/pc_box/pc_box_internal.h": {
+      "sha256": "c3f2b29b1cc82c1a3e4145b5c794e4a934b30bc6e492bd18a97b2495b8bb4b90",
+      "output_sha256": "d29c028f1df4e6c304ecdd47b420f6a93c499d2cddac0a9add4e386f9880eee3",
+      "edits": [],
+      "inputs": {}
+    },
     "include/application/pokegear/configure/pokegear_configure_internal.h": {
       "sha256": "61e185689a2eb61ab6f49153c37b4916f883ffa1569590e83d9fd21515202351",
       "output_sha256": "8a7ae3d275cce5070e65b29602e7b2b696bf279f1a97d21854b8476a7d24d13f",
@@ -15009,12 +15015,17 @@
     },
     "src/application/pc_box/pc_box_states.c": {
       "sha256": "3d1af94f245e63aaeabbbd4057b62110be9cc7762610f3ac943010f17c97d91e",
-      "output_sha256": "7dcbc1b891ebb544decc0891c032f217fbb793c32f63b49554cce17bb91383b7",
+      "output_sha256": "48497dd10ff4af944ea6e42272094b10acce457da3d743ff5f29139086181a85",
       "edits": [
         [
           1089,
           3,
           "        enum PCBoxState next = PCBox_PickUpTrayMon(work, work->moveFromSlot);\n        work->moveWithButtons = 0;\n        return next;\n"
+        ],
+        [
+          1589,
+          1,
+          "    return PCBox_WaitForUpdateFunc(work, PCBox_WaitBottomButtonsSlide, PC_BOX_STATE_OPEN_BOX_MENU_TRAY);\n"
         ]
       ],
       "inputs": {}
@@ -15049,7 +15060,7 @@
     },
     "src/application/plaza_game_mime_jr_top.c": {
       "sha256": "43f55e7919ed4e80da2059e1d8fbbb228b39566fee8993fae72b8a4cfce506cf",
-      "output_sha256": "ecb8f39b3b2dde241af051fd8dee385a9ff5ff53164fc9431c2215e7e3167a1d",
+      "output_sha256": "92495732528604208c8b60f3908550a4c38d93aafab94c2a80b9b64eec7bda44",
       "edits": [
         [
           1043,
@@ -15072,6 +15083,12 @@
           "        f32 ratio = ((f32)sinValue) / 4294967296.0f;\n        f32 cosine = ((f32)cosValue) / 4294967296.0f;\n"
         ]
       ],
+      "inputs": {}
+    },
+    "src/application/plaza_game_swalot_plop.c": {
+      "sha256": "26497d9c90c2ae3b828452ed48270f94763170b272f2a67389ed8acc92166c9a",
+      "output_sha256": "b532ea7fc12aa51e4eef6f149d60769897809bef081e97079deee7f428873527",
+      "edits": [],
       "inputs": {}
     },
     "src/application/pokedex/pokedex_app.c": {
@@ -16245,7 +16262,7 @@
     },
     "src/field/encounter_effect_frontier_link.c": {
       "sha256": "6d0643a1f1e255841679c622a01070ed23eacf99d70e1d66b4dbdc075827158c",
-      "output_sha256": "d78c51f90c9fd42ef96c935b9f9d20765debf8d4d315b4894d15afbafcd0ef2d",
+      "output_sha256": "5f68a8e970ff8cedb128c0ea0eadb4100f0fd91a916dbd86c8435231d50dbf52",
       "edits": [],
       "inputs": {}
     },
@@ -16257,7 +16274,7 @@
     },
     "src/field/encounter_effect_leaders.c": {
       "sha256": "a987fb34d5a962d604c4d05f71c70feca19ee6390e3f1c510ca60a43a68ac039",
-      "output_sha256": "8a5d2a937fb3bb85179696ec41e66de5736955ec98061e83be5c49ed2a5d58d2",
+      "output_sha256": "2c72d271c0161be554b55349fa3438ebcd20c1ace89f70bfd480ec960d741242",
       "edits": [],
       "inputs": {}
     },
@@ -16275,13 +16292,24 @@
     },
     "src/field/encounter_effect_rocket.c": {
       "sha256": "1103ad6f4a3967b61157cb282a7ad1fdf5460c42d52fab90e0dbdcecf97b857b",
-      "output_sha256": "6ea9cfe2dfba312495602634b17a00dc6f30ca6d313aafd069a89223783d6199",
-      "edits": [],
+      "output_sha256": "3dea8f66056e97bfd69e6dca747f0b0d9dc2da720a3fdb9a8875b256f7ed9823",
+      "edits": [
+        [
+          194,
+          1,
+          "        return;\n"
+        ],
+        [
+          455,
+          1,
+          "        return;\n"
+        ]
+      ],
       "inputs": {}
     },
     "src/field/encounter_effect_trainer.c": {
       "sha256": "e7d1760f26f974a8e6e79338fa973c0f7d8e408e3c69e47906a16d8c64181877",
-      "output_sha256": "248b5d89de4ec5b1755524aa16d5553ae6dd4beedd45b3506bb126b054152ce3",
+      "output_sha256": "272d5a191e85419954533184629b2edd2eda86eb8ad39bc3cd2e67510b326e42",
       "edits": [],
       "inputs": {}
     },
@@ -16436,12 +16464,17 @@
     },
     "src/field/field_move_cut_in.c": {
       "sha256": "e050fbae1d55ea4827c5c3b60388951e35f60e2ee2b92427b2e0b39bfdd47215",
-      "output_sha256": "ad406496617a2155ac71391b6c2349f9a3d224fb485616005c223d90c3c1bb6c",
+      "output_sha256": "b9ab852a231f185bb669eee1d6eefa5c7cabe20de1827ef43a25d9fd392f3d77",
       "edits": [
         [
           0,
-          1,
-          "#include \"gf_gfx_loader.h\"\n#include <field/field_move_cut_in.h>\n"
+          0,
+          "#include \"gf_gfx_loader.h\"\n"
+        ],
+        [
+          403,
+          0,
+          "    // Fly keeps drawing the list after the portrait slides offscreen.\n    Sprite_Delete(cutIn->monSprite);\n    cutIn->monSprite = NULL;\n"
         ],
         [
           844,
@@ -16452,6 +16485,11 @@
           851,
           2,
           "    void *data = GfGfxLoader_GetCharDataFromOpenNarc(narc, fileId, FALSE, chars, HEAP_ID_FIELD1);\n"
+        ],
+        [
+          880,
+          0,
+          "    // BG3 becomes visible before the first window task runs at VBlank.\n    Task_FieldMoveCutIn_UpdateWindow(cutIn->windowTask, cutIn);\n"
         ]
       ],
       "inputs": {}
@@ -20914,6 +20952,38 @@
       "edits": [],
       "inputs": {}
     },
+    "src/texture_animation.c": {
+      "sha256": "0fd013a116701362e20065a96a957fc6d8bbb9955ce68bd404d0b8fa501fae29",
+      "output_sha256": "5735bd218e54541ee11770d2984edb8359a7f520daa4fcf5cbfca49cea2b6502",
+      "edits": [
+        [
+          9,
+          1,
+          "#include <nnsys/gfd_internal.h>\n"
+        ],
+        [
+          100,
+          0,
+          "    if (animation->textureIndex == indices.textureIdx && animation->paletteIndex == indices.plttIdx) {\n        return;\n    }\n    // Native rendering samples the billboard before the field's VRAM queue runs.\n    // Publish both banks together, including the first pose in a reused slot.\n    OSIntrMode irq = OS_DisableInterrupts();\n"
+        ],
+        [
+          106,
+          0,
+          "    OS_RestoreInterrupts(irq);\n"
+        ],
+        [
+          111,
+          1,
+          "    DoTransfer3dTex(data, NNS_GfdGetTexKeyAddr(key), ((key & 0x7FFF0000) >> 16) << 4);\n"
+        ],
+        [
+          118,
+          1,
+          "    DoTransfer3dTexPltt(data, NNS_GfdGetPlttKeyAddr(key), ((key & 0xFFFF0000) >> 16) << 3);\n"
+        ]
+      ],
+      "inputs": {}
+    },
     "src/timer3.c": {
       "sha256": "69198a211cfea52a96df5f96323b18709bd1f98425edd272395253066a34cea0",
       "output_sha256": "a371ccfbf376466ce6270924b63b9d8ef51c2a48dad40a28cac3822d2bc959ff",
@@ -21960,6 +22030,7 @@
     ],
     "MAIN_NATIVE_SOURCES": [
       "src/billboard_lists.c",
+      "src/texture_animation.c",
       "src/system_card.c",
       "src/vs_recorder_menu_app.c",
       "src/wireless_manager.c",
@@ -22089,6 +22160,7 @@
       "src/wifi_plaza/wifi_plaza_instrument.c",
       "src/application/footprint_stamp_effects.c",
       "src/application/plaza_game_mime_jr_top.c",
+      "src/application/plaza_game_swalot_plop.c",
       "src/application/ball_capsule_editor.c",
       "src/battle/battle_main.c",
       "src/pokeathlon/pokeathlon_hurdle_dash_race.c",

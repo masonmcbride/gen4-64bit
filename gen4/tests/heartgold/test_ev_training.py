@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "training"))
 import heartgold as hg
 from routine import Routine, Stop, World, approved, remaining
-from train import KEYS, spread
+from train import KEYS, SproutWorld, spread
 
 TARGET = spread("spatk=252,speed=252,spdef=4")
 
@@ -41,6 +41,54 @@ class Training(unittest.TestCase):
         self.assertIn(19, allowed)       # Rattata
         self.assertNotIn(20, allowed)    # Raticate would give two
         self.assertNotIn(19, approved(self.data, speed, hg.gain, 0, 1))
+
+    def pineco_setup(self):
+        bot = Routine(self.world, hg, 120, spread("hp=252,def=252,spdef=4"),
+                      max_level=12, log=lambda line: None, pineco=True, fly=True)
+        share = dict(identity=73, hp=14, level=2, item=0, pokerus=0, ev=[0] * 6)
+        frame = dict(self.frame, species=120, level=28, pos=[117, 15, 79], share=share,
+                     ev=[0, 0, 1, 253, 252, 4], moves=[61, 57, 105, 293], pp=[20, 15, 10, 20])
+        return bot, frame
+
+    def test_pineco_follows_recipient_evs_and_lead_moves(self):
+        bot, frame = self.pineco_setup()
+        self.assertEqual(bot.step(frame), "give_share")
+        equipped = dict(frame["share"], item=hg.EXP_SHARE)
+        bot.step(dict(frame, share=equipped))
+        self.assertEqual(bot.left, (252, 0, 252, 0, 0, 4))
+        self.assertEqual(bot.plan.opponents, {10, 11})
+        self.assertEqual(self.world.tiles[bot.plan.heal[-1]], (166, 8, 13))
+        battle = dict(frame, stage="battle", foe=11, level=5, menu="moves", cursor=[1, 0, 0])
+        self.assertEqual(bot.fight(battle), "right")  # Surf
+        left = dict(equipped, ev=[251, 0, 252, 0, 0, 4])
+        bot.step(dict(frame, share=left))
+        self.assertIn(10, bot.allowed)
+        self.assertNotIn(11, bot.allowed)
+        with self.assertRaisesRegex(Stop, "Training complete"):
+            bot.step(dict(frame, share=dict(equipped, ev=[252, 0, 252, 0, 0, 4])))
+
+    def test_pineco_item_and_identity_guards(self):
+        for changes in (dict(item=hg.MACHO_BRACE), dict(hp=0), dict(level=100),
+                        dict(ev=[253, 0, 0, 0, 0, 0])):
+            bot, frame = self.pineco_setup()
+            with self.assertRaises(Stop):
+                bot.step(dict(frame, share=dict(frame["share"], **changes)))
+        bot, frame = self.pineco_setup()
+        self.assertEqual(bot.step(frame), "give_share")
+        with self.assertRaisesRegex(Stop, "Exp. Share missing"):
+            bot.step(frame)
+        with self.assertRaisesRegex(Stop, "recipient changed"):
+            bot.step(dict(frame, share=dict(frame["share"], identity=74, item=hg.EXP_SHARE)))
+
+    def test_simulated_pineco_run(self):
+        bot, frame = self.pineco_setup()
+        bot.world = World(self.data)
+        frame.update(pos=(185, 11, 13), defeated="0")
+        frame["share"]["item"] = hg.EXP_SHARE
+        flights, areas = self.simulate(bot, frame, frame["pp"])
+        self.assertIn(117, areas)  # Ilex Forest
+        self.assertTrue(flights)
+        self.assertEqual(frame["ev"], [0, 0, 1, 253, 252, 4])
 
     def test_map_data(self):
         self.assertEqual(len(self.world.nurses), 24)
@@ -197,18 +245,60 @@ class Training(unittest.TestCase):
     def test_simulated_brace_run(self):
         for period in (1, 2):
             with self.subTest(period=period):
-                self.simulate(period)
+                world = World(self.data)
+                bot = Routine(world, hg, 243, TARGET, move=1, log=lambda line: None, fly=True, brace=True)
+                frame = dict(self.frame, item=hg.MACHO_BRACE, defeated="0", fly=510, badges=6, period=period)
+                flights, areas = self.simulate(bot, frame, self.frame["pp"])
+                self.assertTrue({8, 9} <= flights)
+                self.assertIn(45, areas)
+                if period == 1:
+                    self.assertIn(6, flights)  # Goldenrod for Drowzee
+                    self.assertIn(38, areas)
+                else:
+                    self.assertNotIn(6, flights)  # Venonat already supplied Special Defense
+                self.assertTrue({42, 43} & areas)
 
-    def simulate(self, period):
+    def test_sprout_resume(self):
+        for period in (0, 2):
+            with self.subTest(period=period):
+                bot = Routine(SproutWorld(self.data), hg, 120, TARGET, move=0, max_level=12,
+                              log=lambda line: None, fly=True, brace=True, keep_moves=True, flee_roamers=True)
+                frame = dict(self.frame, species=120, pos=(155, 13, 8), level=20, hp=32, max_hp=45,
+                             moves=[55, 229, 105, 293], pp=[6, 40, 10, 20], item=hg.MACHO_BRACE,
+                             ev=[0, 0, 0, 54, 0, 0], defeated="0", period=period)
+                bot.step(dict(frame))
+                self.assertEqual(bot.phase, "heal")
+                self.assertEqual(bot.world.tiles[bot.path[-1]], (158, 8, 13))
+                flights, areas = self.simulate(bot, frame, [25, 40, 10, 20])
+                self.assertEqual(areas, {155, 36} if period == 0 else {155, 38})
+                if period == 2:
+                    self.assertIn(6, flights)
+
+    def test_optional_move_and_roamer_controls(self):
+        self.bot.step(self.frame)
+        self.bot.phase = "patrol"
+        prompt = dict(self.frame, stage="battle", menu="keep", cursor=[1, 0, 0])
+        roamer = dict(prompt, menu="command", foe=19, level=4, roamer=1)
+        with self.assertRaisesRegex(Stop, "new move"):
+            self.bot.fight(prompt)
+        with self.assertRaisesRegex(Stop, "Roaming"):
+            self.bot.fight(roamer)
+        self.bot.keep_moves = self.bot.flee_roamers = True
+        self.assertEqual(self.bot.fight(prompt), "b")
+        self.assertEqual(self.bot.fight(dict(prompt, menu="confirmkeep", cursor=[1, 0, 1])), "up")
+        self.assertEqual(self.bot.fight(dict(prompt, menu="confirmkeep")), "a")
+        self.assertEqual(self.bot.fight(roamer), "down")
+
+    def simulate(self, bot, frame, full_pp):
         # Replay a deterministic mix of encounters, charging one PP per KO.
         # The native game separately handles animations and battle outcomes.
-        world = World(self.data)
-        bot = Routine(world, hg, 243, TARGET, move=1, log=lambda line: None, fly=True, brace=True)
-        frame = dict(self.frame, item=hg.MACHO_BRACE, defeated="0", fly=510, badges=6, period=period)
+        world = bot.world
+        towns = 510
         rng = Random(43)
         flights, areas, heals = set(), set(), 0
         with self.assertRaisesRegex(Stop, "Training complete"):
             for _ in range(6000):
+                frame["fly"] = towns if frame["pos"][0] in world.fly_from else 0
                 key = bot.step(dict(frame))
                 if key.startswith("fly:"):
                     dest = KEYS[key] - 128
@@ -218,7 +308,8 @@ class Training(unittest.TestCase):
                     frame["pos"] = world.tiles[world.landings[dest]]
                 elif key == "a" and bot.phase == "nurse":
                     bot.step(dict(stage="busy"))
-                    frame["pp"] = self.frame["pp"]
+                    frame["hp"] = frame["max_hp"]
+                    frame["pp"] = full_pp
                     heals += 1
                 elif key != "wait":
                     frame["pos"] = world.tiles[bot.expected]
@@ -229,21 +320,24 @@ class Training(unittest.TestCase):
                         foe, level, _ = rng.choices(table, [row[2] for row in table])[0]
                         battle = dict(frame, stage="battle", menu="command", foe=foe, level=level, cursor=[1, 1, 0])
                         if bot.fight(battle) == "a":
-                            gain = hg.gain(self.data["yields"][foe], frame["item"], 0)
-                            frame["ev"] = [a+b for a, b in zip(frame["ev"], gain)]
-                            frame["pp"] = [5, frame["pp"][1]-1, 5, 10]
+                            trainee = frame["share"] if bot.pineco else frame
+                            gain = hg.gain(self.data["yields"][foe], trainee["item"], trainee["pokerus"])
+                            ev = [a+b for a, b in zip(trainee["ev"], gain)]
+                            if bot.pineco:
+                                frame["share"] = dict(trainee, ev=ev)
+                            else:
+                                frame["ev"] = ev
+                            slot = hg.attack(self.data, frame, foe, bot.move)
+                            frame["pp"] = frame["pp"].copy()
+                            frame["pp"][slot] -= 1
                 if frame["pos"][0] == 87:
-                    frame["fly"] |= 1 << 9
-        self.assertEqual(frame["ev"], [0, 0, 0, 252, 252, 4])
-        self.assertTrue({8, 9} <= flights)
-        self.assertIn(45, areas)
-        if period == 1:
-            self.assertIn(6, flights)  # Goldenrod for Drowzee
-            self.assertIn(38, areas)
+                    towns |= 1 << 9
+        if bot.pineco:
+            self.assertEqual(frame["share"]["ev"], [252, 0, 252, 0, 0, 4])
         else:
-            self.assertNotIn(6, flights)  # Venonat already supplied Special Defense
-        self.assertTrue({42, 43} & areas)
+            self.assertEqual(frame["ev"], [0, 0, 0, 252, 252, 4])
         self.assertGreater(heals, 0)
+        return flights, areas
 
 
 if __name__ == "__main__":

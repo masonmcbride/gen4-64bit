@@ -77,6 +77,134 @@ class BuildTest(unittest.TestCase):
 
 
 class TransitionTiming(BuildTest):
+    def test_native_blend_registers_and_rocket_cleanup(self):
+        for member in ('field/encounter_effect_rocket.c', 'field/encounter_effect_leaders.c',
+                       'field/encounter_effect_trainer.c', 'field/encounter_effect_frontier_link.c',
+                       'application/plaza_game_mime_jr_top.c', 'application/plaza_game_swalot_plop.c'):
+            with self.subTest(member=member):
+                source, adapted = original(member), native(member)
+                for register, helper in (('G2', 'G2'), ('G2S_DB', 'G2S')):
+                    calls = re.findall(r'G2x_SetBlendAlpha_\(\(u32\)&reg_' + register + r'_BLDCNT, (.*)\);', source)
+                    for args in calls:
+                        self.assertIn(f'{helper}_SetBlendAlpha({args});', adapted)
+
+        rocket = native('field/encounter_effect_rocket.c')
+        for name in ('RocketEffect_RunExecutiveIntro', 'EncounterEffect_TeamRocket'):
+            # Both work and effect are freed before the per-frame drawing code.
+            self.assertRegex(function(rocket, name), r'EncounterEffect_Finish\(effect, task\);\s+return;')
+
+    def test_billboard_pose_is_ready_before_draw(self):
+        source = native('texture_animation.c')
+        funcs = '\n'.join(function(source, name) for name in (
+            'TextureAnimation_LoadTexture', 'TextureAnimation_LoadPalette', 'TextureAnimation_SetFrameIndex'))
+        code = r'''
+#include <assert.h>
+typedef unsigned short u16;
+typedef unsigned NNSGfdTexKey, NNSGfdPlttKey, OSIntrMode;
+typedef struct { int textureIdx, plttIdx; } BillboardTexPlttIndex;
+typedef struct {
+    BillboardTexPlttIndex *gfxSequence;
+    unsigned textureKey, paletteKey;
+    int textureIndex, paletteIndex;
+} TextureAnimation;
+#define BillboardGfxSequence_GetTexPlttIndex(seq, frame) ((seq)[frame])
+#define NNS_GfdGetTexKeyAddr(key) (((key) & 0xffff) << 3)
+#define NNS_GfdGetPlttKeyAddr(key) (((key) & 0xffff) << 3)
+static unsigned char textures[5][512] = {[3] = {33}, [4] = {44}};
+static unsigned char palettes[3][32] = {[1] = {11}, [2] = {22}};
+#define TextureAnimation_GetTextureData(a, i) textures[(i)->textureIdx]
+#define TextureAnimation_GetPaletteData(a, i) palettes[(i)->plttIdx]
+static unsigned irq = 1, texWrites, palWrites;
+static int texture = 99, palette = 98; // VRAM left by an unrelated sprite
+static OSIntrMode OS_DisableInterrupts(void) { unsigned prev = irq; irq = 0; return prev; }
+static void OS_RestoreInterrupts(OSIntrMode prev) { irq = prev; }
+static void DoTransfer3dTex(const void *src, unsigned dst, unsigned size) {
+    assert(!irq && dst == 40 && size == 512);
+    texture = *(const unsigned char *)src;
+    texWrites++;
+}
+static void DoTransfer3dTexPltt(const void *src, unsigned dst, unsigned size) {
+    assert(!irq && dst == 56 && size == 32);
+    palette = *(const unsigned char *)src;
+    palWrites++;
+}
+''' + funcs + r'''
+int main(void) {
+    BillboardTexPlttIndex frames[] = {{3, 1}, {4, 1}, {4, 2}};
+    TextureAnimation sprite = {frames, (32u << 16) | 5, (4u << 16) | 7, 255, 255};
+    TextureAnimation_SetFrameIndex(&sprite, 0);
+    assert(irq && texture == 33 && palette == 11);
+    TextureAnimation_SetFrameIndex(&sprite, 0);
+    TextureAnimation_SetFrameIndex(&sprite, 1);
+    assert(irq && texture == 44 && palette == 11 && texWrites == 2 && palWrites == 1);
+    irq = 0;
+    TextureAnimation_SetFrameIndex(&sprite, 2);
+    assert(!irq && texture == 44 && palette == 22 && texWrites == 2 && palWrites == 2);
+}
+'''
+        self.command([self.compile_probe(self.workspace('hg-pose-'), code, 'xcrun', 'clang')])
+
+    def test_cut_in_clips_banner_before_first_vblank(self):
+        source = native('field/field_move_cut_in.c')
+        code = r'''
+#include <assert.h>
+typedef unsigned char u8;
+typedef int SysTask;
+enum { FALSE, TRUE, FX32_ONE = 4096, GX_WND_PLANEMASK_BG0 = 1, GX_WND_PLANEMASK_BG1 = 2,
+       GX_WND_PLANEMASK_BG2 = 4, GX_WND_PLANEMASK_BG3 = 8, GX_WND_PLANEMASK_OBJ = 16 };
+typedef struct {
+    SysTask *windowTask;
+    int windowUpdate, windowEnabled, windowInsidePlanes, windowOutsidePlanes;
+    int windowInsideEffects, windowOutsideEffects, windowLeft, windowTop, windowRight, windowBottom;
+} FieldMoveCutIn;
+static int visible, reg_G2_WININ, reg_G2_WINOUT, reg_G2_WIN0H, reg_G2_WIN0V;
+static void GX_SetVisibleWnd(int mask) { visible = mask; }
+static void FieldMoveCutIn_CreateWindowTask(FieldMoveCutIn *c) { c->windowTask = &visible; }
+''' + function(original('field/field_move_cut_in_effects.c'), 'Task_FieldMoveCutIn_UpdateWindow') + '\n'
+        code += '\n'.join(function(source, 'FieldMoveCutIn_' + name) for name in (
+            'DisableWindow', 'SetWindowPlanes', 'EnableWindow', 'StartWindow'))
+        code += r'''
+int main(void) {
+    FieldMoveCutIn c = {.windowRight = FX32_ONE, .windowTop = 192 * FX32_ONE, .windowBottom = 192 * FX32_ONE};
+    FieldMoveCutIn_StartWindow(&c);
+    assert(visible && reg_G2_WIN0V == 0xc0c0 && reg_G2_WIN0H == 1);
+    assert((reg_G2_WININ & GX_WND_PLANEMASK_BG3) && !(reg_G2_WINOUT & GX_WND_PLANEMASK_BG3));
+    c.windowTop = 95 * FX32_ONE;
+    c.windowBottom = 97 * FX32_ONE;
+    Task_FieldMoveCutIn_UpdateWindow(c.windowTask, &c);
+    assert(reg_G2_WIN0V == 0x5f61);
+}
+'''
+        self.command([self.compile_probe(self.workspace('hg-banner-'), code, 'xcrun', 'clang')])
+
+    def test_fly_retires_portrait_before_freeing_graphics(self):
+        step = function(native('field/field_move_cut_in.c'), 'FieldMoveCutIn_StepFreeMonGraphics')
+        code = r'''
+#include <assert.h>
+#include <stddef.h>
+typedef int BOOL;
+enum { FALSE, TRUE };
+typedef struct { int listed; } Sprite;
+typedef struct { Sprite *monSprite; int state; } FieldMoveCutIn;
+static Sprite portrait = { TRUE };
+static int released;
+static void Sprite_Delete(Sprite *sprite) {
+    assert(sprite == &portrait && sprite->listed);
+    sprite->listed = FALSE;
+}
+static void FieldMoveCutIn_FreeMonResources(FieldMoveCutIn *cutIn) {
+    assert(!portrait.listed && !released);
+    released = TRUE;
+}
+''' + step + r'''
+int main(void) {
+    FieldMoveCutIn fly = { &portrait, 10 };
+    assert(FieldMoveCutIn_StepFreeMonGraphics(&fly) == FALSE);
+    assert(released && !fly.monSprite && fly.state == 11);
+}
+'''
+        self.command([self.compile_probe(self.workspace('hg-fly-'), code, 'xcrun', 'clang')])
+
     def test_original_brightness_lifecycle(self):
         source = original('screen_fade.c')
         adapted = adapt('src/screen_fade.c', source, GAME)
@@ -785,6 +913,28 @@ class Bindings(BuildTest):
     def setUp(self):
         self.work = self.workspace('overlay-binding-')
         self.cc = [args.compiler, '-arch', 'arm64']
+
+    def test_pc_box_state_callbacks(self):
+        """Type-check the assembly dispatch tables against the native C definitions."""
+        from compilation import compiler_arguments, frontend_inputs
+
+        assembly = (GAME / 'asm/overlay_14_state_dispatch_rodata_67.s').read_text()
+        callbacks = []
+        for table, count in (('gPCBoxStateTable', 179), ('gPCBoxYesNoHandlers', 10)):
+            entries = assembly.split(table + ':\n')[1].split('\n\n')[0]
+            names = re.findall(r'\bPCBox_\w+', entries)
+            self.assertEqual(len(names), count)
+            callbacks.extend(names)
+
+        member = 'application/pc_box/pc_box_states.c'
+        commands = json.loads((BUILD / 'compile_commands.json').read_text())
+        row = next(r for r in commands if r['file'].endswith('/' + member))
+        command, _ = frontend_inputs(compiler_arguments(row))
+        probe = self.work / 'pc_box_callbacks.c'
+        probe.write_text(native(member) + '\nstatic const PCBoxStateFunc callbacks[] = {\n'
+                         + ',\n'.join(callbacks) + '\n};\n')
+        command[command.index(row['file'])] = str(probe)
+        self.command([*command, '-fsyntax-only', '-Werror=return-type', '-Werror=incompatible-function-pointer-types'])
 
     def test_response_files(self):
         work = self.work

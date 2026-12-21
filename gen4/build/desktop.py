@@ -1,12 +1,12 @@
 """Install and launch the native games."""
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
 import os
 from pathlib import Path, PureWindowsPath
 import plistlib
-import shlex
 import shutil
 import struct
 from tempfile import TemporaryDirectory
@@ -33,10 +33,6 @@ def runtime_file(game, name, packaged=None):
 
 
 TITLES = {'heartgold': 'HeartGold', 'platinum': 'Platinum'}
-
-
-def project_path(path):
-    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
 def install_windows_runtime(games, game, output, cartridge, env, run):
@@ -96,7 +92,8 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
     games = ROOT / 'games'
     games.mkdir(exist_ok=True)
     if toolchain is None:
-        install_macos(games, title, game, output, cartridge, env, run)
+        bundle = install_macos(games, title, game, output, cartridge)
+        print(f'Installed {bundle.relative_to(ROOT)}', flush=True)
         return
 
     work = output / 'generated/desktop'
@@ -122,10 +119,11 @@ def install_desktop(game, output, cartridge, env, run, toolchain=None):
     run([tool_path(tools, 'llvm-rc'), '/fo', work / 'game.res', work / 'game.rc'],
         output / 'logs/desktop-icon.log', env)
     pending = work / (title + '.exe')
-    run([tool_path(tools, 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld',
-         '-fms-runtime-lib=static', *env.get('GEN4_WINDOWS_LINK', '').split(),
+    link = (['-static', '-municode', '-mwindows', '-Wl,--no-insert-timestamp'] if env.get('GEN4_MINGW')
+            else ['-fms-runtime-lib=static', '-Wl,/subsystem:windows,/timestamp:0'])
+    run([tool_path(tools, 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld', *link,
          '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game.res',
-         '-luser32', '-Wl,/subsystem:windows,/timestamp:0', '-o', pending], output / 'logs/desktop-launcher.log', env)
+         '-luser32', '-o', pending], output / 'logs/desktop-launcher.log', env)
     install_windows_runtime(games, game, output, cartridge, env, run)
     installed = games / pending.name
     os.replace(pending, installed)
@@ -137,23 +135,7 @@ def source_icon(game):
     return ROOT / 'upstream' / upstream / f'{game}.us/icon.png'
 
 
-def macos_launcher(game, executable, cartridge):
-    # Keep the packaged cartridge visible to tools wrapping the game. An
-    # explicit runtime directory delegates selection to the native resolver.
-    key = game.upper() + '_CARTRIDGE'
-    path = shlex.quote(str(project_path(cartridge)))
-    return f'''#!/bin/sh
-set -eu
-cd -P "$(dirname "$0")/../../../.."
-export GEN4_PROJECT_DIR="$PWD"
-if [ -z "${{{key}:-}}" ] && [ -z "${{GEN4_RUNTIME_DIR:-}}" ] && [ -f {path} ]; then
-    export {key}={path}
-fi
-exec {shlex.quote(str(project_path(executable)))} "$@"
-'''
-
-
-def install_macos(games, title, game, output, cartridge, env, run):
+def install_macos(games, title, game, output, cartridge):
     executable = output / 'bin' / game
     if not executable.is_file() or not os.access(executable, os.X_OK):
         raise ValueError(f'Missing executable: {executable}')
@@ -165,25 +147,38 @@ def install_macos(games, title, game, output, cartridge, env, run):
         contents = Path(temporary) / bundle.name / 'Contents'
         (contents / 'Resources').mkdir(parents=True)
         icon = contents / 'Resources/Game.icns'
-        run(['/usr/bin/sips', '-z', '512', '512', '-s', 'format', 'icns', source_icon(game), '--out', icon],
-            output / 'logs/desktop-icon.log', env)
+        shutil.copyfile(output / 'obj/desktop/Game.icns', icon)
+        # Signing changes the staged executable. Record the build it came from
+        # so run_cmd can detect a relink without re-signing on every launch.
         info = {'CFBundleExecutable': title, 'CFBundleIdentifier': f'orggen4.{game}',
+                'Gen4ExecutableSHA256': hashlib.sha256(executable.read_bytes()).hexdigest(),
                 'CFBundleName': title, 'CFBundleDisplayName': title, 'CFBundlePackageType': 'APPL',
-                'CFBundleIconFile': 'Game.icns', 'CFBundleVersion': '1', 'LSArchitecturePriority': ['arm64']}
+                'CFBundleIconFile': 'Game.icns', 'CFBundleVersion': '3', 'LSArchitecturePriority': ['arm64']}
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         launcher = contents / 'MacOS' / title
         launcher.parent.mkdir()
-        launcher.write_text(macos_launcher(game, executable, cartridge))
-        launcher.chmod(0o755)
+        # Launch Services identifies the app from the running Mach-O's path.
+        # A shell script that execs bin/<game> loses the bundle's Dock identity.
+        # A hard link lets dyld choose the other path for @executable_path.
+        shutil.copy2(executable, launcher)
+        overlays = launcher.parent / 'native-overlays'
+        resource = icon.parent / cartridge.name
+        overlays.symlink_to(os.path.relpath(output / 'obj/native-overlays', bundle / 'Contents/MacOS'))
+        resource.symlink_to(os.path.relpath(cartridge, bundle / 'Contents/Resources'))
+        subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', contents.parent],
+                       check=True)
 
         if bundle.exists():
-            for path in (icon, contents / 'Info.plist', launcher):
+            for path in (icon, contents / 'Info.plist', overlays, resource,
+                         contents / '_CodeSignature/CodeResources', launcher):
                 destination = bundle / path.relative_to(contents.parent)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(path, destination)
+            # Finder watches the bundle directory for changes to cached icons.
+            os.utime(bundle, None)
         else:
             contents.parent.rename(bundle)
-    print(f'Installed {bundle.relative_to(ROOT)}', flush=True)
+    return bundle
 
 
 WINDOWS_RUNTIME_DIRS = {'GEN4_PROJECT_DIR', 'GEN4_RUNTIME_DIR'}
@@ -297,6 +292,19 @@ def main():
         native_cartridge = output / 'obj/cartridge' / cartridge.name
         if native_cartridge.is_file():
             cartridge = native_cartridge
+    if args.target == 'macos-arm64' and args.game in TITLES:
+        title = TITLES[args.game]
+        games = ROOT / 'games'
+        contents = games / (title + '.app') / 'Contents'
+        bundled = contents / 'MacOS' / title
+        plist = contents / 'Info.plist'
+        info = plistlib.loads(plist.read_bytes()) if plist.is_file() else {}
+        # An incremental CMake link can replace the executable without installing.
+        if (not bundled.is_file() or info.get('Gen4ExecutableSHA256') != hashlib.sha256(executable.read_bytes()).hexdigest()
+                or (contents / 'MacOS/native-overlays').resolve() != (output / 'obj/native-overlays').resolve()):
+            games.mkdir(exist_ok=True)
+            install_macos(games, title, args.game, output, cartridge)
+        executable = bundled
     env = dict(os.environ, GEN4_EXECUTABLE=str(executable), GEN4_PROJECT_DIR=str(ROOT))
     if args.tinygrad:
         env['HEARTGOLD_GRAPHICS_BACKEND'] = 'tinygrad'

@@ -135,6 +135,7 @@ static unsigned short button(unsigned short key)
 }
 @end
 namespace {
+#include "GameIcon.inc"
 HGScreen *screen; NSWindow *window; bool active;
 id controllerConnected,controllerDisconnected;
 NSNotificationCenter *controllerNotifications;
@@ -143,7 +144,8 @@ AudioQueueRef audio;
 std::mutex captureLock;
 HG_PCMRender pcmRender;
 uint64_t frames,pcmFrames,nonzeroSamples;
-double deadline;
+double deadline, nextPreview;
+bool fastForward;
 const char *capture;
 FILE *wav;
 double now(){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec*1e-9;}
@@ -187,6 +189,12 @@ int HG_RuntimeInitializeWithControllerSource(
         HG_StartupMark("desktop_begin");
         pcmRender=render;
         [NSApplication sharedApplication];
+        // Finder and run_cmd use the bundle icon. Keep the embedded fallback
+        // for tools that start the build-tree executable directly.
+        if (!NSBundle.mainBundle.bundleIdentifier) {
+            NSData *icon = [NSData dataWithBytesNoCopy:gameIcon length:gameIcon_len freeWhenDone:NO];
+            NSApp.applicationIconImage = [[NSImage alloc] initWithData:icon];
+        }
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         screen=[[HGScreen alloc] initWithFrame:NSMakeRect(0,0,512,768)];
 
@@ -279,6 +287,16 @@ extern "C" void HG_RuntimePresent(const uint8_t *rgba)
         HG_RuntimeFinishMetalFrame(rgba);
     }
 }
+extern "C" void HG_RuntimeSetFastForward(int enabled)
+{
+    if (fastForward == (enabled != 0)) return;
+    fastForward = enabled != 0;
+    deadline = nextPreview = now();
+    const char *mute = getenv("GEN4_MUTE");
+    if (audio) AudioQueueSetParameter(audio, kAudioQueueParam_Volume,
+                                      fastForward || (mute && !strcmp(mute, "1")) ? 0.f : 0.25f);
+}
+
 extern "C" void HG_RuntimeFinishMetalFrame(const uint8_t *rgba)
 {
     @autoreleasepool {
@@ -289,6 +307,7 @@ extern "C" void HG_RuntimeFinishMetalFrame(const uint8_t *rgba)
             if(wav){long pos=ftell(wav);wavHeader(wav,(uint32_t)(pcmFrames*4));fseek(wav,pos,SEEK_SET);fflush(wav);}
         }
         ++frames;
+        if (fastForward) return;
         // Nintendo DS frame: 263 scanlines x 2130 CPU clocks at 33,513,982 Hz.
         deadline+=560190./33513982.;
         double remaining=deadline-now();
@@ -300,6 +319,12 @@ extern "C" void HG_RuntimeFinishMetalFrame(const uint8_t *rgba)
 id<CAMetalDrawable> HG_RuntimeNextMetalDrawable(id<MTLDevice> device)
 {
     if(!active || !device || ![NSThread isMainThread] || !window.visible)return nil;
+    // Keep every game tick and native framebuffer. Only limit Dock/window presentation.
+    if (fastForward) {
+        double time = now();
+        if (time < nextPreview) return nil;
+        nextPreview = time + 1.0 / 30;
+    }
     if(!screen.metalSurface) {
         CAMetalLayer *surface=[CAMetalLayer layer];
         surface.device=device;surface.pixelFormat=MTLPixelFormatBGRA8Unorm;

@@ -221,7 +221,9 @@ if(WIN32)
     target_compile_definitions(platinum_link_check PRIVATE HG_CARTRIDGE_PLATINUM)
     target_link_libraries(platinum_link_check PRIVATE ${source_archives}
         platinum_wfc_setup_sources platinum_dwc_backup platinum_shared_runtime nitro_sdk ntr_guest32)
-    target_link_options(platinum_link_check PRIVATE LINKER:/errorlimit:0)
+    if(NOT MINGW)
+        target_link_options(platinum_link_check PRIVATE LINKER:/errorlimit:0)
+    endif()
 
     gen4_platinum_soc_check()
     return()

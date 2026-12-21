@@ -32,7 +32,7 @@ extern "C" void HG_Bytes_D1(void *)
 extern "C" void HG_VecStorage_D1(void *)
     __asm__(HG_CXX_SYMBOL("_ZN10VecStorageD1Ev"));
 extern "C" void HG_Deque_D1(void *)
-#if defined(_WIN32)
+#if defined(_MSC_VER)
     __asm__("??1Deque@@QEAA@XZ");
 #else
     __asm__(HG_CXX_SYMBOL("_ZN5DequeD1Ev"));

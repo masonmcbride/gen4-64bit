@@ -77,6 +77,10 @@ def native_declarations(relative, text):
 def native_operands(relative, text):
     """Adapt repeated operations in the source, leaving individual call sites in their owner."""
     text = allocator_signatures(text)
+    # The DS passes a 32-bit register address. The SDK's screen-specific
+    # helpers keep the full host pointer when targeting native hardware.
+    text = text.replace('G2x_SetBlendAlpha_((u32)&reg_G2_BLDCNT, ', 'G2_SetBlendAlpha(')
+    text = text.replace('G2x_SetBlendAlpha_((u32)&reg_G2S_DB_BLDCNT, ', 'G2S_SetBlendAlpha(')
     if '/application/pokewalker/pokewalker_ir' in relative:
         # Only receive destinations are native addresses. Wire lengths remain u32.
         text = re.sub(r'\bu32 (address(?:Start)?)\b', r'uintptr_t \1', text)
@@ -146,6 +150,22 @@ def walker_layout(root, relative, text):
     return text + '\n' + '\n'.join(result) + '\n'
 
 
+def pc_box_state_returns(text):
+    """Return the transition selected by each PCBoxStateFunc handler."""
+    # The reconstructed void wrappers relied on the last call's result
+    # surviving in the return register. Native inlining can discard it.
+    def forward(match):
+        body = match[0]
+        # TrayClosed and HandleBagGiveCommand also have early exits.
+        body = re.sub(r'(?m)^( +)(PCBox_\w+\(work[^;\n]*\);)\n\1return;$', r'\1return \2', body)
+        return re.sub(r'\n    (PCBox_\w+\(work[^;\n]*\);)\n}$', r'\n    return \1\n}', body)
+
+    text = re.sub(r'^(?:static )?void PCBox_(?:State_\w+|HandleBagGiveCommand)\(PCBoxWork \*work\) \{.*?^}',
+                  forward, text, flags=re.M | re.S)
+    text = replace(text, 'void PCBox_State_', 'enum PCBoxState PCBox_State_', count=42)
+    return text.replace('static void PCBox_HandleBagGiveCommand', 'static enum PCBoxState PCBox_HandleBagGiveCommand')
+
+
 def prepare_native(relative, text, *, root):
     """Reuse the declaration fixes required by both native and ARM32 compilation."""
     if relative in PRISTINE_COMPAT:
@@ -164,6 +184,8 @@ def prepare_native(relative, text, *, root):
                   text, flags=re.MULTILINE)
     if relative in (WALKER_HEADER, WALKER_REQUESTS):
         text = walker_layout(root, relative, text)
+    if relative in ('include/application/pc_box/pc_box_internal.h', 'src/application/pc_box/pc_box_states.c'):
+        text = pc_box_state_returns(text)
     return native_declarations(relative, native_operands(relative, text))
 
 

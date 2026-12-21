@@ -60,7 +60,8 @@ int main(int argc, char **argv){
     assert(!unlink(path));
 #else
     (void)argc; (void)argv;
-    char path[]="/tmp/hg-compact-fw-XXXXXX";
+    /* CTest runs in the build directory. */
+    char path[]="hg-compact-fw-XXXXXX";
     int fd=mkstemp(path);assert(fd>=0);close(fd);unlink(path);
 #endif
     assert(HG_NVRAM_Initialize(path));
