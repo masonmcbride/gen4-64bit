@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1080" height="318" viewBox="0 0 1080 318" role="img" aria-labelledby="title desc">
+  <title id="title">One HP value in two address spaces</title>
+  <desc id="desc">On the DS, HUD occupies 8 bytes and Party occupies 16. On the host they occupy 16 and 24 bytes. Each pointer grows from 4 to 8 bytes and gains 4 bytes of alignment padding. Both still point to the same 2-byte HP value, at byte 12 on the DS and byte 20 on the host.</desc>
+  <defs>
+    <!-- One byte spans 18 units within each allocation. Double slashes compress unrelated addresses. -->
+    <pattern id="padding" width="9" height="9" patternUnits="userSpaceOnUse">
+      <rect width="9" height="9" fill="#182331"/>
+      <path d="M-1 1l2-2M0 9l9-9M8 10l2-2" stroke="#344256"/>
+    </pattern>
+    <pattern id="ruler" x="112" y="153" width="72" height="12" patternUnits="userSpaceOnUse">
+      <path d="M0 0v12M18 3v6M36 3v6M54 3v6" stroke="#52647b"/>
+    </pattern>
+    <path id="gap" d="M-7 34l6-10m2 10 6-10" stroke="#596b81" stroke-width="1.5"/>
+    <g id="track">
+      <rect x="112" width="936" height="58" fill="#141f2e" stroke="#35455a"/>
+      <use xlink:href="#gap" x="139"/><use xlink:href="#gap" x="487"/><use xlink:href="#gap" x="1003"/>
+      <g fill="#22374b">
+        <rect x="166" width="72" height="58"/>
+        <rect x="526" width="72" height="58"/>
+      </g>
+      <g fill="#d7e3ef">
+        <text x="202" y="26">id</text>
+        <text x="562" y="26">count</text>
+      </g>
+      <g fill="#a0b4c9" font-size="13">
+        <text x="202" y="46">4 B</text>
+        <text x="562" y="46">4 B</text>
+      </g>
+    </g>
+    <g id="array">
+      <rect width="144" height="58" fill="#292736"/>
+      <path d="M36 0v58M108 0v58" stroke="#51485a"/>
+      <rect x="72" width="36" height="58" fill="#ff9897"/>
+      <g fill="#e4d9e1">
+        <text x="18" y="26">18</text><text x="54" y="26">56</text>
+        <text x="90" y="26" fill="#301822" font-weight="bold">35</text><text x="126" y="26">21</text>
+      </g>
+      <g fill="#b6abbc" font-size="13">
+        <text x="18" y="46">2 B</text><text x="54" y="46">2 B</text>
+        <text x="90" y="46" fill="#502334">2 B</text><text x="126" y="46">2 B</text>
+      </g>
+    </g>
+    <g id="ds-pointer">
+      <rect width="72" height="58" fill="#1a4c61" stroke="#6bc9eb"/>
+      <text x="36" y="46" font-size="13" fill="#9de3ff">4 B</text>
+    </g>
+    <g id="host-pointer">
+      <rect width="72" height="58" fill="url(#padding)"/>
+      <text x="36" y="26" fill="#acbbcc" font-size="15">pad</text>
+      <text x="36" y="46" fill="#9eafc2" font-size="13">4 B</text>
+      <rect x="72" width="144" height="58" fill="#1a4c61" stroke="#6bc9eb"/>
+      <text x="144" y="46" font-size="13" fill="#9de3ff">8 B</text>
+    </g>
+    <g id="map">
+      <path d="M72 0H144L288 88H144Z" fill="#62d6ff" opacity=".11"/>
+      <path d="M72 0l72 88M144 0l144 88" stroke="#70d4ff" opacity=".32"/>
+    </g>
+    <g id="pins" fill="#8ee2ff">
+      <circle r="3"/><circle cx="360" r="3"/>
+    </g>
+    <path id="heart" d="M1 0h2v1h2V0h2v1h1v2H7v1H6v1H5v1H3V5H2V4H1V3H0V1H1Z"/>
+    <path id="heads" d="M-2-44q10 0 10 10V-4m-6-7 6 7 6-7M-18-22q10 0 10 10V-4m-6-7 6 7 6-7"
+          stroke="#8ee2ff" stroke-width="2" stroke-linejoin="round" fill="none"/>
+  </defs>
+  <rect width="1080" height="318" rx="12" fill="#101824"/>
+  <g font-family="Menlo, Consolas, monospace" font-size="17" fill="#edfbff" text-anchor="middle">
+    <path d="M112 115v88M1048 115v88M112 159h936" stroke="#394b60" fill="none"/>
+    <rect x="112" y="153" width="936" height="12" fill="url(#ruler)"/>
+    <g transform="translate(0 115)">
+      <use xlink:href="#map" x="166"/><use xlink:href="#map" x="526"/>
+      <path d="M742 0h36l144 88h-36Z" fill="#ff8785" opacity=".21"/>
+      <path d="M742 0l144 88M778 0l144 88" stroke="#ff9998" opacity=".5"/>
+      <g transform="translate(820 35) scale(3)">
+        <use xlink:href="#heart" stroke="#101824" stroke-width="1.5"/>
+        <use xlink:href="#heart" fill="#ff9191"/>
+      </g>
+      <g font-size="16" fill="#ffaba8">
+        <text x="849" y="24">P + 12</text>
+        <text x="964" y="74">φ(P) + 20</text>
+      </g>
+    </g>
+    <g transform="translate(0 57)">
+      <use xlink:href="#track"/>
+      <use xlink:href="#ds-pointer" x="238"/><use xlink:href="#ds-pointer" x="598"/>
+      <use xlink:href="#array" x="670"/>
+      <path d="M166 0h144v58H166ZM526 0h288v58H526Z" fill="none" stroke="#8ca6ba"/>
+      <text x="274" y="26">hp</text><text x="634" y="26">lead</text>
+      <use xlink:href="#pins" x="274"/>
+      <path d="M274 0v-34q0-10 10-10H758M634 0v-12q0-10 10-10H742" stroke="#8ee2ff" stroke-width="2" fill="none"/>
+      <use xlink:href="#heads" x="760"/>
+      <g text-anchor="start">
+        <text x="24" y="24" font-weight="bold">DS</text>
+        <text x="24" y="45" font-size="15" fill="#abbcd1">32-bit</text>
+        <g font-size="15">
+          <text x="112" y="-11" fill="#91a3ba">0</text>
+          <text x="166" y="-11">HUD <tspan fill="#abbcd1">8 B</tspan></text>
+          <text x="526" y="-11">Party <tspan fill="#abbcd1">16 B</tspan></text>
+          <text x="1048" y="-11" text-anchor="end" fill="#91a3ba">2³² − 1</text>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(0 203)">
+      <use xlink:href="#track"/>
+      <use xlink:href="#host-pointer" x="238"/><use xlink:href="#host-pointer" x="598"/>
+      <use xlink:href="#array" x="814"/>
+      <path d="M166 0h288v58H166ZM526 0h432v58H526Z" fill="none" stroke="#8ca6ba"/>
+      <text x="382" y="26">hp</text><text x="742" y="26">lead</text>
+      <use xlink:href="#pins" x="382" y="58"/>
+      <path d="M382 58v34q0 10 10 10H902M742 58v12q0 10 10 10H886" stroke="#8ee2ff" stroke-width="2" fill="none"/>
+      <use xlink:href="#heads" transform="translate(904 58) scale(1 -1)"/>
+      <g text-anchor="start">
+        <text x="24" y="24" font-weight="bold">Host</text>
+        <text x="24" y="45" font-size="15" fill="#abbcd1">64-bit</text>
+        <g font-size="15">
+          <text x="112" y="81" fill="#91a3ba">0</text>
+          <text x="166" y="81">HUD <tspan fill="#abbcd1">16 B</tspan></text>
+          <text x="526" y="81">Party <tspan fill="#abbcd1">24 B</tspan></text>
+          <text x="1048" y="81" text-anchor="end" fill="#91a3ba">2⁶⁴ − 1</text>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
