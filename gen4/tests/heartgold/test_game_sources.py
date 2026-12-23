@@ -77,6 +77,75 @@ class BuildTest(unittest.TestCase):
 
 
 class TransitionTiming(BuildTest):
+    def test_credits_release_upload_buffers_before_loading_banks(self):
+        # The fourth cutscene loads six sprites. Keeping the upload buffers
+        # through bank decompression leaves no contiguous space for sprite 5.
+        member = 'credits/credits.c'
+        self.assertIn('src/' + member, OVERLAY_NATIVE_SOURCES)
+        load = function(native(member), 'LoadCutsceneSpriteGfx')
+        first_bank = min(load.index('GfGfxLoader_GetCellBankFromOpenNarc('),
+                         load.index('GfGfxLoader_GetAnimBankFromOpenNarc('))
+        for upload, buffer in (('GX_LoadOBJ(', 'charData'), ('GX_LoadOBJPltt(', 'plttData')):
+            with self.subTest(buffer=buffer):
+                release = f'Heap_Free({buffer});'
+                self.assertEqual(load.count(release), 1)
+                self.assertLess(load.index(upload), load.index(release))
+                self.assertLess(load.index(release), first_bank)
+
+    def test_move_relearner_list_icons(self):
+        # The DS routine advances the whole struct by four bytes per row.
+        # On 64-bit hosts the second row then reads halves of two sprite pointers.
+        member = 'application/move_relearner/move_relearner_app.c'
+        self.assertIn('src/' + member, OVERLAY_NATIVE_SOURCES)
+        update = function(native(member), 'MoveRelearner_UpdateListTypeIcons')
+        code = r'''
+#include <assert.h>
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned u32;
+typedef int s32, BOOL;
+enum { FALSE, TRUE, MOVE_RELEARNER_VISIBLE_ROWS = 4, MOVE_RELEARNER_SPRITE_LIST_TYPE_ICONS = 4 };
+typedef struct { int x, y, visible; u16 move; } ManagedSprite;
+typedef struct { u16 *eligibleMoves; u16 scrollOffset; } MoveRelearnerArgs;
+typedef struct { MoveRelearnerArgs *args; ManagedSprite *sprites[12]; u8 numMoves; } MoveRelearner;
+static void ManagedSprite_SetPositionXY(ManagedSprite *icon, int x, int y) {
+    icon->x = x;
+    icon->y = y;
+}
+static void ManagedSprite_SetDrawFlag(ManagedSprite *icon, int flag) { icon->visible = flag; }
+static void MoveRelearner_SetTypeIcon(MoveRelearner *menu, u16 move, u16 row) {
+    assert(row < MOVE_RELEARNER_VISIBLE_ROWS);
+    menu->sprites[MOVE_RELEARNER_SPRITE_LIST_TYPE_ICONS + row]->move = move;
+}
+''' + update + r'''
+int main(void) {
+    u16 moves[] = { 11, 22, 33, 44, 55 };
+    MoveRelearnerArgs args = { moves, 0 };
+    MoveRelearner menu = { .args = &args, .numMoves = 5 };
+    ManagedSprite icons[4] = {0};
+    for (int i = 0; i < 4; i++)
+        menu.sprites[MOVE_RELEARNER_SPRITE_LIST_TYPE_ICONS + i] = &icons[i];
+
+    MoveRelearner_UpdateListTypeIcons(&menu);
+    for (int i = 0; i < 4; i++) {
+        assert(icons[i].x == 22 && icons[i].y == 40 + 32 * i);
+        assert(icons[i].visible && icons[i].move == moves[i]);
+    }
+    args.scrollOffset = 1;
+    MoveRelearner_UpdateListTypeIcons(&menu);
+    for (int i = 0; i < 4; i++)
+        assert(icons[i].visible && icons[i].move == moves[i + 1]);
+
+    args.scrollOffset = 0;
+    menu.numMoves = 1;
+    MoveRelearner_UpdateListTypeIcons(&menu);
+    assert(icons[0].visible && icons[0].move == moves[0]);
+    for (int i = 1; i < 4; i++)
+        assert(!icons[i].visible && icons[i].move == moves[i + 1]);
+}
+'''
+        self.command([self.compile_probe(self.workspace('hg-relearner-'), code, 'xcrun', 'clang')])
+
     def test_dialogue_arrow_uses_shared_blit_signature(self):
         # The Win64 caller used to write byte arguments into stack slots
         # that the blitter reads as halfwords, corrupting the next allocation.
@@ -101,6 +170,23 @@ class TransitionTiming(BuildTest):
         implementation = function(native('render_window_icons.c'), 'WaitingIcon_New')
         for source in (public, internal, implementation):
             self.assertRegex(source, r'WaitingIcon_New\(Window \*\w+, u16 \w+\)')
+
+    def test_elite_four_particle_storage(self):
+        member = 'field/encounter_effect_particles.c'
+        self.assertIn('src/' + member, OVERLAY_NATIVE_SOURCES)
+        source = native(member)
+        start = function(source, 'EncounterEffect_StartParticleMode')
+        # DISPCAPCNT bits 16-17 select the LCDC bank. The original comment
+        # names D, but the capture and the DS address 0x06840000 both use C.
+        capture = int(re.search(r'reg_GX_DISPCAPCNT = (0x[0-9a-fA-F]+);', start)[1], 16)
+        self.assertEqual((capture >> 16) & 3, 2)
+        self.assertIn('MI_CpuClearFast((void *)HW_LCDC_VRAM_C, HW_VRAM_C_SIZE);', start)
+
+        # Allocation and SPL initialization must agree on the native pool size.
+        load = function(source, 'EncounterEffect_LoadParticles')
+        self.assertIn('#define PARTICLE_HEAP_SIZE HG_BATTLE_PARTICLE_WORK_BYTES', source)
+        self.assertIn('Heap_Alloc(HEAP_ID_FIELD1, PARTICLE_HEAP_SIZE)', load)
+        self.assertRegex(load, r'ParticleSystem_New\([^;]+->heap, PARTICLE_HEAP_SIZE,')
 
     def test_native_blend_registers_and_rocket_cleanup(self):
         for member in ('field/encounter_effect_rocket.c', 'field/encounter_effect_leaders.c',

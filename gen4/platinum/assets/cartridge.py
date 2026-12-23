@@ -8,9 +8,49 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'common/cartridge'))
 from nitrofs import filename_table, write_cartridge
+from compilation import file_sha256, replace_if_changed, write_if_changed
 
 
-def package(game, assets, directory):
+def outputs(assets, cartridge):
+    yield assets / 'trainer_ai.bin'
+    yield assets / 'res/prebuilt/dwc/utility.bin'
+    for root in ('generated', 'res'):
+        yield from (p for p in (assets / root).rglob('*') if p.suffix in ('.h', '.naix'))
+    yield cartridge / 'platinum-source-cartridge.nds'
+    yield cartridge / 'platinum-source-cartridge.json'
+
+
+def inventory(assets):
+    digest = hashlib.sha256()
+    for path in sorted(outputs(assets, assets.parent / 'cartridge')):
+        digest.update(path.relative_to(assets.parent).as_posix().encode() + b'\0')
+        digest.update(bytes.fromhex(file_sha256(path)))
+    return digest.hexdigest()
+
+
+def current(assets, signature):
+    """Only reuse a complete conversion, including every generated header."""
+    try:
+        info = json.loads((assets / '.resources').read_bytes())
+        return info['inputs'] == signature and info['outputs'] == inventory(assets)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def publish(game, work, assets, signature):
+    """Validate the staged files, then leave unchanged Ninja inputs untouched."""
+    trainer_ai_data(work)
+    package(game, work)
+    for path in outputs(work, work / 'cartridge'):
+        name = path.relative_to(work)
+        target = (assets.parent if name.parts[0] == 'cartridge' else assets) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        replace_if_changed(path, target)
+    receipt = dict(inputs=signature, outputs=inventory(assets))
+    write_if_changed(assets / '.resources', json.dumps(receipt, sort_keys=True))
+
+
+def package(game, assets):
     source = game / 'platinum.us'
     checksums = {name.removeprefix('*'): checksum for checksum, name in
                  map(str.split, (source / 'filesys.sha1').read_text().splitlines())}
@@ -38,24 +78,11 @@ def package(game, assets, directory):
     fnt, _, _ = filename_table(entries, len(overlays))
     if hashlib.sha256(fnt).hexdigest() != '1feb147ff9e45f3d9786a29c15a94e070da4341c04ba9d8157d8699e8a36cb86':
         raise ValueError('Platinum NitroFS paths or file IDs changed')
-    contract = hashlib.sha256(json.dumps(overlays).encode() + (source / 'filesys.sha1').read_bytes()).hexdigest()
-    output = directory / 'platinum-source-cartridge.nds'
-    manifest = output.with_suffix('.json')
-    if manifest.is_file() and output.is_file():
-        try:
-            report = json.loads(manifest.read_text())
-        except json.JSONDecodeError:
-            report = {}
-        with output.open('rb') as stream:
-            if (report.get('schema') == 'platinum-resources-v2'
-                    and report.get('input_sha256') == contract
-                    and [(r['path'], r['source']) for r in report['entries']] ==
-                        [(r['path'], r['source']) for r in entries]
-                    and hashlib.file_digest(stream, 'sha256').hexdigest() == report['image_sha256']):
-                return output
-    write_cartridge(entries, output, manifest, None, code=b'CPUE01', revision=1,
-                    schema='platinum-resources-v2', native_overlays=overlays, input_sha256=contract)
-    return output
+    output = assets / 'cartridge/platinum-source-cartridge.nds'
+    inputs = json.dumps(overlays).encode() + (source / 'filesys.sha1').read_bytes()
+    write_cartridge(entries, output, output.with_suffix('.json'), None, code=b'CPUE01', revision=1,
+                    schema='platinum-resources-v2', native_overlays=overlays, source_root=assets,
+                    input_sha256=hashlib.sha256(inputs).hexdigest())
 
 
 def trainer_ai_data(assets):

@@ -1,5 +1,6 @@
 """Run the current native checks and summarize CTest's JUnit results."""
 import argparse
+import gzip
 import hashlib
 import json
 import re
@@ -566,26 +567,90 @@ class DependencyTests(unittest.TestCase):
             dependencies.setup("platinum", windows=True)
             fetch.assert_not_called()
 
-    def test_windows_source_selection(self):
+    def test_platform_source_selection(self):
         with patch.object(dependencies, "LOCK_FILE", ROOT / "gen4/build/sources.lock.json"):
-            def selected(game):
+            def selected(game, windows):
                 with patch.object(dependencies, "clone") as fetch, patch.object(dependencies, "validate"), patch.object(dependencies, "git"):
-                    dependencies.setup(game, windows=True)
+                    dependencies.setup(game, windows=windows)
                     return {call.args[0].relative_to(self.root).as_posix() for call in fetch.call_args_list}
-            shared = {"upstream/pokeheartgold", "upstream/libntr", "upstream/windows/libpng",
-                      "upstream/windows/zlib", "upstream/windows/Vulkan-Headers", "upstream/windows/glslang"}
-            self.assertEqual(selected("heartgold"), shared)
-            self.assertEqual(selected("platinum"), shared | {
-                "upstream/pokeplatinum", "upstream/windows/yyjson", "upstream/pokeplatinum/subprojects/metang"})
+            for windows, base in ((True, "upstream/windows/"), (False, "upstream/assets/")):
+                shared = {"upstream/pokeheartgold", "upstream/libntr", base + "libpng", base + "zlib"}
+                if windows:
+                    shared.update({base + "Vulkan-Headers", base + "glslang"})
+                self.assertEqual(selected("heartgold", windows), shared)
+                self.assertEqual(selected("platinum", windows), shared | {
+                    "upstream/pokeplatinum", base + "yyjson", "upstream/pokeplatinum/subprojects/metang"})
         for file in ("build.cmd", "build.ps1", "gen4/build/benchmark.ps1", "README.md"):
             self.assertNotRegex((ROOT / file).read_text(), r"--dependencies|--approve|LOCK_ID|--depth[ =]1")
 
+    def test_macos_tool_archive_verification(self):
+        pin = dict(url="https://example.invalid/tool.whl", size=4, sha256=hashlib.sha256(b"tool").hexdigest())
+        archive = self.root / "tool.whl"
+        archive.write_bytes(b"bad!")
+        with patch("subprocess.run") as download:
+            download.side_effect = lambda args, **kwargs: args[-1].write_bytes(b"oops")
+            with self.assertRaisesRegex(ValueError, "verification failed"):
+                dependencies.macos_archive(pin, self.root)
+            self.assertEqual(archive.read_bytes(), b"bad!")
+            download.side_effect = lambda args, **kwargs: args[-1].write_bytes(b"tool")
+            self.assertEqual(dependencies.macos_archive(pin, self.root).read_bytes(), b"tool")
+            self.assertEqual(dependencies.macos_archive(pin, self.root), archive)
+            self.assertEqual(download.call_count, 2)
+
+    def test_ninja_cache_reuse_and_compiler_migration(self):
+        from trace_build import configuration_command
+        env = dict(GEN4_CMAKE_BUILD_TYPE="Release", GEN4_OUTPUT_ROOT="out", PLATINUM_ASSETS="resources")
+        with patch.dict(os.environ, env):
+            for game in ("heartgold", "platinum"):
+                source = self.root / game
+                obj = self.root / "obj" / game
+                obj.mkdir(parents=True)
+                args = (source, obj, "clang", "clang++", "python", False, {})
+                config = configuration_command(*args)
+                self.assertNotIn("--fresh", config)
+                options = [s[2:] for s in config if s.startswith("-D")]
+                options.extend([f"CMAKE_HOME_DIRECTORY={source}", "CMAKE_GENERATOR=Ninja"])
+                cache = "\n".join(s.replace("=", ":STRING=", 1) for s in options)
+                (obj / "build.ninja").touch()
+                (obj / "CMakeCache.txt").write_text(cache)
+                self.assertEqual(configuration_command(*args), ["cmake", "--build", str(obj), "--target", "build.ninja"])
+                (obj / "CMakeCache.txt").write_text(cache.replace("OBJCXX_COMPILER:STRING=clang++", "OBJCXX_COMPILER:STRING=old"))
+                self.assertIn("--fresh", configuration_command(*args))
+
+    def test_platinum_incremental_resources(self):
+        with patch.object(sys, "path", [str(ROOT / "gen4/platinum/assets"), str(ROOT / "gen4/common/compiler"), *sys.path]):
+            import cartridge
+        assets = self.root / "generated/platinum"
+        header = assets / "generated/abilities.h"
+        work = self.root / "work"
+        def publish(key):
+            for name in ("trainer_ai.bin", "generated/abilities.h", "res/prebuilt/dwc/utility.bin",
+                         "cartridge/platinum-source-cartridge.nds", "cartridge/platinum-source-cartridge.json"):
+                path = work / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"original")
+            with patch.object(cartridge, "trainer_ai_data"), patch.object(cartridge, "package"):
+                cartridge.publish(self.root, work, assets, key)
+        publish("one")
+        os.utime(header, (1000000000, 1000000000))
+        stamp = header.stat().st_mtime_ns
+        self.assertTrue(cartridge.current(assets, "one"))
+        self.assertFalse(cartridge.current(assets, "two"))
+        publish("two")
+        self.assertEqual(header.stat().st_mtime_ns, stamp)
+        header.unlink()
+        self.assertFalse(cartridge.current(assets, "two"))
+        publish("two")
+        self.assertTrue(cartridge.current(assets, "two"))
+        header.write_bytes(b"modified")
+        self.assertFalse(cartridge.current(assets, "two"))
+
     def test_platinum_uses_libntr_for_wireless_and_resource_types(self):
         root = ROOT / "gen4/platinum"
-        plan = json.loads((root / "assets/data.json").read_text())
+        plan = json.loads(gzip.decompress((root / "assets/data.json.gz").read_bytes()))
         commands = [row[0] for layer in plan["layers"] for row in layer]
-        word_bank, = (cmd for cmd in commands if cmd[0].endswith("/compile-data.sh"))
-        self.assertIn("../platinum-source/libntr/include", word_bank)
+        word_bank, = (cmd for cmd in commands if cmd[0] == "clang")
+        self.assertIn("@upstream/libntr/include", word_bank)
         self.assertFalse(any("NitroSDK-" in arg for cmd in commands for arg in cmd))
         for name in ("libraries.json", "sources.json"):
             self.assertNotRegex((root / "overlays" / name).read_text(), r"subprojects/|sdk/(?:Nitro|libvct)")
@@ -710,7 +775,6 @@ __attribute__((used, section(".ntrinit"))) static void (*const init)(void) = 0;
                 self.assertEqual(assemble(list(split(binary)), kind), binary)
 
     def test_inventory_counts_new_files_and_embedded_source(self):
-        import gzip
         self.git(self.root, "init", "-b", "main")
         shader = self.root / "fixture.comp"
         shader.write_text("void main() {}\n")
@@ -967,6 +1031,9 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(launcher.samefile(executable))
         subprocess.run(["/usr/bin/codesign", "--verify", contents.parent], check=True)
         self.assertTrue((contents / "Resources" / cartridge.name).samefile(cartridge))
+        signed = launcher.stat().st_ino
+        desktop.install_macos(games, title, self.game, output, cartridge)
+        self.assertEqual(launcher.stat().st_ino, signed)
         text = subprocess.check_output([launcher, "--check-profile"], cwd="/", env=env, text=True)
         self.assertEqual(tuple(map(Path, text.splitlines())), (self.profile / SAVE, self.profile / FIRMWARE))
 

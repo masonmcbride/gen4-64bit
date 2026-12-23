@@ -13,7 +13,7 @@ import re
 
 from source_rules import (SDK_RECIPES, cmake_overlay_index, cmake_quote, cmake_set, file_sha256,
                           image_manifest, image_owners, load_catalogue, overlay_definitions,
-                          path_parser, source_identity, source_record, source_records, write_if_changed as write)
+                          path_parser, source_identity, source_record, write_if_changed as write)
 
 
 def read_catalogue(path=None):

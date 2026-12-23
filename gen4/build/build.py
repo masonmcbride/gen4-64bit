@@ -12,8 +12,8 @@ import shutil
 import subprocess
 import sys
 import time
-from tempfile import mkdtemp
-from dependencies import ROOT, LOCK_FILE, bootstrap, platinum_tools, setup
+from tempfile import TemporaryDirectory, mkdtemp
+from dependencies import ROOT, LOCK_FILE, bootstrap, macos_tools, setup
 from desktop import TITLES, install_desktop
 
 TARGET_FIELDS = ('GEN4_SYSTEM', 'GEN4_PROCESSOR', 'GEN4_TRIPLE', 'GEN4_BACKEND', 'GEN4_LIBRARIES')
@@ -30,7 +30,8 @@ TARGET_CONFIG = {
 TARGETS = tuple(TARGET_CONFIG)
 GAMES = json.loads(LOCK_FILE.read_text())['games']
 DESKTOP_GAMES = ('heartgold', 'platinum')
-WINDOWS_INPUTS = ROOT / 'build/windows-inputs'
+HOST_INPUTS = ROOT / ('build/windows-inputs' if os.name == 'nt' else 'build/macos-inputs')
+PNG_LIB, Z_LIB = ('libpng16.lib', 'zlib.lib') if os.name == 'nt' else ('libpng16.a', 'libz.a')
 
 def default_target():
     arm64 = platform.machine().lower() in ('arm64', 'aarch64')
@@ -234,7 +235,7 @@ def prepare_yyjson(source, output):
 def windows_inputs(args):
     """Build shared shader and image tools once for both games."""
     source = ROOT / 'upstream/windows'
-    output = WINDOWS_INPUTS
+    output = HOST_INPUTS
     tools = compiler_root() / 'bin'
     game = args.stage == 'game'
     run([cmake(), '-S', ROOT / 'gen4/build/cmake/windows', '-B', output, *windows_generator(),
@@ -246,87 +247,44 @@ def windows_inputs(args):
         output / 'logs/inputs-build.log')
 
 
+def png_options(root):
+    # Point FindPNG and FindZLIB at the same libraries as Platinum even
+    # when upgrading a cache that previously discovered system libraries.
+    return dict(PNG_PNG_INCLUDE_DIR=root / 'include', ZLIB_INCLUDE_DIR=root / 'include',
+                **{f'{name}_LIBRARY{variant}': root / 'lib' / filename
+                   for name, filename in (('PNG', PNG_LIB), ('ZLIB', Z_LIB))
+                   for variant in ('', '_RELEASE', '_DEBUG')})
+
+
 def resource_signature(game, recipes, inputs):
     digest = hashlib.sha256()
     for path in [LOCK_FILE, *sorted((ROOT / 'gen4/build/cmake/windows/crt').glob('*.h')),
                  *(recipes / name for name in
-                 ('data.json', 'resources.py', 'archives.py', 'tools.py', 'windows.h.in', 'batch.c')),
-                 *(inputs / name for name in ('include/png.h', 'include/zlib.h', 'lib/libpng16.lib',
-                                              'lib/zlib.lib', 'include/yyjson.h', 'src/yyjson.c'))]:
+                 ('data.json.gz', 'resources.py', 'archives.py', 'tools.py', 'windows.h.in', 'batch.c',
+                  'cartridge.py', '../overlays/libraries.json', '../../common/cartridge/nitrofs.py')),
+                 *(inputs / name for name in ('include/png.h', 'include/zlib.h', f'lib/{PNG_LIB}',
+                                              f'lib/{Z_LIB}', 'include/yyjson.h', 'src/yyjson.c'))]:
         digest.update(path.read_bytes())
-    # DirEntry.stat reuses Windows directory metadata, without opening each file.
-    def scan(path):
-        with os.scandir(path) as entries:
-            for item in sorted(entries, key=lambda e: e.name):
-                if item.name in ('.git', '__pycache__'):
-                    continue
-                digest.update(os.fsencode(item.name))
-                if item.is_dir(follow_symlinks=False):
-                    scan(item.path)
-                else:
-                    info = item.stat()
-                    digest.update(f'{info.st_mtime_ns}:{info.st_size}'.encode())
+    # The game and metang were checked against clean Git pins at setup. Only
+    # libntr permits local edits. This is the SDK header used by the word bank.
     digest.update((game.parent / 'libntr/include/nitro/types.h').read_bytes())
-    for directory in ('res', 'generated', 'asm', 'include', 'tools', 'src/battle/trainer_ai', 'subprojects/metang'):
-        scan(game / directory)
     return digest.hexdigest()
 
 
 def platinum_assets(output, env, jobs):
-    """Run the complete pinned data recipes and verify every cartridge input."""
+    """Retain the compiler inputs and cartridge, never the unpacked conversion tree."""
     game = ROOT / 'upstream/pokeplatinum'
     recipes = ROOT / 'gen4/platinum/assets'
-    source = output / 'generated/platinum-source'
-    assets = output / 'generated/platinum'
-    source.mkdir(parents=True, exist_ok=True)
-    for name in ('generated', 'include', 'asm', 'res', 'tools', 'src', 'subprojects', 'libntr'):
-        target = (game.parent if name == 'libntr' else game) / name
-        link = source / name
-        if not link.exists():
-            if os.name == 'nt':
-                subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', link, target], check=True)
-            else:
-                link.symlink_to(target, target_is_directory=True)
-        if not link.samefile(target):
-            raise ValueError(f'Unexpected Platinum source directory: {link}')
-    if os.name == 'nt':
-        assets.mkdir(exist_ok=True)
-        stamp = assets / '.resources'
-        signature = resource_signature(game, recipes, WINDOWS_INPUTS)
-        if not stamp.exists() or stamp.read_text() != signature or not (assets / 'trainer_ai.bin').exists():
-            stamp.unlink(missing_ok=True)
-            run([sys.executable, '-B', recipes / 'resources.py', WINDOWS_INPUTS, jobs],
-                output / 'logs/resources.log', env, cwd=assets)
-    else:
-        meson_resources(game, output, assets, source, recipes, env, jobs)
     sys.path[:0] = [str(recipes), str(ROOT / 'gen4/common/compiler')]
-    from cartridge import package
-    package(game, assets, output / 'generated/cartridge')
-    if os.name == 'nt' and not stamp.exists():
-        stamp.write_text(signature)
+    from cartridge import current, publish
+    assets = output / 'generated/platinum'
+    signature = resource_signature(game, recipes, HOST_INPUTS)
+    if not current(assets, signature):
+        with TemporaryDirectory(dir=ROOT / 'build', prefix='pt-') as work:
+            run([sys.executable, '-B', recipes / 'resources.py', HOST_INPUTS, jobs],
+                output / 'logs/resources.log', env, cwd=work)
+            publish(game, Path(work), assets, signature)
     return assets
-
-
-def meson_resources(game, output, assets, source, recipes, env, jobs):
-    meson = platinum_tools(game)
-    for name in ('meson.build', 'compile-data.sh', 'script.sh'):
-        target = source / name
-        if not target.is_file() or target.read_bytes() != (recipes / name).read_bytes():
-            shutil.copy(recipes / name, target)
-    llvm = llvm_root(env)
-    # Keep the upstream Meson toolchain for existing macOS builds.
-    host = dict(env, CC='gcc', CXX='g++')
-    if sys.platform == 'darwin':
-        llvm = Path(subprocess.check_output(['brew', '--prefix', 'llvm'], text=True).strip())
-        host['CC'], host['CXX'] = 'gcc-14', 'g++-14'
-        png = subprocess.check_output(['brew', '--prefix', 'libpng'], text=True).strip()
-        host['PKG_CONFIG_PATH'] = str(Path(png) / 'lib/pkgconfig')
-    host['PATH'] = os.pathsep.join((str(llvm / 'bin'), str(Path(sys.executable).parent), env['PATH']))
-    source_path, assets_path = (p.relative_to(ROOT).as_posix() for p in (source, assets))
-    if not (assets / 'build.ninja').is_file():
-        run([*meson, 'setup', assets_path, source_path, '--force-fallback-for=yyjson'],
-            output / 'logs/resources-configure.log', host)
-    run(['ninja', '-C', assets_path, '-j', jobs, '--quiet', 'resources'], output / 'logs/resources.log', host)
 
 
 def build_native_assets(args, source, output, env, llvm):
@@ -334,13 +292,7 @@ def build_native_assets(args, source, output, env, llvm):
     recipes = source if args.stage == 'game' and source.name == 'heartgold' else ''
     directory = output / 'obj/assets'
     host = llvm / 'bin'
-    libraries = []
-    if recipes:
-        root = WINDOWS_INPUTS
-        libraries = [f'-DPNG_PNG_INCLUDE_DIR={root / "include"}', f'-DZLIB_INCLUDE_DIR={root / "include"}',
-                     *(f'-D{name}_LIBRARY{variant}={root / "lib" / filename}'
-                       for name, filename in (('PNG', 'libpng16.lib'), ('ZLIB', 'zlib.lib'))
-                       for variant in ('', '_RELEASE', '_DEBUG'))]
+    libraries = [f'-D{k}={v}' for k, v in png_options(HOST_INPUTS).items()] if recipes else []
     run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=assets', '-B', directory, *windows_generator(),
          f'-DGEN4_ROOT={ROOT}', f'-DGEN4_GAME_SOURCE={recipes}', f'-DGEN4_OUTPUT_ROOT={output}',
          '-DCMAKE_BUILD_TYPE=Release', f'-DCMAKE_PROGRAM_PATH={host}', f'-DCMAKE_C_COMPILER={executable(host, "clang")}',
@@ -388,6 +340,8 @@ def build(args, game, stage, initial):
     for name in ['generated', 'obj', 'bin', 'logs']:
         (output / name).mkdir(parents=True, exist_ok=True)
     target_settings = settings(args.target)
+    if stage == 'compiler' and args.target.startswith('macos-'):
+        macos_tools(output / 'logs')
     if os.name == 'nt' and os.environ.get('GEN4_MINGW'):
         target_settings['GEN4_TRIPLE'] = 'x86_64-w64-windows-gnu'
     env = dict(os.environ, **target_settings)
@@ -415,17 +369,18 @@ def build(args, game, stage, initial):
         worker.shutdown(wait=False)
     if initial and args.target.startswith('windows-') and needs_headers:
         build_native_assets(args, source, output, env, llvm)
-    if game == 'platinum' and stage == 'game' and not batch:
-        env['PLATINUM_ASSETS'] = str(platinum_assets(output, env, args.jobs))
     if stage == 'compiler':
         host_deps = ROOT / 'build/toolchains/host-deps/usr'
-        extra = []
-        if os.name != 'nt' and (host_deps / 'include/zstd.h').exists():
-            extra = ['-Dzstd_INCLUDE_DIR=' + str(host_deps / 'include'),
-                     '-Dzstd_LIBRARY=' + str(host_deps / 'lib/x86_64-linux-gnu/libzstd.a')]
+        if args.target.startswith('macos-'):
+            extra = [f'-DCMAKE_MAKE_PROGRAM={llvm / "bin/ninja"}']
+        else:
+            extra = ['-DLLVM_DIR=' + str(llvm / 'lib/cmake/llvm')]
+        if sys.platform == 'linux' and (host_deps / 'include/zstd.h').exists():
+            extra += ['-Dzstd_INCLUDE_DIR=' + str(host_deps / 'include'),
+                      '-Dzstd_LIBRARY=' + str(host_deps / 'lib/x86_64-linux-gnu/libzstd.a')]
         generator = windows_generator() if os.name == 'nt' else ['-G', 'Ninja', f'-DPython3_EXECUTABLE={sys.executable}']
         run([cmake(), '-S', ROOT / 'gen4/build/cmake', '-DGEN4_STAGE=compiler', '-B', output / 'obj/compiler', *generator,
-             '-DCMAKE_BUILD_TYPE=Release', '-DLLVM_DIR=' + str(llvm / 'lib/cmake/llvm'),
+             '-DCMAKE_BUILD_TYPE=Release',
              '-DCMAKE_C_COMPILER=' + str(executable(llvm / 'bin', 'clang')), '-DCMAKE_CXX_COMPILER=' + str(executable(llvm / 'bin', 'clang++')),
              '-DCMAKE_RUNTIME_OUTPUT_DIRECTORY='+str(output/'bin/tools'),
              '-DGEN4_ROOT=' + str(ROOT), '-DGEN4_GAME_SOURCE=' + str(source), *extra], output / 'logs/compiler-configure.log', env)
@@ -433,9 +388,8 @@ def build(args, game, stage, initial):
         update_matrix(game, args.target, compiler_build='host-tool-built')
         return
     if args.target.startswith('windows-'):
-        toolchain = compiler_root()
         vulkan_include = str(ROOT / 'upstream/windows/Vulkan-Headers/include')
-        compiler = toolchain / 'bin'
+        compiler = compiler_root() / 'bin'
 
         def configure(stage_name, *extra):
             # Give host tests, SDK libraries and the final game the same title and ABI.
@@ -446,7 +400,7 @@ def build(args, game, stage, initial):
                        '-DCMAKE_BUILD_TYPE=' + build_type, '-DGEN4_ROOT=' + str(ROOT), '-DGEN4_GAME=' + game,
                        '-DGEN4_GENERATED=' + str(output / 'generated'), *extra]
             if stage_name == 'host' and os.name == 'nt':
-                shaders = WINDOWS_INPUTS / 'bin'
+                shaders = HOST_INPUTS / 'bin'
                 validator = shutil.which('spirv-val.exe') if not args.no_tests else None
                 options += [f'-DGLSLANG_VALIDATOR={shaders / "glslang.exe"}', f'-DSPIRV_VAL={validator or ""}']
             if stage_name == 'game':
@@ -483,9 +437,7 @@ def build(args, game, stage, initial):
                           host_build_log=str((output / 'logs/host-build.log').relative_to(ROOT)))
             if stage != 'sdk' and not args.no_tests:
                 check('host-tests')
-        # An explicit --no-tests build skips the standalone source probe. The full
-        # test path already runs it in the guest32 stage.
-        if stage in ('sources', 'guest32') or (stage == 'game' and args.no_tests is None):
+        if stage in ('sources', 'guest32'):
             guest = stage == 'guest32'
             name = 'test_original_charcode' if game == 'platinum' else 'test_original_string'
             configure('sources', '-DGEN4_GUEST_LLVM=' + (str(llvm / 'bin') if guest else ''))
@@ -499,10 +451,9 @@ def build(args, game, stage, initial):
                 check('guest-tests')
         if stage in ('sdk', 'game'):
             configure('sdk')
-            test_sdk = (stage == 'sdk' and not args.no_tests) or args.no_tests is False
-            build_components('sdk', 'all', *(['gen4_checks'] if test_sdk else []))
+            build_components('sdk')
             update_matrix(game,args.target,sdk_build='static-libraries-built')
-            if test_sdk:
+            if not args.no_tests:
                 check('sdk-tests')
         if stage == 'game':
             update_matrix(game, args.target, game_build='configuring')
@@ -517,19 +468,19 @@ def build(args, game, stage, initial):
             configure('game')
             build_windows_game(args, game, output, env)
             cartridge = output / 'generated/cartridge' / f'{game}-source-cartridge.nds'
-            if args.target == 'windows-x86_64' and args.no_tests is False:
+            if not args.no_tests:
                 run([cmake(), '--build', output / 'obj/game', '--target', 'gen4_checks', '--parallel', args.jobs],
                     output / 'logs/game-tests-build.log', env)
                 check('game-tests')
                 check('check-startup')
             if game in DESKTOP_GAMES:
-                install_desktop(game, output, cartridge, env, run, toolchain)
+                install_desktop(game, output, cartridge, env, run)
     elif args.target.startswith('macos-'):
         if game == 'soulsilver':
             raise ValueError('SoulSilver variant compilation is tested; complete Mac assets/launcher selection is not integrated yet.')
         command = [sys.executable, '-B', __file__, '--macos-stage']
         env.setdefault('HEARTGOLD_AUDIO_RENDERER', 'enhanced')
-        if args.no_tests is not False:
+        if args.no_tests:
             command.append('--no-tests')
         if args.verbose:
             command.append('--verbose')
@@ -545,8 +496,6 @@ def build(args, game, stage, initial):
 def macos_stage():
     """Both games enter here after the same Apple SDK and LLVM bootstrap."""
     parser = argparse.ArgumentParser()
-    parser.add_argument('--compiler')
-    parser.add_argument('--cxx')
     parser.add_argument('--verbose', type=int, nargs='?', const=1, default=0)
     parser.add_argument('--no-tests', action='store_true')
     options = parser.parse_args(sys.argv[2:])
@@ -555,13 +504,26 @@ def macos_stage():
     port = ROOT / 'gen4' / game
     from trace_build import Runner, configuration_command
     runner = Runner(obj, options.verbose)
-    from dependencies import macos_tools
     started = time.monotonic()
-    if bool(options.compiler) != bool(options.cxx):
-        parser.error('Pass both --compiler and --cxx to use an explicit toolchain')
-    compiler, cxx = (options.compiler, options.cxx) if options.compiler else macos_tools(runner)
+    compiler, cxx = macos_tools(runner.logs)
+    jobs = os.environ['CMAKE_BUILD_PARALLEL_LEVEL']
+    inputs = ROOT / 'upstream/assets'
+    cache = HOST_INPUTS / 'CMakeCache.txt'
+    # Changing the compiler in an existing cache otherwise drops INPUTS.
+    fresh = cache.is_file() and not re.search(r'^CMAKE_C_COMPILER:\w+=' + re.escape(compiler) + '$',
+                                               cache.read_text(), re.M)
+    run(['cmake', *(['--fresh'] if fresh else []), '-S', ROOT / 'gen4/build/cmake/assets',
+         '-B', HOST_INPUTS, '-G', 'Ninja', f'-DCMAKE_MAKE_PROGRAM={Path(compiler).with_name("ninja")}',
+         f'-DCMAKE_C_COMPILER={compiler}', '-DCMAKE_OSX_ARCHITECTURES=arm64',
+         '-DCMAKE_BUILD_TYPE=Release', f'-DINPUTS={inputs}'],
+        HOST_INPUTS / 'logs/configure.log')
+    run(['cmake', '--build', HOST_INPUTS, '--parallel', jobs], HOST_INPUTS / 'logs/inputs-build.log')
+    if game == 'platinum':
+        prepare_yyjson(inputs / 'yyjson', HOST_INPUTS)
+        os.environ['PLATINUM_ASSETS'] = str(platinum_assets(obj.parent, os.environ, jobs))
     bootstrap = runner.timings['Bootstrap'] = time.monotonic() - started
-    configure = configuration_command(port, obj, compiler, cxx, sys.executable, bool(runner.trace))
+    configure = configuration_command(port, obj, compiler, cxx, sys.executable, bool(runner.trace),
+                                      png_options(HOST_INPUTS) if game == 'heartgold' else {})
     if runner.trace and '-S' in configure:
         configure += ['--profiling-format=google-trace',
                       '--profiling-output=' + str(runner.trace / 'configure.json')]
@@ -635,7 +597,7 @@ def main():
     tests.add_argument('--tests', dest='no_tests', action='store_false',
                        help='Run the full test suites after building (opt-in on Windows and macOS)')
     tests.add_argument('--no-tests', action='store_true', help='Skip the full test suites')
-    parser.set_defaults(no_tests=None)
+    parser.set_defaults(no_tests=True)
     parser.add_argument('--compile-game', action='store_true', help='Compatibility flag: game is the default build stage')
     parser.add_argument('--verbose', action='store_true')
     parser.add_argument('--help-env', action='store_true')
@@ -648,8 +610,6 @@ def main():
             parser.error('Windows setup runs automatically. Use build.cmd with the game name.')
         if args.target != 'windows-x86_64':
             parser.error('The PowerShell build targets Windows x86-64.')
-        if args.no_tests is None:
-            args.no_tests = True
     if args.target.startswith('windows-') and os.name != 'nt' and not (args.setup_only or args.help_env):
         parser.error('Use build.cmd on native x64 Windows.')
     if args.bootstrap:
@@ -658,16 +618,13 @@ def main():
         if args.target != 'macos-arm64' or sys.platform != 'darwin' or default_target() != args.target:
             parser.error('The macOS games require an Apple Silicon Mac and a native arm64 terminal.')
     if args.help_env:
-        print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
+        print((ROOT / 'docs/reference.md').read_text().split('## Environment settings')[-1].strip())
         return 0
-    if os.name == 'nt' and args.compact and not (
-            args.stage == 'game' and args.no_tests and args.game in (None, *DESKTOP_GAMES)
-            and args.configuration == 'release' and not (ROOT / 'upstream').exists()
-            and not args.setup_only and not args.check_tools):
-        parser.error('--compact needs a release game build without --tests or existing upstream checkouts. Omit it to keep incremental builds.')
-    if (os.name == 'nt' and args.compact and not args.setup_only and not args.check_tools
-            and args.stage == 'game' and args.no_tests and args.game in (None, *DESKTOP_GAMES)
-            and args.configuration == 'release' and not (ROOT / 'upstream').exists()):
+    if os.name == 'nt' and args.compact:
+        if (args.stage != 'game' or not args.no_tests or args.game not in (None, *DESKTOP_GAMES)
+                or args.configuration != 'release' or (ROOT / 'upstream').exists()
+                or args.setup_only or args.check_tools):
+            parser.error('--compact needs a release game build without --tests or existing upstream checkouts. Omit it to keep incremental builds.')
         from windows_player import build_games
         try:
             return build_games(ROOT, [args.game] if args.game else DESKTOP_GAMES, args)
@@ -695,10 +652,12 @@ def main():
             return 1
     try:
         build_tools = os.name == 'nt' and not args.setup_only and args.stage in ('game', 'sdk', 'host')
-        setup(args.game, windows=args.target.startswith('windows-'), stage=args.stage,
+        # macOS host/SDK checks use the same project and prerequisites as the game.
+        stage = 'game' if args.target.startswith('macos-') and args.stage != 'compiler' else args.stage
+        setup(args.game, windows=args.target.startswith('windows-'), stage=stage,
               build_tools=(lambda: windows_inputs(args)) if build_tools else None)
         if build_tools and args.stage == 'game' and args.game not in ('heartgold', 'soulsilver'):
-            prepare_yyjson(ROOT / 'upstream/windows/yyjson', WINDOWS_INPUTS)
+            prepare_yyjson(ROOT / 'upstream/windows/yyjson', HOST_INPUTS)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f'Source setup failed: {error}', file=sys.stderr)
         return 1
@@ -709,7 +668,7 @@ def main():
         try:
             print(f'Building {game} for {args.target} ({args.configuration})', flush=True)
             stages = (args.stage,)
-            if args.target.startswith('windows-') and args.stage == 'game' and args.no_tests is False:
+            if args.target.startswith('windows-') and args.stage == 'game' and not args.no_tests:
                 stages = ('compiler', 'guest32', 'game')
             for index, stage in enumerate(stages):
                 build(args, game, stage, initial=index == 0)

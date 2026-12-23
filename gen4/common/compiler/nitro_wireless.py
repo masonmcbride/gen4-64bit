@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import struct
 
-from assembly import SourceLayout, compile_region, native_block, storage_blocks, storage_offsets
+from assembly import SourceLayout, compile_region, storage_blocks, storage_offsets
 from compilation import compile_arm7, frontend_inputs, record_commands
 from guest_link import (allocate_code_addresses, argument_liveness, dispatcher,
                         relocate_section, resident_layout, write_archive)

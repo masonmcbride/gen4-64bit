@@ -1,5 +1,6 @@
 """Install and launch the native games."""
 import argparse
+import filecmp
 import hashlib
 import json
 import subprocess
@@ -40,6 +41,10 @@ def windows_resources(game, banner, work):
     work.mkdir(parents=True, exist_ok=True)
     title = 'SoulSilver' if game == 'soulsilver' else TITLES[game]
     icon = banner.read_bytes()
+    runtime = PureWindowsPath('runtime', game, 'bin', game + '.exe')
+    (work / 'launcher_config.h').write_text(
+        f'static const wchar_t game_title[] = L{json.dumps(title)};\n'
+        f'static const wchar_t game_executable[] = L{json.dumps(str(runtime))};\n')
     # One 32x32 PNG image from the original cartridge banner.
     (work / 'game.ico').write_bytes(struct.pack('<HHHBBBBHHII', 0, 1, 1, 32, 32, 0, 0,
                                                 1, 32, len(icon), 22) + icon)
@@ -92,45 +97,31 @@ def install_windows_runtime(games, game, output, cartridge, env, run):
                 if file.is_file():
                     target = destination / file.relative_to(stage)
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    os.replace(file, target)
+                    if not target.is_file() or not filecmp.cmp(file, target, shallow=False):
+                        os.replace(file, target)
         else:
             stage.rename(destination)
     return [destination / 'bin' / name for name in sorted(images)] + [
         destination / 'generated/cartridge' / f'{game}-source-cartridge.nds']
 
 
-def install_desktop(game, output, cartridge, env, run, toolchain=None):
+def install_desktop(game, output, cartridge, env, run):
     title = TITLES[game]
     games = ROOT / 'games'
     games.mkdir(exist_ok=True)
-    if toolchain is None:
+    if os.name != 'nt':
         bundle = install_macos(games, title, game, output, cartridge)
         print(f'Installed {bundle.relative_to(ROOT)}', flush=True)
         return
 
-    work = output / 'generated/desktop'
-
-    def wide(value):
-        return 'L' + json.dumps(str(value), ensure_ascii=False)
-
-    definitions = {
-        'game_title': wide(title),
-        'game_executable': wide(PureWindowsPath('runtime', game, 'bin', game + '.exe')),
-    }
-    settings = [f'static const wchar_t {name}[] = {value};' for name, value in definitions.items()]
-    (work / 'launcher_config.h').write_text('\n'.join(settings) + '\n')
-
-    tools = toolchain / 'bin'
-    from build import executable as tool_path
-    pending = work / (title + '.exe')
-    link = (['-static', '-municode', '-mwindows', '-Wl,--no-insert-timestamp'] if env.get('GEN4_MINGW')
-            else ['-fms-runtime-lib=static', '-Wl,/subsystem:windows,/timestamp:0'])
-    run([tool_path(tools, 'clang'), '-O2', '-Wall', '-Wextra', '-Werror', '-fuse-ld=lld', *link,
-         '-I' + str(work), Path(__file__).with_name('desktop_launcher.c'), work / 'game.res',
-         '-luser32', '-o', pending], output / 'logs/desktop-launcher.log', env)
+    launcher = output / 'generated/desktop/desktop_launcher.exe'
+    installed = games / (title + '.exe')
     install_windows_runtime(games, game, output, cartridge, env, run)
-    installed = games / pending.name
-    os.replace(pending, installed)
+    if not installed.is_file() or not filecmp.cmp(launcher, installed, shallow=False):
+        with TemporaryDirectory(dir=games) as directory:
+            pending = Path(directory) / installed.name
+            shutil.copyfile(launcher, pending)
+            os.replace(pending, installed)
     print(f'Installed {installed.relative_to(ROOT)}', flush=True)
 
 
@@ -142,18 +133,27 @@ def install_macos(games, title, game, output, cartridge):
         raise ValueError(f'Missing or empty cartridge: {cartridge}')
 
     bundle = games / (title + '.app')
+    # Signing modifies the staged executable. Compare the original digest
+    # and verify the installed signature before reusing the signed bundle.
+    info = plistlib.dumps(dict(CFBundleExecutable=title, CFBundleIdentifier=f'orggen4.{game}',
+                               Gen4ExecutableSHA256=hashlib.sha256(executable.read_bytes()).hexdigest(),
+                               CFBundleName=title, CFBundleDisplayName=title, CFBundlePackageType='APPL',
+                               CFBundleIconFile='Game.icns', CFBundleVersion='3', LSArchitecturePriority=['arm64']))
+    icon_source = output / 'obj/desktop/Game.icns'
+    contents = bundle / 'Contents'
+    if ((contents / 'Info.plist').is_file() and (contents / 'Info.plist').read_bytes() == info
+            and (contents / 'Resources/Game.icns').is_file()
+            and filecmp.cmp(icon_source, contents / 'Resources/Game.icns', shallow=False)
+            and (contents / 'MacOS/native-overlays').resolve() == (output / 'obj/native-overlays').resolve()
+            and (contents / 'Resources' / cartridge.name).resolve() == cartridge.resolve()
+            and subprocess.run(['/usr/bin/codesign', '--verify', bundle]).returncode == 0):
+        return bundle
     with TemporaryDirectory(dir=games) as temporary:
         contents = Path(temporary) / bundle.name / 'Contents'
         (contents / 'Resources').mkdir(parents=True)
         icon = contents / 'Resources/Game.icns'
-        shutil.copyfile(output / 'obj/desktop/Game.icns', icon)
-        # Signing changes the staged executable. Record the build it came from
-        # so run_cmd can detect a relink without re-signing on every launch.
-        info = {'CFBundleExecutable': title, 'CFBundleIdentifier': f'orggen4.{game}',
-                'Gen4ExecutableSHA256': hashlib.sha256(executable.read_bytes()).hexdigest(),
-                'CFBundleName': title, 'CFBundleDisplayName': title, 'CFBundlePackageType': 'APPL',
-                'CFBundleIconFile': 'Game.icns', 'CFBundleVersion': '3', 'LSArchitecturePriority': ['arm64']}
-        (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+        shutil.copyfile(icon_source, icon)
+        (contents / 'Info.plist').write_bytes(info)
         launcher = contents / 'MacOS' / title
         launcher.parent.mkdir()
         # Launch Services identifies the app from the running Mach-O's path.
@@ -275,7 +275,7 @@ def main():
         server = ROOT / 'gen4/common/wireless/local_wfc.py'
         os.execv(sys.executable, [sys.executable, '-B', server, '--game', args.game, *rest[1:]])
     if rest==['--help-env']:
-        print((ROOT / 'README.md').read_text().split('## Environment settings')[-1].strip())
+        print((ROOT / 'docs/reference.md').read_text().split('## Environment settings')[-1].strip())
         return 0
     executable=output/'bin'/(args.game+('.exe' if args.target.startswith('windows-') else ''))
     if not executable.exists():

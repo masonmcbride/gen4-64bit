@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT / 'compiler'), str(ROOT.parent / 'common/compiler'),
 from assembly import SourceLayout, header_constants, parse, raw_layout
 from compilation import (CompileProfile, InputEpoch, dependency_paths, dependency_rule, map_jobs,
                          run_incremental, snapshot_tools, verify_tools)
-from guest_link import (ABIBuffers, BackendInputs, MAIN_BASE, MAIN_SIZE, allocate_code_addresses,
+from guest_link import (ABIBuffers, BackendInputs,
                         anchored_sections, backend_workspace, compile_backends,
                         compile_shared, overlay_data_sources, plan_overlay, private_inline_plan,
                         recover_sections, shared_extend, shared_plan, verified_sections,

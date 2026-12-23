@@ -1,17 +1,15 @@
 """Fetch pinned source checkouts and preserve the editable libntr worktree."""
-import configparser
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 import platform
-import re
-import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,17 +105,19 @@ def setup(game=None, *, windows=None, stage='game', build_tools=None):
     if not platinum:
         projects.pop('upstream/pokeplatinum', None)
     tools, nested = {}, {}
-    if windows:
-        if stage in ('game', 'host', 'sdk'):
-            for name, pin in lock['toolchains']['windows'].items():
-                if name in ('libpng', 'zlib', 'yyjson') and stage != 'game':
-                    continue
-                if name == 'yyjson' and not platinum:
-                    continue
-                tools['upstream/windows/' + name] = pin
-        if stage == 'game' and platinum:
+    # Keep existing Windows checkouts in place. Both hosts use the same
+    # pinned C libraries, but only the Vulkan backend needs shader tools.
+    pins = lock.get('toolchains', {})
+    if stage == 'game':
+        prefix = 'upstream/windows/' if windows else 'upstream/assets/'
+        for name, pin in pins.get('assets', {}).items():
+            if name != 'yyjson' or platinum:
+                tools[prefix + name] = pin
+        if platinum:
             nested = {'upstream/pokeplatinum/subprojects/' + name: pin
-                      for name, pin in lock['platinum_subprojects'].items()}
+                      for name, pin in lock.get('platinum_subprojects', {}).items()}
+    if windows and stage in ('game', 'host', 'sdk'):
+        tools.update(('upstream/windows/' + name, pin) for name, pin in pins['windows'].items())
 
     def checkout(item):
         name, pin = item
@@ -135,11 +135,6 @@ def setup(game=None, *, windows=None, stage='game', build_tools=None):
             for child in nested.items():
                 checkout(child)
 
-    if not windows:
-        for item in projects.items():
-            checkout(item)
-        return
-
     # Start the shader and PNG compilers as soon as their Git pins are ready.
     # The cartridge checkouts can finish in parallel with that compilation.
     with ThreadPoolExecutor(max_workers=8) as workers:
@@ -151,86 +146,104 @@ def setup(game=None, *, windows=None, stage='game', build_tools=None):
             task.result()
 
 
-def platinum_tools(game):
-    if os.name == 'nt':
-        raise ValueError('Meson is disabled on Windows.')
-    # Fetch pinned source libraries independently of the upstream game project.
-    pin = json.loads(LOCK_FILE.read_text())['toolchains']['meson']
-    subprojects = game / 'subprojects'
-    meson = subprojects / ('meson-' + pin['version'])
-    if not meson.exists():
-        clone(meson, pin)
-    if git(meson, 'rev-parse', 'HEAD') != pin['revision']:
-        raise ValueError(f'Unexpected Meson revision in {meson}')
-    command = [sys.executable, '-B', meson / 'meson.py']
-    for path in sorted(subprojects.glob('*.wrap')):
-        config = configparser.ConfigParser(interpolation=None)
-        config.read(path)
-        if 'wrap-git' in config and path.stem == 'metang':
-            name = config['wrap-git'].get('directory', path.stem)
-            if not (subprojects / name).is_dir():
-                subprocess.run([*command, 'subprojects', 'download', path.stem], cwd=game, check=True)
-    return command
+def macos_archive(pin, directory):
+    path = directory / pin['url'].rsplit('/', 1)[1]
+
+    def valid(file):
+        if not file.is_file() or file.stat().st_size != pin['size']:
+            return False
+        with file.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest() == pin['sha256']
+
+    if not valid(path):
+        with tempfile.TemporaryDirectory(dir=directory) as temp:
+            part = Path(temp) / path.name
+            subprocess.run(['/usr/bin/curl', '--disable', '-fsSL', '--proto', '=https', '--retry', '2',
+                            '--max-filesize', str(pin['size']), pin['url'], '-o', part], check=True)
+            if not valid(part):
+                raise ValueError(f'Download verification failed for {path.name}')
+            part.replace(path)
+    return path
 
 
-def macos_tools(runner):
-    """Use Apple's platform SDK with the same Homebrew LLVM for both games."""
+def install_macos_tools(pins, target, downloads):
+    """Keep a single stable Ninja, CMake and Clang prefix across builds."""
+    key = hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+    receipt = target / '.gen4-tools'
+    required = {'bin/ninja', 'bin/cmake', 'bin/ctest', 'bin/clang++'}
+    for package in pins['llvm']:
+        for name in package['files']:
+            required.update((name, name.removesuffix('-23')))
+    if receipt.is_file() and receipt.read_text() == key and all((target / name).exists() for name in required):
+        return
+    if target.exists() and not receipt.is_file():
+        raise ValueError(f'Unrecognized tool directory {target}. Local files preserved.')
+    print('Preparing CMake, Ninja and LLVM 23 for Apple silicon …', flush=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    downloads.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        stage = Path(temp) / 'tools'
+        stage.mkdir()
+        packages = [pins['cmake'], pins['ninja'], *pins['llvm']]
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            archives = list(pool.map(lambda pin: macos_archive(pin, downloads), packages))
+        subprocess.run(['/usr/bin/unzip', '-q', archives[0], 'cmake/data/bin/cmake', 'cmake/data/bin/ctest',
+                        'cmake/data/share/*'], cwd=temp, check=True)
+        for name in ('bin', 'share'):
+            (Path(temp) / 'cmake/data' / name).rename(stage / name)
+        tools = stage / 'bin'
+        subprocess.run(['/usr/bin/unzip', '-qj', archives[1], '*.data/scripts/ninja'], cwd=tools, check=True)
+        # Each conda-forge archive contains a zstd tarball. CMake can unpack
+        # just the required headers, tools and dylibs without a Conda install.
+        payload = Path(temp) / 'package.tar.zst'
+        for pin, archive in zip(pins['llvm'], archives[2:], strict=True):
+            with zipfile.ZipFile(archive) as package:
+                member, = (name for name in package.namelist() if name.startswith('pkg-') and name.endswith('.tar.zst'))
+                payload.write_bytes(package.read(member))
+            subprocess.run([tools / 'cmake', '-E', 'tar', 'xf', payload, '--', *pin['files']], cwd=stage, check=True)
+        for file in tools.glob('*-23'):
+            (tools / file.name.removesuffix('-23')).symlink_to(file.name)
+        (tools / 'clang++').symlink_to('clang')
+        for cmd in ('cmake', 'ninja', 'clang++', 'llvm-config'):
+            subprocess.run([tools / cmd, '--version'], stdout=subprocess.DEVNULL, check=True)
+        (stage / receipt.name).write_text(key)
+        if target.exists():
+            target.rename(Path(temp) / 'previous')
+        stage.rename(target)
+        for file in archives:
+            file.unlink(missing_ok=True)
+
+
+def macos_tools(logs):
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise SystemExit('Native macOS ARM64 is required.')
-    for command in ('git', 'xcrun', 'brew', 'ninja'):
-        if not shutil.which(command):
-            raise SystemExit(f'Missing {command}. See the Apple Silicon instructions in README.md.')
-    if platform.python_version() != os.environ.get('GEN4_PYTHON_VERSION', platform.python_version()):
+    pins = json.loads(LOCK_FILE.read_bytes())['toolchains']
+    if platform.python_version() != pins['python_version']:
         raise SystemExit('Unexpected managed Python version. Run ./build.sh.')
 
     def query(*command):
         return subprocess.check_output(command, text=True).strip()
 
-    def formula(name, check):
-        path = Path(query('brew', '--prefix', name))
-        if not (path / check).is_file():
-            runner.run('Install ' + name, ['brew', 'install', name])
-            path = Path(query('brew', '--prefix', name))
-        if not (path / check).is_file():
-            raise SystemExit(f'Missing {path / check}')
-        return path
-
-    def cmake_version():
-        if not shutil.which('cmake'):
-            return None
-        version = query('cmake', '--version').splitlines()[0]
-        match = re.search(r'(\d+)\.(\d+)', version)
-        if match and tuple(map(int, match.groups())) >= (3, 30):
-            return version
-
-    apple = query('xcrun', 'clang', '--version').splitlines()[0]
-    query('xcrun', 'clang++', '--version')
-    sdk = Path(query('xcrun', '--sdk', 'macosx', '--show-sdk-path'))
-    if 'Apple clang' not in apple or not sdk.is_dir():
-        raise SystemExit('Apple Clang and the macOS SDK are required. Run xcode-select --install.')
-    # CTest and the compiler must use the same physical path in their receipts.
-    os.environ['SDKROOT'] = str(sdk.resolve())
-    cmake = cmake_version()
-    if not cmake:
-        runner.run('Install CMake', ['brew', 'install', 'cmake'])
-        cmake = cmake_version()
-    if not cmake:
-        raise SystemExit('CMake 3.30 or newer must be on PATH.')
-    tools = formula('llvm', 'bin/llvm-config') / 'bin'
-    if query(tools / 'llvm-config', '--version').split('.')[0] != '23':
-        raise SystemExit('The production game requires LLVM 23.')
-    formula('libpng', 'include/png.h')
+    try:
+        sdk = Path(query('/usr/bin/xcrun', '--sdk', 'macosx', '--show-sdk-path'))
+    except subprocess.CalledProcessError:
+        raise SystemExit('Accept the macOS Command Line Tools prompt for Apple Git and run ./build.sh again.')
+    os.environ['SDKROOT'] = str(sdk.resolve(strict=True))
+    prefix = ROOT / 'build/tools/macos'
+    install_macos_tools(pins['macos'], prefix, ROOT / 'build/downloads')
+    tools = prefix / 'bin'
+    os.environ['GEN4_LLVM_ROOT'] = str(prefix)
     os.environ['PATH'] = str(tools) + os.pathsep + os.environ['PATH']
-    compiler = query(tools / 'clang', '--version').splitlines()[0]
-    summary = '\n'.join([apple, cmake, 'Ninja ' + query('ninja', '--version'), compiler, sys.executable])
-    (runner.logs / 'bootstrap.log').write_text(summary + '\n')
+    summary = '\n'.join([str(sdk), query('cmake', '--version').splitlines()[0], 'Ninja ' + query('ninja', '--version'),
+                         query('clang', '--version').splitlines()[0], sys.executable])
+    (logs / 'bootstrap.log').write_text(summary + '\n')
     print(summary, flush=True)
     return str(tools / 'clang'), str(tools / 'clang++')
 
 
 def bootstrap():
     if platform.system()!='Linux' or platform.machine()!='x86_64':
-        raise SystemExit('This bootstrap describes the verified WSL/Linux x86-64 build host. On macOS use the preserved Homebrew bootstrap; other hosts need explicit toolchain paths.')
+        raise SystemExit('This bootstrap describes the verified WSL/Linux x86-64 build host. On macOS use ./build.sh.')
     lock=json.loads(LOCK_FILE.read_text())['toolchains']
     out=ROOT/'build/toolchains';out.mkdir(parents=True,exist_ok=True)
     for item in lock['archives']:

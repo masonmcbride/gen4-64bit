@@ -196,7 +196,11 @@ def prepare(game, ntr, assets, output, middleware_root=None, *, coff=sys.platfor
     plan['overlay_ids.h'] = '\n'.join(overlay_header) + '\n'
 
     middleware, middleware_inventory = source_libraries(manifest, images, game, assets)
-    cmake = [*cmake_overlay_index('platinum', ids),
+    # Recreate the VFS adaptations when an original input changes, including
+    # edits in the developer's libntr checkout between incremental builds.
+    cmake = ['set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS',
+             *(cmake_quote(path) for path in files), ')',
+             *cmake_overlay_index('platinum', ids),
              *wireless_members(middleware_root, manifest)]
     from providers import shared_libraries
     shared, inventory = shared_libraries(middleware_root, output, plan, coff=coff)

@@ -2,6 +2,7 @@
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+import gzip
 import json
 import os
 from pathlib import Path, PurePath
@@ -17,29 +18,25 @@ import time
 from archives import assemble as assemble_archive, split
 from tools import BATCH, build_tools
 
-SOURCE = Path('../platinum-source')
-CLANG = [str(Path(os.environ['GEN4_LLVM_ROOT']) / 'bin/clang.exe') if os.name == 'nt' else 'clang', '--target=armv5te-none-eabi', '-ffreestanding']
+# Keep commands relative to the work directory, including in Windows paths
+# with spaces. There is no separate source tree for the converters.
+UPSTREAM = Path(os.path.relpath(Path(__file__).resolve().parents[3] / 'upstream'))
+SOURCE = UPSTREAM / 'pokeplatinum'
+
+
+def llvm(name):
+    return Path(os.environ['GEN4_LLVM_ROOT']) / 'bin' / (name + '.exe' if os.name == 'nt' else name)
 
 
 def program(name):
+    if name == 'llvm-objcopy':
+        return llvm(name)
     if os.name != 'nt':
         return name
-    if name == 'llvm-objcopy':
-        return str(Path(os.environ['GEN4_LLVM_ROOT']) / 'bin/llvm-objcopy.exe')
     path = Path(name)
     if path.parts[:1] != ('tools',) or '..' in path.parts or path.suffix not in ('', '.exe'):
         raise ValueError(f'Unexpected resource program {name}')
     return str(path.with_suffix('.exe'))
-
-
-def script_paths(args):
-    src = next(a for a in args if a.endswith('.s'))
-    if '-O' in args or '--output' in args:
-        out = args[args.index('-O' if '-O' in args else '--output')+1]
-    else:
-        name = Path(src).with_suffix('')
-        out = Path(args[args.index('--out-dir')+1]) / (name.parent.name if '--parent-dir' in args else '') / name.name
-    return Path(src), Path(out)
 
 
 def chunks(rows, size):
@@ -50,7 +47,8 @@ def chunks(rows, size):
 def script_groups(jobs):
     groups = defaultdict(list)
     for args in jobs:
-        src, out = script_paths(args)
+        src = Path(next(a for a in args if a.endswith('.s')))
+        out = Path(args[args.index('-O') + 1])
         body = src.read_text()
         first, _, rest = body.partition('\n')
         # Trainer script constants share some names with the map headers.
@@ -100,9 +98,9 @@ def assemble(first, batch):
             body = re.sub(r'\b\w+\b', lambda m: f'unit{idx}_'+m[0] if m[0] in labels else m[0], body)
         lines += [body, '.balign 4, 0']
         lines.extend('#undef '+name for name in re.findall(r'(?m)^#\s*define\s+(\w+)', body))
-    flags = [*CLANG, '-x', 'assembler-with-cpp']
+    flags = [llvm('clang'), '--target=armv5te-none-eabi', '-ffreestanding', '-x', 'assembler-with-cpp']
     code = ('\n'.join(lines) + '\n').encode()
-    code = subprocess.check_output([*flags, '-I../platinum-source/include', '-I../platinum-source/asm',
+    code = subprocess.check_output([*flags, '-I', SOURCE / 'include', '-I', SOURCE / 'asm',
                                     '-I.', '-Wno-macro-redefined', '-E', '-'], input=code)
     code = subprocess.check_output([program('tools/enumproc/enumproc')], input=code)
     obj = subprocess.check_output([*flags, '-c', '-o', '-', '-'], input=code)
@@ -194,8 +192,8 @@ def run(args):
     elif args[0] == 'mkdir':
         Path('res/text/bank').mkdir(parents=True, exist_ok=True)
         Path(args[1]).touch()
-    elif args[0].endswith('/compile-data.sh'):
-        subprocess.run([*CLANG, *args[1:]], check=True)
+    elif args[0] == 'clang':
+        subprocess.run([llvm('clang'), '--target=armv5te-none-eabi', '-ffreestanding', *args[1:]], check=True)
     else:
         subprocess.run([program(args[0]), *args[1:]], check=True)
 
@@ -216,13 +214,13 @@ def layer(pool, rows):
                 if argv[0] == 'env':
                     argv = argv[2:]
                 key = Path(argv[0]).name
-                stage = {'labelscan.py': 0, 'mapproc': 1, 'encounterproc': 1, 'script.sh': 2,
+                stage = {'labelscan.py': 0, 'mapproc': 1, 'encounterproc': 1, 'assemble': 2,
                          'nitroarc': 3, 'make_pokedex_enc_platinum.py': 3}[key]
                 groups[stage].append([argv])
             for group in groups:
                 layer(pool, group)
             Path(args[args.index('--stamp')+1]).touch()
-        elif name in BATCH or name == 'script.sh':
+        elif name in BATCH or name == 'assemble':
             grouped[name].append(args)
         elif name.endswith('.py'):
             grouped['python'].append(job)
@@ -231,7 +229,7 @@ def layer(pool, rows):
     for batch in chunks(grouped.pop('python', []), 50):
         pending.append(pool.submit(run_python, batch))
     for group in grouped.values():
-        if group[0][0].endswith('script.sh'):
+        if group[0][0] == 'assemble':
             for first, batch in script_groups(group):
                 pending.append(pool.submit(assemble, first, batch))
         else:
@@ -243,7 +241,8 @@ def layer(pool, rows):
 
 def main(inputs, jobs):
     start = time.monotonic()
-    plan = json.loads(Path(__file__).with_name('data.json').read_text())
+    recipes = gzip.decompress(Path(__file__).with_name('data.json.gz').read_bytes())
+    plan = json.loads(recipes.replace(b'@upstream/', UPSTREAM.as_posix().encode() + b'/'))
     for directory in plan['directories']:
         Path(directory).mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -251,7 +250,7 @@ def main(inputs, jobs):
             layer(pool, rows)
             if index == 0:
                 # The data tools include the generated enums from metang.
-                build_tools(SOURCE, inputs, pool)
+                build_tools(SOURCE, inputs, jobs)
             print(f'Generated resource group {index + 1} ({time.monotonic()-start:.2f}s)', flush=True)
 
 

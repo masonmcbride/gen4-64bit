@@ -943,10 +943,6 @@ def compiler_output(entry):
     return args[args.index('-o') + 1] if '-o' in args else None
 
 
-def preprocessor_options(entry):
-    return [word for word in compiler_arguments(entry) if word.startswith(('-I', '-D'))]
-
-
 def frontend_inputs(command):
     """Preserve the exact compiler inputs when replaying a TU for analysis."""
     args = iter(command)

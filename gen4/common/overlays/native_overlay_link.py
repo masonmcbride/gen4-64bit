@@ -22,9 +22,9 @@ import re
 import hashlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "compiler"))
-from compilation import compiler_output, compiler_workers, map_jobs, verify_tools
+from compilation import compiler_output, verify_tools
 from source_rules import (dispatch, file_identity, file_sha256, image_manifest, image_owners,
-                          path_parser, replace_if_changed, write_if_changed)
+                          path_parser, write_if_changed)
 
 
 def checked_symbol_reader(paths,tables,hashes):

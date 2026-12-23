@@ -1280,14 +1280,11 @@ def dispatch(default=None, **commands):
 
 
 def shader_header(output, *binaries):
-    """Embed whole Metal libraries and little-endian SPIR-V words with native alignment."""
+    """Embed little-endian SPIR-V words with native alignment."""
     rows = ['#pragma once', '#include <stdint.h>']
     for path in binaries:
         data = path.read_bytes()
-        if path.suffix == '.metallib' and data.startswith(b'MTLB'):
-            rows.append('static const unsigned char hg_metal_library[] = {')
-            rows.extend(','.join(f'0x{x:02x}' for x in data[i:i+16]) + ',' for i in range(0, len(data), 16))
-        elif path.suffix == '.spv' and data[:4] == b'\x03\x02\x23\x07' and len(data) % 4 == 0:
+        if path.suffix == '.spv' and data[:4] == b'\x03\x02\x23\x07' and len(data) % 4 == 0:
             rows.append(f'static const uint32_t {path.stem}[] = {{')
             words = struct.unpack(f'<{len(data)//4}I', data)
             rows.extend(','.join(f'0x{x:08x}' for x in words[i:i+8]) + ',' for i in range(0, len(words), 8))

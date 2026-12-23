@@ -331,6 +331,22 @@
       ]
     ]
   },
+  "lib/ppwlobby/include/ilobby/ov66_022364B0.h": {
+    "sha256": "7e77453cf78473a3e532cef9d92332eb4d074e9c2ec874a5c5405f9b9fdd6e64",
+    "output_sha256": "7ccf919b76a8d5d26c473e67f967f4db4f5e0347d63e4caae571da911d1faaf5",
+    "edits": [
+      [
+        4,
+        0,
+        "#include <cctype>\n"
+      ],
+      [
+        32,
+        4,
+        "    const auto lower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };\n\n    std::transform(param0.begin(), param0.end(), param0.begin(), lower);\n    std::transform(param1.begin(), param1.end(), param1.begin(), lower);\n"
+      ]
+    ]
+  },
   "lib/ppwlobby/include/ppwlobby/ppw_innerinfo.h": {
     "sha256": "8d1f5267559fc618c020198687a0e8369e536e30ed58d08757a7cfe3c9a915e2",
     "output_sha256": "b7145079a4dff53f8a2ac02d1b0186b3ed5203dd0747b495add3eeb5c70e00d6",

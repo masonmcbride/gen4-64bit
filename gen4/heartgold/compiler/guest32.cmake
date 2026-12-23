@@ -7,9 +7,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${abi_catalogue}
 file(READ "${abi_catalogue}" guest_catalogue)
 block()
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/guest32-compiler")
-    if(NOT LLVM_DIR AND EXISTS "${HEARTGOLD_GUEST32_LLVM_DIR}/LLVMConfig.cmake")
-        set(LLVM_DIR "${HEARTGOLD_GUEST32_LLVM_DIR}")
-    endif()
     gen4_guest_compiler("${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 
     string(JSON dwc_abi GET "${guest_catalogue}" dwc_abi)

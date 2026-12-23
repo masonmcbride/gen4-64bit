@@ -110,7 +110,7 @@ def crc16(data):
 
 
 def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema, revision=0,
-                    native_overlays=(), input_sha256=None):
+                    native_overlays=(), input_sha256=None, source_root=None):
     if len(code) != 6:
         raise ValueError('The game and maker codes must occupy six bytes')
     # Native images still need FS overlay descriptors for the game's region
@@ -185,6 +185,11 @@ def write_cartridge(entries, output, manifest, overlay_spec, *, code, schema, re
         overlay_files=[r for r in records if r['manifest_index'] is None])
     if native_overlays:
         report.update(native_overlay_count=first_file_id, input_sha256=input_sha256)
+    if source_root is not None:
+        # Staged conversions must not embed temporary working paths in the manifest.
+        report['image'] = output.name
+        for row in report['entries']:
+            row['source'] = Path(row['source']).relative_to(source_root).as_posix()
     manifest.write_text(json.dumps(report,indent=2)+'\n')
     return report
 

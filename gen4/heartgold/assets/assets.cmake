@@ -23,18 +23,11 @@ else()
     set(hg_asset_aux "${hg_asset_build}")
 endif()
 
-# Prefer the compiler's own LLVM tools, including keg-only Homebrew installs.
+# Use the same LLVM installation for compiling and extracting script data.
 get_filename_component(hg_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
-if(APPLE AND (NOT EXISTS "${hg_llvm_bin}/llvm-readelf" OR NOT EXISTS "${hg_llvm_bin}/llvm-objcopy"))
-    find_program(HOMEBREW_EXECUTABLE NAMES brew)
-    if(HOMEBREW_EXECUTABLE)
-        execute_process(COMMAND "${HOMEBREW_EXECUTABLE}" --prefix llvm
-            OUTPUT_VARIABLE hg_llvm_prefix OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    endif()
-endif()
 foreach(tool IN ITEMS objcopy readelf)
     string(TOUPPER "${tool}" key)
-    find_program(HG_ASSET_${key} NAMES llvm-${tool} HINTS "${hg_llvm_bin}" "${hg_llvm_prefix}/bin" REQUIRED)
+    find_program(HG_ASSET_${key} NAMES llvm-${tool} PATHS "${hg_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
 endforeach()
 find_package(PNG REQUIRED)
 find_package(ZLIB REQUIRED)

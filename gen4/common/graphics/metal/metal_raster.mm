@@ -2,13 +2,16 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "../graphics_memory.h"
-#include "hg_ds_graphics_library.h"
+#include "hg_ds_graphics_shader.h"
 
 id<MTLLibrary> HG_MetalLibrary(id<MTLDevice> device, NSError **error)
 {
-    dispatch_data_t data = dispatch_data_create(hg_metal_library, sizeof(hg_metal_library),
-        dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{});
-    return [device newLibraryWithData:data error:error];
+    // Compile the embedded source with the system Metal runtime. This also
+    // works with Apple's Command Line Tools, which omit the offline compiler.
+    MTLCompileOptions *options = [MTLCompileOptions new];
+    options.languageVersion = MTLLanguageVersion3_1;
+    options.fastMathEnabled = NO;
+    return [device newLibraryWithSource:[NSString stringWithUTF8String:shader] options:options error:error];
 }
 
 struct HG_Raster : RasterExtent {

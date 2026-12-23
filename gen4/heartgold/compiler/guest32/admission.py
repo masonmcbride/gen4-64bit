@@ -14,7 +14,7 @@ from compilation import digest as sha256
 from guest_link import conflicts, hardware_identities, prove_resident_state, resident_definitions
 from native_overlay_link import (generate_contracts, interface, object_symbol_reader,
                                  overlay_bindings_bindings, recorded_link_tokens, symbols)
-from source_rules import image_manifest, path_parser, dispatch, source_records, write_if_changed
+from source_rules import image_manifest, path_parser, dispatch, source_records
 
 
 def prove_state(build, closure, game, lowerer, out):

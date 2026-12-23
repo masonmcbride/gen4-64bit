@@ -37,13 +37,21 @@ function(gen4_compiler_tool target source)
 endfunction()
 
 macro(gen4_find_llvm)
-    if(NOT LLVM_FOUND)
-        get_filename_component(bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-        find_package(LLVM REQUIRED CONFIG HINTS "${bin}/../lib/cmake/llvm"
-            /opt/homebrew/opt/llvm/lib/cmake/llvm /usr/local/opt/llvm/lib/cmake/llvm)
-    endif()
-    if(NOT LLVM_VERSION_MAJOR EQUAL 23)
-        message(FATAL_ERROR "Use the reference LLVM 23 compiler libraries")
+    if(APPLE)
+        # The local prefix carries the shared compiler libraries and headers.
+        # Import them directly so no unused static LLVM archives are needed.
+        get_filename_component(LLVM_TOOLS_BINARY_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        get_filename_component(prefix "${LLVM_TOOLS_BINARY_DIR}" DIRECTORY)
+        set(LLVM_INCLUDE_DIRS "${prefix}/include")
+        foreach(lib IN ITEMS LLVM clang-cpp)
+            add_library(${lib} SHARED IMPORTED)
+            set_target_properties(${lib} PROPERTIES IMPORTED_LOCATION "${prefix}/lib/lib${lib}.23.1.dylib")
+        endforeach()
+    else()
+        find_package(LLVM REQUIRED CONFIG)
+        if(NOT LLVM_VERSION_MAJOR EQUAL 23)
+            message(FATAL_ERROR "Use the reference LLVM 23 compiler libraries")
+        endif()
     endif()
 endmacro()
 
@@ -180,8 +188,7 @@ function(gen4_guest_compiler)
     if(TARGET LLVM)
         target_link_libraries(guest32-lower PRIVATE LLVM)
     else()
-        # Official Linux LLVM distributions carry component archives; Homebrew uses
-        # the shared LLVM target. Both use the same pinned compiler APIs.
+        # Some LLVM distributions ship only component archives.
         llvm_map_components_to_libnames(libraries Core IRReader BitWriter Passes Object)
         target_link_libraries(guest32-lower PRIVATE ${libraries})
     endif()
@@ -190,7 +197,9 @@ function(gen4_guest_compiler)
     if(GEN4_STAGE STREQUAL "compiler")
         return()
     endif()
-    find_package(Clang REQUIRED CONFIG HINTS "${LLVM_INSTALL_PREFIX}/lib/cmake/clang")
+    if(NOT TARGET clang-cpp)
+        find_package(Clang REQUIRED CONFIG HINTS "${LLVM_INSTALL_PREFIX}/lib/cmake/clang")
+    endif()
     gen4_compiler_tool(guest32-codegen "${gen4_common}/guest32/codegen.cpp")
     set_target_properties(guest32-codegen PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${headers}")
     target_include_directories(guest32-codegen SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
@@ -718,18 +727,6 @@ function(gen4_macos_sdk game title)
     set(shader "${metal_source}/ds_graphics.metal")
     set(shaders "${gen4_common}/graphics/g2.glsl" "${gen4_common}/graphics/g3.glsl")
     set(metal_dir "${PROJECT_BINARY_DIR}/native")
-    add_custom_command(OUTPUT "${metal_dir}/ds_graphics.metallib"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${metal_dir}"
-        COMMAND xcrun -sdk macosx metal -std=metal3.1 -fno-fast-math
-            "-fmodules-cache-path=${metal_dir}/module-cache"
-            -c "${shader}" -o "${metal_dir}/ds_graphics.air"
-        COMMAND xcrun -sdk macosx metallib "${metal_dir}/ds_graphics.air"
-            -o "${metal_dir}/ds_graphics.metallib"
-        DEPENDS "${shader}" ${shaders}
-        BYPRODUCTS "${metal_dir}/ds_graphics.air"
-        VERBATIM)
-    add_custom_target(ds_graphics ALL DEPENDS "${metal_dir}/ds_graphics.metallib")
-
     find_library(APPKIT AppKit REQUIRED)
     find_library(QUARTZCORE QuartzCore REQUIRED)
     find_library(AUDIOTOOLBOX AudioToolbox REQUIRED)
@@ -770,9 +767,6 @@ static const char shader[] = R"HG_METAL(
 @source@
 )HG_METAL";
 ]=] @ONLY)
-    set(metal_library_header "${metal_dir}/hg_ds_graphics_library.h")
-    gen4_shader_header("${metal_library_header}" "${metal_dir}/ds_graphics.metallib")
-    target_sources(hg_metal_raster PRIVATE "${metal_library_header}")
     target_include_directories(hg_metal_raster PRIVATE "${metal_dir}")
     add_library(hg_g3_metal STATIC "${metal_source}/g3_metal.mm"
         "${gen4_common}/graphics/lighting_capture.cpp" $<TARGET_OBJECTS:hg_metal_raster>)
@@ -799,12 +793,12 @@ if(APPLE AND NOT GEN4_STAGE)
     if(NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
         message(FATAL_ERROR "Use native Apple Silicon")
     endif()
-    if(NOT (CMAKE_C_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang") AND
-       NOT (CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
-            CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 23 AND CMAKE_C_COMPILER_VERSION VERSION_LESS 24 AND
-            CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 23 AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 24))
-        message(FATAL_ERROR "Use a matching Apple Clang or LLVM 23 C/C++ compiler pair")
-    endif()
+    foreach(language C CXX)
+        if(NOT CMAKE_${language}_COMPILER_ID STREQUAL "Clang" OR
+           NOT CMAKE_${language}_COMPILER_VERSION MATCHES "^23[.]")
+            message(FATAL_ERROR "Use LLVM 23 for C and C++")
+        endif()
+    endforeach()
     set(CMAKE_OSX_ARCHITECTURES arm64)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
     set(CMAKE_AR /usr/bin/ar CACHE FILEPATH "Native Darwin archiver" FORCE)
@@ -816,9 +810,7 @@ if(APPLE AND NOT GEN4_STAGE)
         set(CMAKE_${language}_ARCHIVE_APPEND "<CMAKE_AR> qs <TARGET> <LINK_FLAGS> <OBJECTS>")
         set(CMAKE_${language}_ARCHIVE_FINISH "")
     endforeach()
-    execute_process(COMMAND xcrun --find clang++ OUTPUT_VARIABLE platform_cxx
-        OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    set(CMAKE_OBJCXX_COMPILER "${platform_cxx}" CACHE FILEPATH "Platform Objective-C++ compiler" FORCE)
+    set(CMAKE_OBJCXX_COMPILER "${CMAKE_CXX_COMPILER}" CACHE FILEPATH "Objective-C++ compiler" FORCE)
     enable_language(OBJCXX ASM)
 
     find_package(Git REQUIRED)

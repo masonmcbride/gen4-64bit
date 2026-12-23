@@ -14961,6 +14961,28 @@
       ],
       "inputs": {}
     },
+    "src/application/move_relearner/move_relearner_app.c": {
+      "sha256": "f5c634eff227d0a6380cce3ae646840a3463035fdeaa714cdaf058d7e799f1ca",
+      "output_sha256": "b52553f2b3875ba57a389f7c61da1af2ce008bfcb5048e102166c7f6357f81b1",
+      "edits": [
+        [
+          1464,
+          3,
+          "    for (u32 i = 0; i < MOVE_RELEARNER_VISIBLE_ROWS; i++) {\n        ManagedSprite *icon = relearner->sprites[MOVE_RELEARNER_SPRITE_LIST_TYPE_ICONS + i];\n        u32 moveIndex = relearner->args->scrollOffset + i;\n        BOOL visible = moveIndex < relearner->numMoves;\n"
+        ],
+        [
+          1468,
+          7,
+          "        ManagedSprite_SetPositionXY(icon, 22, 40 + 32 * i);\n        ManagedSprite_SetDrawFlag(icon, visible);\n        if (visible) {\n            MoveRelearner_SetTypeIcon(relearner, relearner->args->eligibleMoves[moveIndex], i);\n"
+        ],
+        [
+          1476,
+          3,
+          ""
+        ]
+      ],
+      "inputs": {}
+    },
     "src/application/palpad/palpad.c": {
       "sha256": "fa9e673038a8a2364e082e3fc27e5fdb701f4dc325adfa9e741609af88f1c866",
       "output_sha256": "ed16926c8cf6334349ccf1befd731daa03789d963e563bf22f1ee925248b929b",
@@ -16206,6 +16228,23 @@
       ],
       "inputs": {}
     },
+    "src/credits/credits.c": {
+      "sha256": "45bb24a500f5365d705216d63087c4641059f2cef6f97032389691cbb1edb00a",
+      "output_sha256": "bdf9c5e4b4d578d7f54528aa59fad1b7439df949938c67a9d394db60e638c516",
+      "edits": [
+        [
+          987,
+          0,
+          "    // The OBJ uploads are synchronous. Free their buffers before decompressing the cutscene banks.\n    Heap_Free(charData);\n    Heap_Free(plttData);\n\n"
+        ],
+        [
+          989,
+          2,
+          ""
+        ]
+      ],
+      "inputs": {}
+    },
     "src/data/fieldmap/script_cmd_table.h": {
       "sha256": "57637c19321d44dde7106f4190db9aaa681bfe3089d2015bd154903aa7dcd040",
       "output_sha256": "a4daf6e8cace4ec5162288751de39070fa8404afb7de2eebcd5d5d6b0a12ae2c",
@@ -16298,8 +16337,24 @@
     },
     "src/field/encounter_effect_particles.c": {
       "sha256": "72f77b5491f91ce8e7c8aa83393484a69e110f93b1f85a1db1297882eaabc4e2",
-      "output_sha256": "37a22ca683bb6c6fa0f519eb8ec781f0844ec0ef1596e0bf6824914abcc829bf",
-      "edits": [],
+      "output_sha256": "8d3a98f98555eb7d571b54e6b6dba3aaf29e47e7eb86d667e20acc1735c95922",
+      "edits": [
+        [
+          10,
+          0,
+          "#include \"graphics/particle_capacity.h\"\n"
+        ],
+        [
+          19,
+          1,
+          "#define PARTICLE_HEAP_SIZE HG_BATTLE_PARTICLE_WORK_BYTES\n"
+        ],
+        [
+          60,
+          2,
+          "    // DISPCAPCNT selects bank C. Clear its native LCDC backing before capture.\n    MI_CpuClearFast((void *)HW_LCDC_VRAM_C, HW_VRAM_C_SIZE);\n"
+        ]
+      ],
       "inputs": {}
     },
     "src/field/encounter_effect_rocket.c": {
@@ -22238,6 +22293,7 @@
       "src/application/main_menu/agb_cartridge.c",
       "src/application/main_menu/main_menu_util.c",
       "src/application/main_menu/migrate_from_agb.c",
+      "src/application/move_relearner/move_relearner_app.c",
       "src/application/palpad/palpad.c",
       "src/application/pokegear/map/pokegear_map_view.c",
       "src/application/pokewalker/pokewalker_ir.c",
@@ -22413,6 +22469,7 @@
       "src/comm_player_manager.c",
       "src/comm_player_sync.c",
       "src/communication_club_link.c",
+      "src/credits/credits.c",
       "src/drawing_session_link.c",
       "src/encounter.c",
       "src/field/apricorn_tree_anim.c",

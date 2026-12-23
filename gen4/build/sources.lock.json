@@ -30,12 +30,7 @@
       "libvulkan-dev=1.3.204.1-2",
       "libzstd-dev=1.4.8+dfsg-3build1"
     ],
-    "meson": {
-      "url": "https://github.com/mesonbuild/meson",
-      "revision": "ab4508e6abe338a3bd2e6eb5da1d18b8cf55dc93",
-      "version": "1.12.0"
-    },
-    "windows": {
+    "assets": {
       "libpng": {
         "url": "https://github.com/pnggroup/libpng.git",
         "revision": "cd952f49f95bb27154ae77dbb103032d95f6e580"
@@ -47,7 +42,9 @@
       "yyjson": {
         "url": "https://github.com/ibireme/yyjson.git",
         "revision": "8b4a38dc994a110abaec8a400615567bd996105f"
-      },
+      }
+    },
+    "windows": {
       "Vulkan-Headers": {
         "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
         "revision": "6802bb4733b63ed5efd3adb308a6c885ef180ea1"
@@ -163,7 +160,165 @@
         "sha256": "fb8ee8719f8af47fed145cced4a85f0755dd55d45b2bddaf7431fa89803c5f3e",
         "size": 309975
       }
-    ]
+    ],
+    "macos_uv": {
+      "url": "https://files.pythonhosted.org/packages/b2/26/bd6438cf6d84a6b0b608bcbe9f353d8e424f8fe3b1b73a768984a76bf80b/uv-0.9.5-py3-none-macosx_11_0_arm64.whl",
+      "sha256": "8603bb902e578463c50c3ddd4ee376ba4172ccdf4979787f8948747d1bb0e18b",
+      "size": 18309280,
+      "executable_sha256": "d54989c0037e115f53c34a5658c2cc0ff5c44e35b5635ed9a5463b9caa364f81"
+    },
+    "macos": {
+      "cmake": {
+        "url": "https://files.pythonhosted.org/packages/7f/09/516b0d709672bc430eb13278f0316acd34869269447744f5d136daeef689/cmake-3.31.6-py3-none-macosx_10_10_universal2.whl",
+        "sha256": "da9d4fd9abd571fd016ddb27da0428b10277010b23bb21e3678f8b9e96e1686e",
+        "size": 47224338
+      },
+      "ninja": {
+        "url": "https://files.pythonhosted.org/packages/3c/74/d02409ed2aa865e051b7edda22ad416a39d81a84980f544f8de717cab133/ninja-1.13.0-py3-none-macosx_10_9_universal2.whl",
+        "sha256": "fa2a8bfc62e31b08f83127d1613d10821775a0eb334197154c4d6067b7068ff1",
+        "size": 310125
+      },
+      "llvm": [
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/llvmdev-23.1.7-hdfa3884_0.conda",
+          "sha256": "c1f3ec53b112053cee77500fea39b4db09495cdcdebe0ed3f5a415f8f4429c16",
+          "size": 47494507,
+          "files": [
+            "include/llvm",
+            "include/llvm-c",
+            "bin/llvm-config",
+            "lib/libLLVM.dylib",
+            "lib/libLTO.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/clangdev-23.1.7-default_h2afcb06_0.conda",
+          "sha256": "30544e9d2720730ef9ebc59f21d35896a3bfaff26f6d5b90c9f92fbcdf2bdf64",
+          "size": 35551529,
+          "files": [
+            "include/clang",
+            "include/clang-c"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/llvm-tools-23-23.1.7-hdfa3884_0.conda",
+          "sha256": "2f8beb1e1325fafbad8400fb76d0a09b1c4558899cb6a408b62d34788e36bbef",
+          "size": 18445704,
+          "files": [
+            "bin/opt-23",
+            "bin/llvm-ar-23",
+            "bin/llvm-nm-23",
+            "bin/llvm-objcopy-23",
+            "bin/llvm-objdump-23",
+            "bin/llvm-readelf-23",
+            "bin/llvm-ranlib-23",
+            "bin/llvm-link-23",
+            "bin/llvm-extract-23",
+            "bin/llvm-symbolizer-23"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libllvm23-23.1.7-hf2e99a3_0.conda",
+          "sha256": "536cfc9c3a2150feefdf673d8218461ef33cd319d044f3e10cfecd2198617f7b",
+          "size": 31517652,
+          "files": [
+            "lib/libLLVM.23.1.dylib",
+            "lib/libLLVM-23.dylib",
+            "lib/libLTO.23.1.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/clang-23-23.1.7-default_h920a4c1_0.conda",
+          "sha256": "6def3dc4606a4e545c8e71d1086b49185ceee08dd4f93daa8d8912e04baf4f9b",
+          "size": 955102,
+          "files": [
+            "bin/clang-23",
+            "lib/clang/23/include",
+            "lib/clang/23/lib/libLTO.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libclang-cpp23.1-23.1.7-default_h4132f09_0.conda",
+          "sha256": "ca58da80f64e40fb19161fdc4842366f147a0e355ac6a227f6bd60df77a07a59",
+          "size": 16603300,
+          "files": [
+            "lib/libclang-cpp.23.1.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/compiler-rt23-23.1.7-ha11b98b_1.conda",
+          "sha256": "e3e3bb48ebc846ed599ea38dd3a669d98e8e0198ebbc27705c483f646546ec78",
+          "size": 100661,
+          "files": [
+            "lib/clang/23/include"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libcxx-23.1.7-hc645fd0_0.conda",
+          "sha256": "16f8f5fff8f2c67b46309dff79388bcb0967790dca51204cf4e862bad80e0964",
+          "size": 567415,
+          "files": [
+            "lib/libc++.1.0.dylib",
+            "lib/libc++.1.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda",
+          "sha256": "0e4f1c06ab6a229b88e87ae0bb0359303cd6ee0d61e26bdeb93fd63e4c321d6e",
+          "size": 48796,
+          "files": [
+            "lib/libz.1.3.2.dylib",
+            "lib/libz.1.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda",
+          "sha256": "b16003e36dbfc224fc06e0e789e70a8d17e97872d5b0f2dae9092d3a5394a875",
+          "size": 388749,
+          "files": [
+            "lib/libzstd.1.6.0.dylib",
+            "lib/libzstd.1.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libxml2-16-2.15.4-heb56d2d_1.conda",
+          "sha256": "1acd4dd49c6f54440dc172ab469d0e2c7c3c02de5b1f21158a233eb585ec3c38",
+          "size": 469239,
+          "files": [
+            "lib/libxml2.16.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/noarch/compiler-rt23_osx-arm64-23.1.7-hf777676_1.conda",
+          "sha256": "7a584c49351a700b0472493f0063edeaefaff1975e3ca3e92287db4c26451083",
+          "size": 10943916,
+          "files": [
+            "lib/clang/23/lib/darwin/libclang_rt.osx.a",
+            "lib/clang/23/lib/darwin/libclang_rt.asan_osx_dynamic.dylib",
+            "lib/clang/23/lib/darwin/libclang_rt.ubsan_osx_dynamic.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/libiconv-1.18-hfe07756_1.conda",
+          "sha256": "d30780d24bf3a30b4f116fca74dedb4199b34d500fe6c52cced5f8cc1e926f03",
+          "size": 681804,
+          "files": [
+            "lib/libiconv.2.dylib"
+          ]
+        },
+        {
+          "url": "https://conda.anaconda.org/conda-forge/osx-arm64/icu-78.3-py313h8c68c59_2.conda",
+          "sha256": "5c06f864d6b6e3cddf3915a859a1151657e337362301d765d249e241563cc679",
+          "size": 14070495,
+          "files": [
+            "lib/libicuuc.78.dylib",
+            "lib/libicuuc.78.3.dylib",
+            "lib/libicudata.78.dylib",
+            "lib/libicudata.78.3.dylib"
+          ]
+        }
+      ]
+    }
   },
   "games": {
     "heartgold": {

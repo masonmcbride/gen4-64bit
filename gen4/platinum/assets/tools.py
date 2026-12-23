@@ -2,10 +2,15 @@
 from pathlib import Path
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / 'common/compiler'))
+from compilation import write_if_changed
+
 BATCH = {'nitrogfx', 'nitrosfx', 'nitrobtx', 'msgenc'}
 
 
@@ -63,13 +68,19 @@ def windows_source(path, output):
         source = re.sub(r'    (?:SetupScriptEntryPatterns\(\)|regfree\(&sScriptEntry\w*\));', '', source)
     else:
         return path
-    output.write_text(source)
+    write_if_changed(output, source)
     return output
 
 
-def build_tools(source, inputs, pool):
+def build_tools(source, inputs, jobs):
+    # Each conversion runs in a fresh sibling of the inputs directory. Use
+    # stable relative paths for Ninja's commands, depfiles and object cache.
+    inputs = Path(os.path.relpath(inputs))
+    cache = inputs / 'platinum'
+    for header in Path('generated').glob('*.h'):
+        write_if_changed(cache / header, header.read_bytes())
     tools = source / 'tools'
-    obj = Path('tools/obj')
+    obj = cache / 'obj'
     obj.mkdir(parents=True, exist_ok=True)
     windows = os.name == 'nt'
     llvm = Path(os.environ['GEN4_LLVM_ROOT']) / 'bin'
@@ -81,13 +92,27 @@ def build_tools(source, inputs, pool):
                    '-I' + str(HERE.parents[1] / 'build/cmake/windows/crt')]
         if not os.environ.get('GEN4_MINGW'):
             common.append('-fms-runtime-lib=static')
-    tasks, links = [], []
+    # Ninja calls the Make-style dependency format that Clang emits "gcc".
+    rules = [f'builddir = {cache.as_posix()}', 'rule compile',
+             '  command = $cmd -MD -MF $out.d', '  depfile = $out.d', '  deps = gcc',
+             'rule link', '  command = $cmd']
+    targets = []
+
+    def edge(output, rule, dependencies, command):
+        def path(p):
+            return p.as_posix().replace('$', '$$').replace(' ', '$ ').replace(':', '$:')
+        quote = subprocess.list2cmdline if windows else shlex.join
+        line = quote(list(map(str, command)))
+        rules.append(f'build {path(output)}: {rule} ' + ' '.join(map(path, dependencies)))
+        rules.append('  cmd = ' + line.replace('$', '$$'))
 
     def compile_sources(files, includes=(), flags=(), batch=False):
         objects = []
         for file in files:
             cpp = file.suffix == '.cpp'
-            out = obj / f'{len(tasks)}-{file.stem}.o'
+            out = obj / (file.name + '.o')
+            if file.is_relative_to(tools):
+                out = obj / file.relative_to(tools).with_suffix('.o')
             args = [cxx if cpp else cc, *common, '-std=c++17' if cpp else '-std=gnu17',
                     *('-I' + str(directory) for directory in includes), *flags]
             if batch and file.name in ('main.c', 'msgenc.cpp'):
@@ -95,21 +120,24 @@ def build_tools(source, inputs, pool):
             if windows and not cpp:
                 args += ['-I' + str(file.parent), '-include', HERE / 'windows.h.in']
                 file = windows_source(file, out.with_suffix('.c'))
-            tasks.append([*args, '-c', file, '-o', out])
+            edge(out, 'compile', [file], [*args, '-c', file, '-o', out])
             objects.append(out)
         return objects
 
     def link(name, members, *, cpp=False, png=False):
-        target = Path('tools') / (name + suffix)
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target = cache / 'tools' / (name + suffix)
+        targets.append(target)
         args = [cxx if cpp else cc, *members]
         if windows:
             args += ['-fuse-ld=lld', '-static' if os.environ.get('GEN4_MINGW') else '-fms-runtime-lib=static',
                      '-lshlwapi']
+        deps = list(members)
         if png:
-            libraries = ('libpng16.lib', 'zlib.lib') if windows else ('liblibpng16.a', 'libzlib.a')
-            args += [inputs / 'lib' / lib for lib in libraries]
-        links.append([*args, '-o', target])
+            libraries = ('libpng16.lib', 'zlib.lib') if windows else ('libpng16.a', 'libz.a')
+            archives = [inputs / 'lib' / lib for lib in libraries]
+            deps.extend(archives)
+            args.extend(archives)
+        edge(target, 'link', deps, [*args, '-o', target])
 
     arc = tools / 'nitroarc'
     arc_headers = arc / 'lib/include'
@@ -123,11 +151,11 @@ def build_tools(source, inputs, pool):
     json = compile_sources([inputs / 'src/yyjson.c', data / 'lib/dataproc.c', data / 'lib/json.c'], [headers])
     core = compile_sources(sorted((data / 'src/common').glob('*.c')),
                            [data / 'src', headers, arc_headers, enums, tools / 'nitrobtx/include'],
-                           ['-DREPO_INCLUDE="../platinum-source/include"', '-DREPO_BUILD="."',
-                            '-DTEMPLATES_DIR="../platinum-source/tools/dataproc/data"'])
+                           [f'-DREPO_INCLUDE="{source.as_posix()}/include"', '-DREPO_BUILD="."',
+                            f'-DTEMPLATES_DIR="{data.as_posix()}/data"'])
     buildgen = compile_sources([data / 'src/buildgen/buildgen.c'], [data / 'src'])
     for entry in [*sorted((data / 'src').glob('*proc.c')), *sorted((data / 'src/maps').glob('*.c'))]:
-        includes = [source / 'include', source / 'asm', '.', source, data / 'src', headers, 'generated']
+        includes = [source / 'include', source / 'asm', cache, source, data / 'src', headers, cache / 'generated']
         driver = compile_sources([entry], includes)
         name = entry.stem
         if name == 'generator':
@@ -136,7 +164,7 @@ def build_tools(source, inputs, pool):
         link('dataproc/' + name, driver + core + json + narc + expr)
 
     batch = compile_sources([HERE / 'batch.c'])
-    shutil.copyfile(HERE / 'batch.c', obj / 'batch.cpp')
+    write_if_changed(obj / 'batch.cpp', (HERE / 'batch.c').read_bytes())
     cpp_batch = compile_sources([obj / 'batch.cpp'])
     for name in sorted(BATCH):
         root = tools / name
@@ -147,7 +175,10 @@ def build_tools(source, inputs, pool):
         link(name + '/' + name, objects + (cpp_batch + json if cpp else batch),
              cpp=cpp, png=name in ('nitrobtx', 'nitrogfx'))
 
-    def run(command):
-        subprocess.run(command, check=True)
-    list(pool.map(run, tasks))
-    list(pool.map(run, links))
+    manifest = cache / 'build.ninja'
+    write_if_changed(manifest, '\n'.join(rules) + '\n')
+    subprocess.run([os.environ.get('GEN4_NINJA', 'ninja'), '-f', manifest, '-j', str(jobs)], check=True)
+    for target in targets:
+        destination = target.relative_to(cache)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(target, destination)

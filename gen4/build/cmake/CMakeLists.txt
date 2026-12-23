@@ -32,7 +32,7 @@ function(gen4_windows_resources work)
     get_filename_component(tools "${CMAKE_C_COMPILER}" DIRECTORY)
     set(rc "${tools}/llvm-rc${gen4_host_suffix}")
     add_custom_command(OUTPUT "${work}/game.res"
-        BYPRODUCTS "${work}/game.ico" "${work}/game.rc"
+        BYPRODUCTS "${work}/game.ico" "${work}/game.rc" "${work}/launcher_config.h"
         COMMAND "${Python3_EXECUTABLE}" -B "${generator}" --windows-resources "${GEN4_GAME}" "${banner}" "${work}"
         COMMAND "${CMAKE_COMMAND}" -E chdir "${work}" "${rc}" /fo game.res game.rc
         DEPENDS "${banner}" "${generator}" "${rc}" VERBATIM)
@@ -40,6 +40,20 @@ function(gen4_windows_resources work)
     foreach(target IN LISTS ARGN)
         target_sources(${target} PRIVATE "${work}/game.res")
     endforeach()
+endfunction()
+
+function(gen4_windows_launcher work)
+    add_executable(desktop_launcher WIN32 "${gen4_root}/gen4/build/desktop_launcher.c"
+                   "${work}/launcher_config.h")
+    set_target_properties(desktop_launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${work}")
+    target_include_directories(desktop_launcher PRIVATE "${work}")
+    target_compile_options(desktop_launcher PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(desktop_launcher PRIVATE user32)
+    if(MINGW)
+        target_link_options(desktop_launcher PRIVATE -municode)
+    endif()
+    gen4_windows_resources("${work}" ${GEN4_GAME} desktop_launcher)
+    add_dependencies(${GEN4_GAME} desktop_launcher)
 endfunction()
 
 function(gen4_windows_host)
@@ -176,7 +190,7 @@ elseif(GEN4_STAGE MATCHES "^windows-(sdk|game)$")
     gen4_simulation("${GEN4_GAME}" "${GEN4_GENERATED}/sdk")
 
     gen4_game("${GEN4_GAME}")
-    gen4_windows_resources("${GEN4_GENERATED}/desktop" ${GEN4_GAME})
+    gen4_windows_launcher("${GEN4_GENERATED}/desktop")
     target_link_libraries(${GEN4_GAME} PRIVATE nitro_sdk ntr_guest32)
     if(NOT MINGW)
         target_link_options(${GEN4_GAME} PRIVATE LINKER:/errorlimit:0)

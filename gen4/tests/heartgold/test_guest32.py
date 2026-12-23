@@ -805,6 +805,14 @@ def regression(a, out, run):
     if not a.lowerer:
         flags = shlex.split(config('--cxxflags', '--ldflags', '--libs', 'core', 'irreader', 'transformutils', 'analysis'))
         run([bindir/'clang++', ROOT.parent/'common/guest32/lower.cpp', '-O2', '-o', tool, *flags])
+    # An interior alias must survive pointer widening and new alignment padding.
+    heap = TESTS / 'typed_heap.c'
+    raw, lowered = out / 'heap.arm.ll', out / 'heap.host.ll'
+    run([clang, '-target', 'armv5te-none-eabi', '-ffreestanding', '-DGUEST', *RAW_IR, heap, '-o', raw])
+    run([tool, raw, lowered, '--typed-state'])
+    run([bindir / 'opt', '-passes=verify', '-disable-output', lowered])
+    run([clang, '-O2', *INCLUDES, heap, RUNTIME, lowered, '-o', out / 'heap'])
+    run([out / 'heap'])
     header = (game/'lib/include/dwc/match_internal.h').read_text()
     original = (game/'lib/NitroDWC/src/match_browse.c').read_text()
     decl = re.search(r'typedef struct MatchKeyEntry \{.*?\} MatchKeyEntry;', header, re.S)[0]

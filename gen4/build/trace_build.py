@@ -609,30 +609,32 @@ def build_file(line):
     return match[1] if match else None
 
 
-def configuration_command(root, build, compiler, cxx, python, tracing):
-    llvm = Path(compiler).with_name('llvm-config')
-    options = dict(CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx, Python3_EXECUTABLE=python,
-                   LLVM_DIR=subprocess.check_output([llvm, '--cmakedir'], text=True).strip(),
+def configuration_command(root, build, compiler, cxx, python, tracing, libraries):
+    options = dict(CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx,
+                   CMAKE_OBJCXX_COMPILER=cxx, Python3_EXECUTABLE=python,
+                   CMAKE_MAKE_PROGRAM=str(Path(compiler).with_name('ninja')),
                    CMAKE_BUILD_TYPE=os.environ['GEN4_CMAKE_BUILD_TYPE'],
                    GEN4_OUTPUT_ROOT=os.environ['GEN4_OUTPUT_ROOT'],
                    GEN4_TRACE_BUILD='ON' if tracing else 'OFF')
+    options.update((key, str(path)) for key, path in libraries.items())
     mode = root.name.upper() + '_AUDIO_RENDERER'
     options[mode] = os.environ.get(mode, 'original')
+    cache = build / 'CMakeCache.txt'
+    values = dict(re.findall(r'^([^#/:\n][^:\n]*):\w+=(.*)$', cache.read_text(), re.M)) if cache.is_file() else {}
+    # CMake's automatic compiler-change reset drops the other -D options,
+    # including the managed Python path and Platinum's asset directory.
+    changed = any(key in values and values[key] != options[key]
+                  for key in ('CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER', 'CMAKE_OBJCXX_COMPILER'))
     if root.name == 'heartgold':
         options.update(HEARTGOLD_BUILD_GAME='ON', HEARTGOLD_NATIVE_OVERLAYS='ON')
-        # Platinum revalidates its matching DS inputs at configure time.
-        # HeartGold declares those inputs to Ninja and can reuse a matching cache.
-        cache = build / 'CMakeCache.txt'
-        if cache.exists() and (build / 'build.ninja').exists():
-            values = dict(re.findall(r'^([^#/:\n][^:\n]*):\w+=(.*)$', cache.read_text(), re.M))
-            expected = dict(options, CMAKE_HOME_DIRECTORY=str(root), CMAKE_GENERATOR='Ninja')
-            if all(values.get(key) == value for key, value in expected.items()):
-                return ['cmake', '--build', str(build), '--target', 'build.ninja']
     else:
         options['PLATINUM_ASSETS'] = os.environ['PLATINUM_ASSETS']
         if 'PLATINUM_SOURCE' in os.environ:
             options['PLATINUM_SOURCE'] = os.environ['PLATINUM_SOURCE']
-    return ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',
+    expected = dict(options, CMAKE_HOME_DIRECTORY=str(root), CMAKE_GENERATOR='Ninja')
+    if (build / 'build.ninja').is_file() and all(values.get(k) == v for k, v in expected.items()):
+        return ['cmake', '--build', str(build), '--target', 'build.ninja']
+    return ['cmake', *(['--fresh'] if changed else []), '-S', str(root), '-B', str(build), '-G', 'Ninja',
             *(f'-D{key}={value}' for key, value in options.items())]
 
 

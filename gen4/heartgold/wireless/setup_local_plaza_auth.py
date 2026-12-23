@@ -12,7 +12,6 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 
 ROOT = Path(__file__).resolve().parents[3]
 PROFILE = Path(os.environ.get('GEN4_RUNTIME_DIR') or ROOT / 'profile/heartgold').resolve()
