@@ -35,9 +35,8 @@ through `party->lead`.
 
 ## Build
 
-Start with Git. The build downloads its tools and pinned sources, then installs
-both games in `gen4-64bit/games/`. Rerun the second command for an incremental
-Ninja build. No ROM required.
+Start with Git. The build downloads its tools and pinned sources. Rerun the
+second command for an incremental Ninja build. No ROM required.
 
 ### Windows · x86-64
 
@@ -52,5 +51,19 @@ git clone https://github.com/masonmcbride/gen4-64bit.git
 git clone https://github.com/masonmcbride/gen4-64bit.git
 ./gen4-64bit/build.sh
 ```
+
+## Play
+
+Double-click a game in `gen4-64bit/games/` or run a command from `gen4-64bit/`.
+
+| Launch from | HeartGold | Platinum |
+| --- | --- | --- |
+| Windows · File Explorer | `HeartGold.exe` | `Platinum.exe` |
+| Windows · Terminal | `.\play.cmd heartgold` | `.\play.cmd platinum` |
+| macOS · Finder | `HeartGold.app` | `Platinum.app` |
+| macOS · Terminal | `./run_cmd heartgold` | `./run_cmd platinum` |
+
+With no arguments, `.\play.cmd` opens Platinum and `./run_cmd` opens HeartGold.
+Saves live in `profile/heartgold/` and `profile/platinum/`.
 
 [Controls, saves and developer reference](docs/reference.md)
